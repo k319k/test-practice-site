@@ -79,7 +79,7 @@ a { color: var(--ai); text-underline-offset: 3px; }
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--rule);
 }
-.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }
+.brand { display: flex; align-items: center; gap: 10px; min-height: 44px; text-decoration: none; color: var(--ink); }
 .seal {
   width: 34px; height: 34px; display: grid; place-items: center;
   background: var(--blue); color: #fff;
