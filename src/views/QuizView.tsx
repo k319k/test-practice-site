@@ -109,24 +109,6 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
     onSubmit(false, ms, false, true);
   }
 
-  // 判定帯が画面下の固定バーに隠れるぶんだけ、最小限スクロールする。
-  // 問題文がヘッダーに隠れない範囲に限る（デザイン監査の高1・高2を両立）
-  useEffect(() => {
-    if (phase.kind !== "feedback") return;
-    const id = window.setTimeout(() => {
-      const v = document.querySelector(".verdict");
-      const f = document.querySelector(".quiz-foot");
-      const p = document.querySelector(".prompt");
-      const head = document.querySelector(".topbar");
-      if (!v || !f || !p) return;
-      const over = v.getBoundingClientRect().bottom - f.getBoundingClientRect().top + 8;
-      if (over <= 0) return;
-      const limit = Math.max(0, p.getBoundingClientRect().top - (head?.getBoundingClientRect().bottom ?? 0) - 4);
-      window.scrollBy(0, Math.min(over, limit));
-    }, 30);
-    return () => window.clearTimeout(id);
-  }, [phase.kind]);
-
   // キーボード操作（1〜6、Enter、Space）
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -211,6 +193,32 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
         {problem.mode === "writing" && <p className="prompt-sub">書いてから、自分で採点します。</p>}
       </div>
 
+      {/* ── 判定 ── */}
+      {phase.kind === "feedback" && (
+        <div className={`verdict ${phase.chosen === "skip" ? "skipped" : phase.correct ? "ok" : "ng"}`} role="status">
+          <span className="stamp">{phase.chosen === "skip" ? "—" : phase.correct ? "○" : "×"}</span>
+          <div>
+            <div className="ans">{problem.mode === "writing" ? `${problem.answer}${problem.item.reading ? `（${problem.item.reading}）` : ""}` : problem.answer}</div>
+            {problem.item.sentence && problem.mode !== "writing" && <div className="note">{problem.item.sentence}</div>}
+            <span className="note">
+              {phase.chosen === "skip"
+                ? "飛ばしました（誤答として記録。再出題はしません）"
+                : phase.correct
+                  ? "正解"
+                  : phase.chosen === "triangle"
+                    ? "あやふや（誤答0.5として記録）"
+                    : phase.chosen === "ng"
+                      ? "書けなかった"
+                      : phase.chosen && phase.chosen !== "ok"
+                        ? `あなたの答え: ${phase.chosen}`
+                        : "誤答"}
+              {phase.tooFast && "　※1.2秒未満のため記録しませんでした"}
+              {problem.retry && "　復習の問題でした"}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* ── 選択式 ── */}
       {problem.mode === "choice" && (
         <div className={`choices ${phase.kind === "feedback" ? "resolved" : ""}`} role="group" aria-label="選択肢">
@@ -259,32 +267,6 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
       {/* ── 書き込み型（自己採点） ── */}
       {problem.mode === "writing" && (
         <WritingPad disabled={answered} value={selfScore} onScore={submitWriting} />
-      )}
-
-      {/* ── 判定 ── */}
-      {phase.kind === "feedback" && (
-        <div className={`verdict ${phase.chosen === "skip" ? "skipped" : phase.correct ? "ok" : "ng"}`} role="status">
-          <span className="stamp">{phase.chosen === "skip" ? "—" : phase.correct ? "○" : "×"}</span>
-          <div>
-            <div className="ans">{problem.mode === "writing" ? `${problem.answer}${problem.item.reading ? `（${problem.item.reading}）` : ""}` : problem.answer}</div>
-            {problem.item.sentence && problem.mode !== "writing" && <div className="note">{problem.item.sentence}</div>}
-            <span className="note">
-              {phase.chosen === "skip"
-                ? "飛ばしました（誤答として記録。再出題はしません）"
-                : phase.correct
-                  ? "正解"
-                  : phase.chosen === "triangle"
-                    ? "あやふや（誤答0.5として記録）"
-                    : phase.chosen === "ng"
-                      ? "書けなかった"
-                      : phase.chosen && phase.chosen !== "ok"
-                        ? `あなたの答え: ${phase.chosen}`
-                        : "誤答"}
-              {phase.tooFast && "　※1.2秒未満のため記録しませんでした"}
-              {problem.retry && "　復習の問題でした"}
-            </span>
-          </div>
-        </div>
       )}
 
       <div className={`quiz-foot ${phase.kind === "feedback" ? "is-feedback" : ""}`}>

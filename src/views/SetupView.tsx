@@ -50,7 +50,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
       <div className="kicker" style={{ marginTop: 14 }}>セット設定</div>
       <h1>{book.title}</h1>
       <p className="lede">
-        {book.items.length}項目から、出題エンジンが「未習・苦手・忘れかけ」を優先して選びます。
+        {book.items.length}項目から、未習・苦手・忘れかけを優先。
       </p>
 
       <div className="field">
@@ -93,7 +93,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
             );
           })}
         </div>
-        <p className="tiny muted" style={{ marginTop: 8 }}>
+        <p className="tiny muted field-note">
           いまの対象: {mode === "weak" ? `苦手 ${weakCount}項目` : `${targetCount}項目`}
         </p>
       </div>
@@ -112,10 +112,14 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
           <button aria-pressed={!typed} onClick={() => setTyped(false)}>選択式</button>
           <button aria-pressed={typed} onClick={() => setTyped(true)}>選択＋入力</button>
         </div>
-        <p className="tiny muted" style={{ marginTop: 8 }}>
-          習熟すると入力式に進みます（設計書 5.5）。苦手に戻ると選択式に戻ります。
+        <p className="tiny muted field-note">
+          習熟すると入力式に進みます（設計書 5.5）。
         </p>
       </div>
+
+      <p className="tiny muted setup-note">
+        起動から2操作以内。途中でやめても、解いた分は記録されます。
+      </p>
 
       {/* 狭い画面では「はじめる」を画面下に固定する（DESIGN.md §9-3） */}
       <div className="setup-foot">
@@ -126,9 +130,6 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
         >
           {size}問をはじめる
         </button>
-        <p className="tiny muted" style={{ textAlign: "center", marginTop: 8 }}>
-          起動から2操作以内。途中でやめても、解いた分は記録されます。
-        </p>
       </div>
     </div>
   );
