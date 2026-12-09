@@ -3,6 +3,7 @@ import type { ItemState, QuestionMode } from "../src/engine/types";
 import { diffBook, makeDistractors, summarizeDiff, validateImportBook, type ExistingItem } from "./import";
 import { canTouchClaim } from "./claims";
 import { assertSafeTables, retentionPlan } from "./retention";
+import { decideRosterLink } from "./roster";
 export interface Env {
   DB: D1Database;
   ASSETS?: Fetcher;
@@ -878,6 +879,29 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     }
     const bySub = await env.DB.prepare("SELECT id, name, nickname, grade, klass, role, status, rank_opt_in FROM users WHERE google_sub=?").bind(claims.sub).first<Record<string, unknown>>();
     let user = bySub;
+    if (!user && claims.email) {
+      // 10.1: 初回は名簿のメールで照合し、以後は不変の sub（google_sub）で紐づける。
+      // 名簿のメールはハッシュだけを保存している（11.1 の最小化）。
+      const emailHash = await sha256(claims.email.toLowerCase());
+      const byRoster = await env.DB.prepare(
+        "SELECT id, google_sub FROM users WHERE school_email_hash=? AND status='active' LIMIT 1",
+      )
+        .bind(emailHash)
+        .first<{ id: string; google_sub: string | null }>();
+      if (byRoster) {
+        const decision = decideRosterLink(byRoster.google_sub, claims.sub);
+        if (decision.action === "conflict") {
+          // 別の sub が既に紐づいている名簿行は、勝手に上書きしない（なりすまし防止）
+          return fail("already_linked", "この名簿は別の学校アカウントに紐づいています。先生に確認してください", 409);
+        }
+        if (decision.action === "link") {
+          await env.DB.prepare("UPDATE users SET google_sub=? WHERE id=?").bind(claims.sub, byRoster.id).run();
+        }
+        user = await env.DB.prepare("SELECT id, name, nickname, grade, klass, role, status, rank_opt_in FROM users WHERE google_sub=?")
+          .bind(claims.sub)
+          .first<Record<string, unknown>>();
+      }
+    }
     if (!user && claims.email) {
       // 個人メールの登録（A5）と一致すれば本人とみなす。ただし仮アカウント
       // （status='provisional'）は自動で統合しない。Chromebook で「自分です」を

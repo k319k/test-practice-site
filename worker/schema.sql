@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT,
   nickname TEXT,
   google_sub TEXT UNIQUE,
+  school_email_hash TEXT,                      -- 10.1 名簿メールのSHA-256（初回照合用）
   role TEXT NOT NULL DEFAULT 'student',       -- student | teacher | admin | guest
   rank_opt_in INTEGER NOT NULL DEFAULT 0,
   research_consent INTEGER NOT NULL DEFAULT 0,
