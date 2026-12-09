@@ -9,6 +9,8 @@ interface Props {
   onClearLocal: () => void;
   onLogout: () => void;
   onLogin: () => void;
+  sound: boolean;
+  onToggleSound: () => void;
 }
 
 interface Claim {
@@ -19,7 +21,7 @@ interface Claim {
   emailMasked: string;
 }
 
-export function DevicesView({ user, data, online, onClearLocal, onLogout, onLogin }: Props) {
+export function DevicesView({ user, data, online, onClearLocal, onLogout, onLogin, sound, onToggleSound }: Props) {
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -130,6 +132,12 @@ export function DevicesView({ user, data, online, onClearLocal, onLogout, onLogi
           <dd style={{ margin: 0 }}>{data.activeSession ? `${data.activeSession.size}問セット（続きから再開できます）` : "なし"}</dd>
           <dt className="muted">端末内データ</dt>
           <dd style={{ margin: 0 }}>未送信キュー、学習中のセット、設定のみ。成績そのものは保存しません。</dd>
+          <dt className="muted">正解の音</dt>
+          <dd style={{ margin: 0 }}>
+            <button className="btn ghost" onClick={onToggleSound} aria-pressed={sound}>
+              音 {sound ? "オン" : "オフ"}
+            </button>
+          </dd>
         </dl>
         <div style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap" }}>
           {user ? (

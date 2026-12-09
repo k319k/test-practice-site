@@ -553,7 +553,6 @@ export function App() {
           <QuizView
             quiz={quiz}
             data={data}
-            sound={data.settings.sound}
             onSubmit={submitAnswer}
             onNext={advance}
             onSuspend={() => {
@@ -564,7 +563,6 @@ export function App() {
               setRoute({ name: "result" });
               mutate((d) => (d.activeSession = null), true);
             }}
-            onToggleSound={() => mutate((d) => (d.settings.sound = !d.settings.sound))}
           />
         )}
 
@@ -605,6 +603,8 @@ export function App() {
             }}
             onLogout={() => void logout()}
             onLogin={() => navigate({ name: "login" })}
+            sound={data.settings.sound}
+            onToggleSound={() => mutate((d) => (d.settings.sound = !d.settings.sound))}
           />
         )}
 

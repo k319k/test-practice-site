@@ -7,19 +7,17 @@ import { normalizeReading, normalizeWord, parseNumberLoose } from "../engine/sco
 interface Props {
   quiz: QuizState;
   data: AppData;
-  sound: boolean;
   onSubmit: (correct: boolean, ms: number, partial?: boolean, skipped?: boolean, tooFast?: boolean) => void;
   onNext: () => void;
   onSuspend: () => void;
   onFinish: () => void;
-  onToggleSound: () => void;
 }
 
 type Phase =
   | { kind: "answering" }
   | { kind: "feedback"; correct: boolean; chosen: string | null; expected: string; tooFast: boolean; mode: "choice" | "typed" | "writing" };
 
-export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFinish, onToggleSound }: Props) {
+export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: Props) {
   const problem = quiz.current;
   const [phase, setPhase] = useState<Phase>({ kind: "answering" });
   const [typedValue, setTypedValue] = useState("");
@@ -179,32 +177,24 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
   const isLast = quiz.session.servedCount >= total && quiz.session.pendingRetries === 0;
 
   return (
-    <div className="page quiz-shell">
+    <div className={`page quiz-shell ${phase.kind === "feedback" ? "has-feedback" : ""}`}>
+      {/* 出題中に出すのは進捗・問題・答える場所の3つだけ（docs/DESIGN.md §6） */}
       <div className="quiz-top">
         <button className="btn-link small" onClick={onSuspend}>中断</button>
-        <div className="progress-strip" aria-label={`${counted + 1}問目 / ${total}問`}>
+        <div className="progress-bar" aria-label={`${counted + 1}問目 / ${total}問`}>
           {cells.map((c, i) => (
             <span key={i} className={`pcell ${c}`} />
           ))}
         </div>
-        <span className="tiny muted num">{Math.min(counted + 1, total)}/{total}</span>
-        <button className="btn-link small" onClick={onToggleSound} aria-pressed={sound}>
-          音 {sound ? "オン" : "オフ"}
-        </button>
+        <span className="quiz-count num">{Math.min(counted + 1, total)}/{total}</span>
       </div>
 
       <div className="prompt-block">
-        <div className="prompt-label">
-          {problem.retry && <span className="chip retry">復習</span>}
-          <span className="chip">
-            {quiz.book.subject === "kanji"
-              ? quiz.dir === "fwd"
-                ? "読み → 書き"
-                : "書き → 読み"
-              : "英単語"}
-          </span>
-          <span>{levelLabel(data, quiz.book.id, problem.item.id, quiz.dir)}</span>
-        </div>
+        {problem.retry && (
+          <div className="prompt-label">
+            <span className="chip retry">復習</span>
+          </div>
+        )}
 
         <h2 className="prompt" aria-live="polite">
           {problem.mode === "writing" ? (
@@ -218,8 +208,7 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
             promptParts.main
           )}
         </h2>
-        {problem.mode === "typed" && <p className="prompt-sub">入力して Enter</p>}
-        {problem.mode === "writing" && <p className="prompt-sub">手書きで書いてから、自分で採点します。</p>}
+        {problem.mode === "writing" && <p className="prompt-sub">書いてから、自分で採点します。</p>}
       </div>
 
       {/* ── 選択式 ── */}
@@ -298,22 +287,15 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
         </div>
       )}
 
-      <div className="quiz-foot">
-        <span className="tiny muted">{quiz.book.title}</span>
+      <div className={`quiz-foot ${phase.kind === "feedback" ? "is-feedback" : ""}`}>
         {phase.kind === "feedback" ? (
-          <button className="btn" onClick={isLast ? onFinish : onNext}>
-            {isLast ? "結果を見る" : "次へ"}{" "}
-            <span className="tiny" style={{ opacity: 0.7 }}>Enter</span>
+          <button className="btn primary block" onClick={isLast ? onFinish : onNext}>
+            {isLast ? "結果を見る" : "次へ"}
           </button>
         ) : (
-          <span style={{ display: "flex", gap: 14, alignItems: "center" }}>
-            <span className="tiny muted">
-              {problem.mode === "choice" ? "1〜6キーでも選べます" : problem.mode === "typed" ? "Enter で回答" : "○△× で自己採点"}
-            </span>
-            <button className="btn-link small" onClick={skip}>
-              わからない（正解を見る）
-            </button>
-          </span>
+          <button className="btn-link small" onClick={skip}>
+            わからない
+          </button>
         )}
       </div>
     </div>
@@ -330,15 +312,6 @@ function splitPrompt(prompt: string): { main: string; sentence: string | null; r
     return { main: reading, sentence, reading };
   }
   return { main: prompt, sentence: null, reading: null };
-}
-
-function levelLabel(data: AppData, bookId: string, itemId: string, dir: string): string {
-  const p = data.progress[`${bookId}|${itemId}|${dir}`];
-  if (!p || p.asked === 0) return "はじめて";
-  if (p.level >= 3) return "定着";
-  if (p.level === 2) return "入力式";
-  if (p.err > 0) return "苦手";
-  return "練習中";
 }
 
 function WritingPad({

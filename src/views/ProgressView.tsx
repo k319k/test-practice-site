@@ -85,7 +85,7 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
       <div className="panel" style={{ marginTop: 20 }}>
         <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
           <h3>直近14日の解答数</h3>
-          <span className="tiny muted">棒 = 解答数 / 朱 = 初回正解</span>
+          <span className="tiny muted">棒 = 解答数 / 青 = 初回正解</span>
         </div>
         <div className="bar-chart" role="img" aria-label="直近14日の解答数">
           {days.map((d) => (
