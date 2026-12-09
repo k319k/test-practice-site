@@ -103,10 +103,14 @@ export function timeSuspicious(events: Array<{ clientAt: number; ms: number; mod
   const timed = events.filter((e) => e.mode !== "writing");
   if (timed.length < 2) return false;
   const sum = timed.reduce((a, e) => a + clampAnswerMs(e.ms), 0);
-  const first = Math.min(...timed.map((e) => e.clientAt));
-  const lastIdx = timed.reduce((best, e, i) => (e.clientAt > timed[best].clientAt ? i : best), 0);
-  const last = timed[lastIdx];
-  const span = Math.max(0, last.clientAt - first) + clampAnswerMs(last.ms);
+  const first = timed.reduce((best, e) => (e.clientAt < best.clientAt ? e : best), timed[0]);
+  const lastEnd = timed.reduce(
+    (best, e) => Math.max(best, e.clientAt),
+    timed[0].clientAt,
+  );
+  // クライアントの clientAt は「解答を終えた時刻」。最初に解き始めた時刻から
+  // 最後に解き終えた時刻までを、実際の経過時間とする（5.7）。
+  const span = Math.max(0, lastEnd - (first.clientAt - clampAnswerMs(first.ms)));
   // 通信の遅れや時計のずれのぶん、2秒だけ余裕を持たせる
   return sum > span * 1.05 + 2000;
 }

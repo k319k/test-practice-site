@@ -11,6 +11,7 @@ const NOW = Date.parse("2026-12-09T09:00:00Z");
 
 describe("総時間の整合（5.7）", () => {
   it("10問を10秒間隔で解いた送信は整合が取れている", () => {
+    // clientAt は解答を終えた時刻。8秒で終え、次を10秒後に終える
     const events = Array.from({ length: 10 }, (_, i) => ({
       clientAt: NOW + i * 10_000,
       ms: 8_000,
@@ -28,6 +29,15 @@ describe("総時間の整合（5.7）", () => {
     expect(timeSuspicious(events)).toBe(true);
   });
 
+  it("送信の最後の1問が長くても、経過時間に含める", () => {
+    // clientAt は解答を終えた時刻。1問目 8秒で終了、2問目は66秒後に終了（58秒かけた）
+    const events = [
+      { clientAt: NOW + 8_000, ms: 8_000, mode: "choice" as const },
+      { clientAt: NOW + 66_000, ms: 58_000, mode: "choice" as const },
+    ];
+    expect(timeSuspicious(events)).toBe(false);
+  });
+
   it("1問だけの送信は判定しない（経過時間を測れない）", () => {
     expect(timeSuspicious([{ clientAt: NOW, ms: 60_000, mode: "choice" }])).toBe(false);
   });
@@ -42,10 +52,10 @@ describe("総時間の整合（5.7）", () => {
 
   it("時計のずれを見込んで2秒の余裕を持たせる", () => {
     const events = [
-      { clientAt: NOW, ms: 3_000, mode: "choice" as const },
-      { clientAt: NOW + 1_000, ms: 3_000, mode: "choice" as const },
+      { clientAt: NOW + 3_000, ms: 3_000, mode: "choice" as const },
+      { clientAt: NOW + 4_000, ms: 3_000, mode: "choice" as const },
     ];
-    // 合計6秒、経過は1+3=4秒。4*1.05+2=6.2 秒なので整合の範囲
+    // 合計6秒、経過は（4秒 - (3-3)秒）= 4秒。4*1.05+2=6.2 秒なので整合の範囲
     expect(timeSuspicious(events)).toBe(false);
   });
 
