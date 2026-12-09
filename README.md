@@ -15,6 +15,11 @@ scripts/seed.mjs   public/data/*.json から D1 投入用 SQL を作る
 public/data/       教材データ（漢字10冊・英単語サンプル20語）
 tests/engine.test.ts  出題エンジンの単体テスト（設計書 5.3 の計算例）
 tests/e2e.mjs         画面の通しテスト（Playwright）
+docs/verification.md  設計書13章の実測結果（V/T-S）
+scripts/backup.mjs    本番D1の書き出し
+scripts/restore-check.mjs  復元の確認
+scripts/retention.mjs 保管期間の削除
+scripts/migrate-legacy.mjs 旧サイトの進捗の対応づけ
 ```
 
 ## 開発
@@ -40,6 +45,24 @@ CLOUDFLARE_API_TOKEN=... npm run deploy
 D1 は `wrangler.jsonc` の `d1_databases` に従います。初回はリモート D1 に
 `worker/schema.sql` を適用し、`worker/seed.sql` で教材を投入してください。
 
+## 運用
+
+```sh
+node scripts/backup.mjs --remote            # 本番D1を backups/ に書き出す（週1回＋切替前）
+node scripts/backup.mjs --remote --r2       # R2 にも上げる（要 BACKUPS バケット）
+node scripts/restore-check.mjs              # 書き出したSQLを別DBへ入れ直し、件数を突き合わせ
+node scripts/retention.mjs                  # 保管期間を過ぎた行の削除予定（dry-run）
+node scripts/retention.mjs --run            # 実際に削除（毎日3:17のCronでも実行）
+node scripts/migrate-legacy.mjs --in old.csv  # 旧サイトの進捗を項目IDへ対応づけ
+```
+
+- 保管期間（11.7）: セッション30日 / 監査ログ1年 / 再送判定30日 / レート制限の窓切れ。
+  学習記録（item_state・daily_log）は在籍中なので消しません（`worker/retention.ts` の番人）。
+- 監視: `GET /api/health` が認証なしで DB の疎通と冊数を返します。
+- 旧サイト移行（12.3）: 旧キー＝問題文と答えを NFKC・空白除去して照合。同じキーが複数ある行は
+  自動で決めず `ambiguous-*.csv` に、照合できない行は `unmatched-*.csv` に残します。
+  `--write` は旧キーから決まる event_id で二重加算を防ぎます。
+
 ## 教材の扱い
 
 市販教材（ターゲット1900 など）の本文は同梱していません。漢字データは既存サイトの
@@ -49,8 +72,10 @@ D1 は `wrangler.jsonc` の `d1_databases` に従います。初回はリモー�
 ## 認証（P1）
 
 - 個人メールに届く6桁コードでログイン（PINは使いません）。
-- 学校アカウント（Google ID トークン）は `/api/auth/school` で受ける枠を用意。
-  `GOOGLE_CLIENT_ID` と `SCHOOL_DOMAIN` を設定すると有効になります。
+- 学校アカウント（Google ID トークン）は `/api/auth/school` で受けます。
+  `GOOGLE_CLIENT_ID` と `SCHOOL_DOMAIN` を設定すると有効になります。初回は名簿の
+  メール（`users.school_email_hash` の SHA-256）で照合し、以後は不変の `google_sub` で
+  紐づけます。名簿に別の sub が付いている行は上書きしません（409）。
 - セッションは HttpOnly Cookie、SameSite=Strict、30日（絶対90日）。端末は5台まで。
 - 動作確認用に `DEMO_EMAILS` に列挙した宛先だけ、応答に `devCode` を返します。
   公開時は空にしてください。
