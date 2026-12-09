@@ -123,8 +123,8 @@ export const api = {
     await call(`/api/devices/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
-  async ranking(): Promise<{ classRanking: Array<{ klass: string; avg: number }>; personal: Array<{ nickname: string; count: number }>; me: { rank: number | null; count: number } }> {
-    return call("/api/ranking");
+  async ranking(period: "week" | "month" = "week"): Promise<{ period?: string; classRanking: Array<{ klass: string; avg: number; people?: number }>; personal: Array<{ nickname: string; count: number }>; me: { rank: number | null; count: number } }> {
+    return call(`/api/ranking?period=${period}`);
   },
 
   /** 教材の取込（教員）。preview で差分、commit で確定（M1/M2/M4） */

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AppData, DailyLog, UserInfo } from "../lib/types";
 import { api } from "../lib/api";
-import { periodCount, todayKey } from "../lib/store";
+import { periodCount } from "../lib/store";
 
 interface Props {
   online: boolean;
@@ -9,26 +9,42 @@ interface Props {
   localDaily: Record<string, DailyLog>;
 }
 
+type Period = "week" | "month";
+
 export function RankingView({ online, user, localDaily }: Props) {
   const [tab, setTab] = useState<"class" | "personal">("class");
-  const [rows, setRows] = useState<Array<{ klass: string; avg: number }>>([]);
+  const [period, setPeriod] = useState<Period>("week");
+  const [rows, setRows] = useState<Array<{ klass: string; avg: number; people?: number }>>([]);
   const [personal, setPersonal] = useState<Array<{ nickname: string; count: number }>>([]);
+  const [me, setMe] = useState<{ rank: number | null; count: number }>({ rank: null, count: 0 });
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setErr(null);
     api
-      .ranking()
+      .ranking(period)
       .then((r) => {
+        if (cancelled) return;
         setRows(r.classRanking ?? []);
         setPersonal(r.personal ?? []);
+        setMe(r.me ?? { rank: null, count: 0 });
       })
-      .catch((e: Error) => setErr(e.message))
-      .finally(() => setLoading(false));
-  }, []);
+      .catch((e: Error) => {
+        if (!cancelled) setErr(e.message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [period]);
 
   // サーバが空でも、この端末の学習量は表示する
-  const local = periodCount({ daily: localDaily } as AppData, 7);
+  const local = periodCount({ daily: localDaily } as AppData, period === "month" ? 30 : 7);
 
   return (
     <div className="page page-narrow">
@@ -38,7 +54,11 @@ export function RankingView({ online, user, localDaily }: Props) {
         初回で正解した数で競います（再出題・自作テスト・1.2秒未満の解答は含めません）。成績や評価には使いません。
       </p>
 
-      <div className="seg" style={{ marginTop: 20 }} role="group" aria-label="ランキングの種類">
+      <div className="seg" style={{ marginTop: 20 }} role="group" aria-label="期間">
+        <button aria-pressed={period === "week"} onClick={() => setPeriod("week")}>週間</button>
+        <button aria-pressed={period === "month"} onClick={() => setPeriod("month")}>月間</button>
+      </div>
+      <div className="seg" style={{ marginTop: 8 }} role="group" aria-label="ランキングの種類">
         <button aria-pressed={tab === "class"} onClick={() => setTab("class")}>クラス対抗</button>
         <button aria-pressed={tab === "personal"} onClick={() => setTab("personal")}>個人</button>
       </div>
@@ -63,7 +83,10 @@ export function RankingView({ online, user, localDaily }: Props) {
                   <tr key={r.klass}>
                     <td className="num muted">{i + 1}</td>
                     <td style={{ fontWeight: 600 }}>{r.klass}</td>
-                    <td className="num">{r.avg.toFixed(1)}問</td>
+                    <td className="num">
+                      {r.avg.toFixed(1)}問
+                      {r.people !== undefined && <span className="tiny muted">（{r.people}人）</span>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -99,7 +122,8 @@ export function RankingView({ online, user, localDaily }: Props) {
         )}
 
         <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--rule)" }} className="small muted">
-          この端末の直近7日: <b className="num">{local.count}問</b> / {local.days}日
+          {user && (me.rank !== null ? `あなたの順位: ${me.rank}位 / ` : "")}この端末の直近{period === "month" ? "30" : "7"}日:{" "}
+          <b className="num">{local.count}問</b> / {local.days}日
           {!user && "（ゲストはランキングの対象外です）"}
         </div>
       </div>

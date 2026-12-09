@@ -1254,31 +1254,49 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   if (path === "/api/ranking" && method === "GET") {
     if (!session) return fail("auth_required", "ログインが必要です", 401);
     if (!(await rateLimit(env, `ranking:${bucketOf(req, session)}`, 10, 60))) return fail("rate_limited", "回数が多すぎます", 429);
+    // 4.5: 週間・月間。1問以上解いた人の1人あたり平均で比べる（人数差の影響を除く）
+    const days = new URL(req.url).searchParams.get("period") === "month" ? 30 : 7;
+    const since = `date('now','-${days} day')`;
     const classes = await env.DB.prepare(
       `SELECT u.klass AS klass,
-              COUNT(DISTINCT u.id) AS people,
-              SUM(d.cnt_ranked) AS total
-         FROM daily_log d JOIN users u ON u.id = d.user_id
+              COUNT(*) AS people,
+              SUM(p.total) AS total
+         FROM (
+           SELECT user_id, SUM(cnt_ranked) AS total,
+                  SUM(cnt_self + cnt_choice + cnt_typed) AS answered
+             FROM daily_log WHERE date >= ${since} GROUP BY user_id
+         ) p
+         JOIN users u ON u.id = p.user_id
         WHERE u.status='active' AND u.role='student' AND u.klass IS NOT NULL
-          AND d.date >= date('now','-7 day')
+          AND p.answered > 0
         GROUP BY u.klass`,
     ).all<{ klass: string; people: number; total: number }>();
     const personal = await env.DB.prepare(
-      `SELECT COALESCE(u.nickname, '参加者') AS nickname, SUM(d.cnt_ranked) AS total
+      `SELECT COALESCE(u.nickname, '参加者') AS nickname, SUM(d.cnt_ranked) AS total, u.id AS uid
          FROM daily_log d JOIN users u ON u.id = d.user_id
-        WHERE u.rank_opt_in=1 AND u.status='active' AND d.date >= date('now','-7 day')
+        WHERE u.rank_opt_in=1 AND u.status='active' AND d.date >= ${since}
         GROUP BY u.id ORDER BY total DESC LIMIT 10`,
-    ).all<{ nickname: string; total: number }>();
-    const mine = await env.DB.prepare("SELECT COALESCE(SUM(cnt_ranked),0) AS total FROM daily_log WHERE user_id=? AND date >= date('now','-7 day')")
+    ).all<{ nickname: string; total: number; uid: string }>();
+    const all = await env.DB.prepare(
+      `SELECT u.id AS uid, SUM(d.cnt_ranked) AS total
+         FROM daily_log d JOIN users u ON u.id = d.user_id
+        WHERE u.rank_opt_in=1 AND u.status='active' AND d.date >= ${since}
+        GROUP BY u.id ORDER BY total DESC`,
+    ).all<{ uid: string; total: number }>();
+    const mine = await env.DB.prepare(
+      `SELECT COALESCE(SUM(cnt_ranked),0) AS total FROM daily_log WHERE user_id=? AND date >= ${since}`,
+    )
       .bind(session.user.id)
       .first<{ total: number }>();
+    const myIdx = all.results.findIndex((r) => r.uid === session.user.id);
     return json({
+      period: days === 30 ? "month" : "week",
       classRanking: classes.results
         .filter((c) => Number(c.people) > 0)
-        .map((c) => ({ klass: c.klass, avg: Number(c.total) / Number(c.people) }))
+        .map((c) => ({ klass: c.klass, avg: Number(c.total) / Number(c.people), people: Number(c.people) }))
         .sort((a, b) => b.avg - a.avg),
       personal: personal.results.map((p) => ({ nickname: p.nickname, count: Number(p.total) })),
-      me: { rank: null, count: Number(mine?.total ?? 0) },
+      me: { rank: myIdx >= 0 ? myIdx + 1 : null, count: Number(mine?.total ?? 0) },
     });
   }
 
