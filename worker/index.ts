@@ -1,5 +1,6 @@
 import { applyAnswer, clampAnswerMs, computeWeight, emptyState } from "../src/engine/scoring";
 import type { ItemState, QuestionMode } from "../src/engine/types";
+import { diffBook, makeDistractors, summarizeDiff, validateImportBook, type ExistingItem } from "./import";
 
 export interface Env {
   DB: D1Database;
@@ -308,10 +309,27 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
   }));
 
   // 1) event_id の重複をまとめて判定（INSERT OR IGNORE の changes で判定）
+  //    状態の読み出しは重複判定と独立なので、同時に走らせて往復を減らす（V6）。
   const receivedAt = nowISO();
-  const insResults = await env.DB.batch(
-    norm.map((ev) => env.DB.prepare("INSERT OR IGNORE INTO sync_events (event_id, user_id, received_at) VALUES (?,?,?)").bind(ev.eventId, userId, receivedAt)),
-  );
+  const itemIds = [...new Set(norm.map((ev) => ev.itemId))];
+  const [insResults, stateRows] = await Promise.all([
+    env.DB.batch(
+      norm.map((ev) => env.DB.prepare("INSERT OR IGNORE INTO sync_events (event_id, user_id, received_at) VALUES (?,?,?)").bind(ev.eventId, userId, receivedAt)),
+    ),
+    (async () => {
+      const all: Array<StateRow & { item_id: string; dir: string }> = [];
+      for (const part of chunk(itemIds, 40)) {
+        const rows = await env.DB.prepare(
+          `SELECT item_id, dir, asked, correct, err, last_asked, last_wrong, last_ok_day, ok_days, ms_ema, streak, level, err_seed
+             FROM item_state WHERE user_id = ? AND item_id IN (${part.map(() => "?").join(",")})`,
+        )
+          .bind(userId, ...part)
+          .all<StateRow & { item_id: string; dir: string }>();
+        all.push(...rows.results);
+      }
+      return all;
+    })(),
+  ]);
   const fresh: EventRow[] = [];
   let duplicated = 0;
   norm.forEach((ev, i) => {
@@ -320,18 +338,9 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
   });
   if (fresh.length === 0) return { accepted: 0, duplicated };
 
-  // 2) 既存の学習状態をまとめて読む（1件ずつの SELECT をやめる）
-  const itemIds = [...new Set(fresh.map((ev) => ev.itemId))];
+  // 2) 既存の学習状態を Map に
   const states = new Map<string, ItemState>();
-  for (const part of chunk(itemIds, 40)) {
-    const rows = await env.DB.prepare(
-      `SELECT item_id, dir, asked, correct, err, last_asked, last_wrong, last_ok_day, ok_days, ms_ema, streak, level, err_seed
-         FROM item_state WHERE user_id = ? AND item_id IN (${part.map(() => "?").join(",")})`,
-    )
-      .bind(userId, ...part)
-      .all<StateRow & { item_id: string; dir: string }>();
-    for (const r of rows.results) states.set(`${r.item_id}\u0000${r.dir}`, rowToState(r));
-  }
+  for (const r of stateRows) states.set(`${r.item_id}\u0000${r.dir}`, rowToState(r));
 
   // 3) 順番どおりに状態を更新してメモリに持つ
   const touched = new Map<string, { itemId: string; dir: "fwd" | "rev"; state: ItemState; clientAt: number }>();
@@ -1001,6 +1010,102 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const id = decodeURIComponent(path.slice("/api/devices/".length));
     await env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=? AND user_id=?").bind(nowISO(), id, session.user.id).run();
     return json({ revoked: true });
+  }
+
+  // ── POST /api/teacher/books/import （教材の取込: preview / commit。M1/M2/M4）──
+  if (path === "/api/teacher/books/import" && method === "POST") {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (session.user.role !== "teacher" && session.user.role !== "admin") return fail("forbidden", "教員権限が必要です", 403);
+    if (!csrfOk(req, session)) return fail("csrf", "CSRFトークンが一致しません", 403);
+    if (!(await rateLimit(env, `import:${session.user.id}`, 10, 60))) return fail("rate_limited", "取込の回数が多すぎます", 429);
+    const body = await req.json().catch(() => null);
+    const mode = (body as { mode?: string } | null)?.mode === "commit" ? "commit" : "preview";
+    const v = validateImportBook(body);
+    if (!v.ok) return fail("invalid", v.message, 400);
+    const book = v.book;
+
+    const existingRows = await env.DB.prepare("SELECT id, no, prompt, answer, group_no FROM items WHERE book_id = ?").bind(book.id).all<Record<string, unknown>>();
+    const existing: ExistingItem[] = existingRows.results.map((r) => ({
+      id: String(r.id),
+      no: r.no === null ? null : Number(r.no),
+      prompt: String(r.prompt),
+      answer: String(r.answer),
+      group_no: r.group_no === null ? null : Number(r.group_no),
+    }));
+    const diff = diffBook(existing, book.items, book.subject);
+    const summary = summarizeDiff(diff);
+
+    if (mode === "preview") {
+      return json({ preview: true, summary });
+    }
+
+    // commit: 英単語は選択肢を先に作る（M1: 出題時に計算しない）
+    const prepared = book.items.map((it, i) => ({
+      ...it,
+      distractors: it.distractors && it.distractors.length > 0 ? it.distractors : book.subject === "english" ? makeDistractors(book.items, i) : undefined,
+    }));
+
+    // 教材の版を上げる（8.4）
+    const exists = await env.DB.prepare("SELECT version FROM books WHERE id=?").bind(book.id).first<{ version: number }>();
+    if (exists) {
+      await env.DB.prepare("UPDATE books SET title=?, version=?, item_count=?, subject=?, kind=? WHERE id=?")
+        .bind(book.title, Number(exists.version) + 1, prepared.length, book.subject, book.kind, book.id)
+        .run();
+    } else {
+      await env.DB.prepare("INSERT INTO books (id, subject, kind, title, version, scope, item_count) VALUES (?,?,?,?,1,'school',?)")
+        .bind(book.id, book.subject, book.kind, book.title, prepared.length)
+        .run();
+    }
+
+    // 追加・変更は upsert。学習状態は item_id が変わらないので引き継がれる（8.4）
+    const statements = prepared.map((it) => {
+      const id = it.no !== undefined ? `${book.id}:${it.no}` : `${book.id}:${it.uid ?? it.prompt}`;
+      return env.DB.prepare(
+        `INSERT INTO items (id, book_id, no, prompt, answer, group_no, pos, example, gen, distractors, reading, sentence)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET
+           prompt=excluded.prompt, answer=excluded.answer, pos=excluded.pos, example=excluded.example,
+           gen=excluded.gen, distractors=excluded.distractors, reading=excluded.reading, sentence=excluded.sentence`,
+      ).bind(
+        id,
+        book.id,
+        it.no ?? null,
+        it.prompt,
+        it.answer,
+        it.group_no ?? null,
+        it.pos ?? null,
+        it.example ?? null,
+        it.gen ?? null,
+        it.distractors ? JSON.stringify(it.distractors) : null,
+        it.reading ?? null,
+        it.sentence ?? null,
+      );
+    });
+    for (const part of chunk(statements, 40)) await env.DB.batch(part);
+
+    // 削除された項目の記録は90日残す（8.4）。項目自体は消すが、item_state は残す。
+    for (const r of diff.removed) {
+      await env.DB.prepare("DELETE FROM items WHERE id=?").bind(r.id).run();
+    }
+    await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
+      .bind(uuid(), session.user.id, "book_import", book.id, nowISO())
+      .run();
+
+    // 変更を利用者へ知らせる（8.4）
+    if (summary.added + summary.changed + summary.removed > 0) {
+      await env.DB.prepare("INSERT INTO notices (id, body, audience, created_by, author, created_at) VALUES (?,?,?,?,?,?)")
+        .bind(
+          uuid(),
+          `教材「${book.title}」を更新しました（追加${summary.added}件・変更${summary.changed}件・削除${summary.removed}件）。`,
+          "all",
+          session.user.id,
+          session.user.nickname ?? session.user.name ?? "教員",
+          nowISO(),
+        )
+        .run();
+    }
+    return json({ preview: false, summary, version: exists ? Number(exists.version) + 1 : 1 });
   }
 
   // ── GET /api/ranking ──

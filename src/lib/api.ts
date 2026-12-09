@@ -1,5 +1,14 @@
 import { AnswerEvent, Book, Notice, ProgressEntry, UserInfo, DeviceInfo } from "./types";
 
+export interface DiffSummary {
+  added: number;
+  changed: number;
+  removed: number;
+  unchanged: number;
+  answerChanged: number;
+  samples: { added: string[]; changed: string[]; removed: string[] };
+}
+
 export class ApiError extends Error {
   code: string;
   status: number;
@@ -114,6 +123,11 @@ export const api = {
 
   async ranking(): Promise<{ classRanking: Array<{ klass: string; avg: number }>; personal: Array<{ nickname: string; count: number }>; me: { rank: number | null; count: number } }> {
     return call("/api/ranking");
+  },
+
+  /** 教材の取込（教員）。preview で差分、commit で確定（M1/M2/M4） */
+  async importBook(body: Record<string, unknown>): Promise<{ preview: boolean; summary: DiffSummary; version?: number }> {
+    return call("/api/teacher/books/import", { method: "POST", body });
   },
 
   async notices(): Promise<{ notices: Notice[] }> {

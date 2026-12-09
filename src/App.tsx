@@ -82,6 +82,16 @@ export function App() {
       setUser(res.user);
       setNotices(res.notices ?? []);
       setOnline(true);
+      // 取り込んだ教材（D1にだけある本）は、端末の静的データに無いので取りに行く（M1/M2）
+      const known = await loadBooks();
+      const extras = (res.books ?? []).filter((b) => !known.some((k) => k.id === b.id));
+      if (extras.length > 0) {
+        const fetched = await Promise.all(
+          extras.map((b) => api.book(b.id).then((r) => r.book).catch(() => null)),
+        );
+        const merge = fetched.filter((b): b is Book => b !== null);
+        if (merge.length > 0) setBooks((prev) => [...merge, ...prev.filter((p) => !merge.some((m) => m.id === p.id))]);
+      }
       // 設計書 8.5: 前回と違う利用者なら、前の人の端末内データは送らずに捨てる
       if (res.user) {
         mutate((d) => {
