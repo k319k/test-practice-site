@@ -15,6 +15,7 @@ scripts/seed.mjs   public/data/*.json から D1 投入用 SQL を作る
 public/data/       教材データ（漢字10冊・英単語サンプル20語）
 tests/engine.test.ts  出題エンジンの単体テスト（設計書 5.3 の計算例）
 tests/e2e.mjs         画面の通しテスト（Playwright）
+DESIGN.md          見た目と操作の決めごと（色・文字・部品・出題画面の情報量・合格ライン）
 docs/verification.md  設計書13章の実測結果（V/T-S）
 scripts/backup.mjs    本番D1の書き出し
 scripts/restore-check.mjs  復元の確認
