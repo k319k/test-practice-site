@@ -107,6 +107,8 @@ h3 { font-size: 17px; }
 .btn.block { width: 100%; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; box-shadow: none; }
 .btn-link { background: none; border: 0; color: var(--ai); text-decoration: underline; padding: 0; }
+/* お知らせの閉じるなど、指で押す小さなリンクは当たり判定を広げる（設計書4章: 押しやすさ） */
+.btn-link.tap { padding: 9px 8px; min-height: 36px; display: inline-flex; align-items: center; }
 
 /* ── カード・罫線ブロック ─────────────────── */
 .sheet {
