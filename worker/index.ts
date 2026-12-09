@@ -534,9 +534,16 @@ export default {
   },
 };
 
-/** 認証済みは利用者ID、認証前はIPで数える（9.1。共有IPで全員が止まらないように） */
+/**
+ * レート制限の数え方（9.2）。認証済みは利用者ID。
+ * 認証前は、端末ごとの CSRF Cookie があればそれ（ゲストの識別子）で数える。
+ * IP で数えるのはメール送信と仮登録だけ（学校の共有 IP で全員が止まらないように）。
+ */
 function bucketOf(req: Request, session: SessionUser | null | undefined): string {
-  return session ? `u:${session.user.id}` : `ip:${req.headers.get("cf-connecting-ip") ?? "local"}`;
+  if (session) return `u:${session.user.id}`;
+  const guest = cookie(req, csrfCookieName(req));
+  if (guest) return `g:${guest}`;
+  return `ip:${req.headers.get("cf-connecting-ip") ?? "local"}`;
 }
 
 /**
@@ -566,7 +573,16 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   // ── POST /api/bootstrap ──
   if (path === "/api/bootstrap" && method === "POST") {
     if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
-    if (!(await rateLimit(env, `bootstrap:${bucketOf(req, session)}`, 10, 60))) return fail("rate_limited", "回数が多すぎます", 429);
+    // 9.1 の 1分10回は「利用者ごと」。認証前は端末ごとの Cookie で数え、
+    // まだ Cookie が無い最初の1回は IP の上限を高く取る（学校の共有 IP で
+    // 40台が同時に起動しても止めない。V5）。
+    const guest = cookie(req, csrfCookieName(req));
+    const bootBucket = session ? `bootstrap:u:${session.user.id}` : guest ? `bootstrap:g:${guest}` : null;
+    if (bootBucket) {
+      if (!(await rateLimit(env, bootBucket, 10, 60))) return fail("rate_limited", "回数が多すぎます", 429);
+    } else if (!(await rateLimit(env, `bootstrap:ip:${req.headers.get("cf-connecting-ip") ?? "local"}`, 300, 60))) {
+      return fail("rate_limited", "回数が多すぎます", 429);
+    }
     let guestCsrf = cookie(req, csrfCookieName(req));
     const headers: Record<string, string> = {};
     if (!guestCsrf) {
