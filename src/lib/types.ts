@@ -76,6 +76,18 @@ export interface DailyLog {
   studySec: number;
 }
 
+/** サーバが返す日次記録（8.2 の daily_log）。date は YYYY-MM-DD */
+export interface ServerDaily {
+  date: string;
+  cntSelf: number;
+  cntChoice: number;
+  cntTyped: number;
+  cntRanked: number;
+  discarded: number;
+  sumMs: number;
+  studySec: number;
+}
+
 export interface AnswerEvent {
   eventId: string;
   bookId: string;

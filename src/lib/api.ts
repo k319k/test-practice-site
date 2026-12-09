@@ -1,4 +1,4 @@
-import { AnswerEvent, Book, Notice, ProgressEntry, UserInfo, DeviceInfo } from "./types";
+import { AnswerEvent, Book, Notice, ProgressEntry, ServerDaily, UserInfo, DeviceInfo } from "./types";
 
 export interface DiffSummary {
   added: number;
@@ -32,6 +32,7 @@ async function call<T>(path: string, init?: Omit<RequestInit, "body"> & { body?:
       headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
       credentials: "same-origin",
       signal: controller.signal,
+      keepalive: (init as { keepalive?: boolean } | undefined)?.keepalive === true,
       body: init?.body === undefined ? undefined : JSON.stringify(init.body),
     });
     const text = await res.text();
@@ -57,6 +58,7 @@ export interface BootstrapResponse {
   notices: Notice[];
   devices: DeviceInfo[];
   progress?: Array<{ bookId: string; itemId: string; dir: string; state: ProgressEntry }>;
+  daily?: ServerDaily[];
   serverTime: number;
   csrf: string;
 }
@@ -72,8 +74,8 @@ export const api = {
     return call(`/api/books/${encodeURIComponent(id)}`);
   },
 
-  async sync(events: AnswerEvent[]): Promise<{ accepted: number; duplicated: number }> {
-    return call("/api/sync", { method: "POST", body: { events } });
+  async sync(events: AnswerEvent[], opts?: { keepalive?: boolean }): Promise<{ accepted: number; duplicated: number }> {
+    return call("/api/sync", { method: "POST", body: { events }, keepalive: opts?.keepalive });
   },
 
   async progress(): Promise<{ entries: Array<{ bookId: string; itemId: string; dir: string; state: ProgressEntry }>; weak: Array<{ bookId: string; itemId: string; dir: string; err: number }> }> {

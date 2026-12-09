@@ -8,7 +8,7 @@ interface Props {
   quiz: QuizState;
   data: AppData;
   sound: boolean;
-  onSubmit: (correct: boolean, ms: number, partial?: boolean) => void;
+  onSubmit: (correct: boolean, ms: number, partial?: boolean, skipped?: boolean) => void;
   onNext: () => void;
   onSuspend: () => void;
   onFinish: () => void;
@@ -105,6 +105,14 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
     // 書き込み型は時間を評価に使わない（設計書 5.8）
     setPhase({ kind: "feedback", correct, chosen: v, expected: problem!.item.answer, tooFast: false });
     onSubmit(correct, ms, v === "triangle");
+  }
+
+  /** 4.2「飛ばす」: 正解を見て次へ。誤答として記録するが、再出題はしない（5.4） */
+  function skip() {
+    if (answered) return;
+    const ms = Math.min(60_000, Date.now() - startRef.current);
+    setPhase({ kind: "feedback", correct: false, chosen: "skip", expected: problem!.item.answer, tooFast: false });
+    onSubmit(false, ms, false, true);
   }
 
   // キーボード操作（1〜6、Enter、Space）
@@ -250,24 +258,26 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
 
       {/* ── 判定 ── */}
       {phase.kind === "feedback" && (
-        <div className={`verdict ${phase.correct ? "ok" : "ng"}`} role="status">
-          <span className="stamp">{phase.correct ? "○" : "×"}</span>
+        <div className={`verdict ${phase.chosen === "skip" ? "skipped" : phase.correct ? "ok" : "ng"}`} role="status">
+          <span className="stamp">{phase.chosen === "skip" ? "—" : phase.correct ? "○" : "×"}</span>
           <div>
             <div className="ans">{problem.item.answer}{problem.item.reading && problem.mode === "writing" ? `（${problem.item.reading}）` : ""}</div>
             {problem.item.sentence && problem.mode !== "writing" && <div className="note">{problem.item.sentence}</div>}
-            <div className="note">
-              {phase.correct
-                ? "正解"
-                : phase.chosen === "triangle"
-                  ? "あやふや（誤答0.5として記録）"
-                  : phase.chosen === "ng"
-                    ? "書けなかった"
-                    : phase.chosen && phase.chosen !== "ok"
-                      ? `あなたの答え: ${phase.chosen}`
-                      : "誤答"}
+            <span className="note">
+              {phase.chosen === "skip"
+                ? "飛ばしました（誤答として記録。再出題はしません）"
+                : phase.correct
+                  ? "正解"
+                  : phase.chosen === "triangle"
+                    ? "あやふや（誤答0.5として記録）"
+                    : phase.chosen === "ng"
+                      ? "書けなかった"
+                      : phase.chosen && phase.chosen !== "ok"
+                        ? `あなたの答え: ${phase.chosen}`
+                        : "誤答"}
               {phase.tooFast && "　※1.2秒未満のため記録しませんでした"}
               {problem.retry && "　復習の問題でした"}
-            </div>
+            </span>
           </div>
         </div>
       )}
@@ -280,8 +290,13 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
             <span className="tiny" style={{ opacity: 0.7 }}>Enter</span>
           </button>
         ) : (
-          <span className="tiny muted">
-            {problem.mode === "choice" ? "1〜6キーでも選べます" : problem.mode === "typed" ? "Enter で回答" : "○△× で自己採点"}
+          <span style={{ display: "flex", gap: 14, alignItems: "center" }}>
+            <span className="tiny muted">
+              {problem.mode === "choice" ? "1〜6キーでも選べます" : problem.mode === "typed" ? "Enter で回答" : "○△× で自己採点"}
+            </span>
+            <button className="btn-link small" onClick={skip}>
+              わからない（正解を見る）
+            </button>
           </span>
         )}
       </div>

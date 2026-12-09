@@ -126,7 +126,7 @@ export class SetSession {
   }
 
   /** 現在の問題に答える。state は呼び出し側が保持している最新を使う */
-  answer(problem: ServedProblem, state: ItemState, correct: boolean, ms: number, partial = false): AnswerOutcome {
+  answer(problem: ServedProblem, state: ItemState, correct: boolean, ms: number, partial = false, skipped = false): AnswerOutcome {
     const nextState = applyAnswer(
       { state, mode: problem.mode, correct, ms, isRetry: problem.retry, partial },
       this.nowMs,
@@ -136,7 +136,8 @@ export class SetSession {
     // 設計書 5.4: 誤答は2〜4問後に再出題し、同一セット内で最大2回。
     // 初回だけでなく、再出題でまた誤答したときも次の再出題を予約する。
     // 5.8: 書き込み型の△（あやふや）は再出題1回まで、×は2回まで。
-    if (!correct) {
+    // 5.4「飛ばす」は誤答として記録するが、再出題は行わない。
+    if (!correct && !skipped) {
       const times = this.retryCount.get(problem.item.id) ?? 0;
       const maxRetries = partial ? 1 : 2;
       if (times < maxRetries) {

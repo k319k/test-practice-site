@@ -6,6 +6,7 @@ import {
   enqueue,
   getProgress,
   loadData,
+  mergeServerDaily,
   saveData,
   saveSession,
   setProgress,
@@ -53,6 +54,9 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(null);
   const [booting, setBooting] = useState(true);
   const [quiz, setQuiz] = useState<QuizState | null>(null);
+  // 5問ごとの送信の合図（setState で flush の effect を回す）
+  const [flushSignal, setFlushSignal] = useState(0);
+  const answeredSinceFlush = useRef(0);
   const [result, setResult] = useState<{ records: QuizState["records"]; bookTitle: string; size: number; bookId: string } | null>(null);
   const chime = useChime(data.settings.sound);
 
@@ -110,6 +114,9 @@ export function App() {
           }
         });
       }
+      if (res.daily && res.daily.length > 0) {
+        mutate((d) => mergeServerDaily(d, res.daily!), true);
+      }
     } catch {
       setOnline(false);
     }
@@ -159,7 +166,33 @@ export function App() {
     }
   }, [data.queue, mutate]);
 
+  // 8.3: 画面を閉じるとき（タブを隠すとき）は keepalive で送る。
+  // 端末側のキューは消さず、応答が返らない前提でそのまま残す。
+  const flushKeepalive = useCallback(() => {
+    if (data.queue.length === 0) return;
+    void api.sync(data.queue, { keepalive: true }).catch(() => undefined);
+  }, [data.queue]);
+
   useInterval(() => void flush(), 20_000);
+
+  // 5問ごとの送信の合図
+  useEffect(() => {
+    if (flushSignal === 0) return;
+    void flush();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flushSignal]);
+
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flushKeepalive();
+    };
+    window.addEventListener("pagehide", flushKeepalive);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      window.removeEventListener("pagehide", flushKeepalive);
+      document.removeEventListener("visibilitychange", onHide);
+    };
+  }, [flushKeepalive]);
 
   useEffect(() => {
     const on = () => void flush();
@@ -250,11 +283,11 @@ export function App() {
 
   // ── 解答 ──
   const submitAnswer = useCallback(
-    (correct: boolean, ms: number, partial = false) => {
+    (correct: boolean, ms: number, partial = false, skipped = false) => {
       if (!quiz || !quiz.current) return;
       const problem = quiz.current;
       const state = toEngineState(getProgress(data, quiz.book.id, problem.item.id, quiz.dir), problem.item.id);
-      const outcome = quiz.session.answer(problem, state, correct, ms, partial);
+      const outcome = quiz.session.answer(problem, state, correct, ms, partial, skipped);
       const ev: AnswerEvent = {
         eventId: crypto.randomUUID(),
         bookId: quiz.book.id,
@@ -285,6 +318,12 @@ export function App() {
       setQuiz((q) =>
         q ? { ...q, records: [...q.records, rec], servedIds: [...q.servedIds, problem.item.id] } : q,
       );
+      // 8.3: 5問ごとにまとめて送る（残りはセット終了時と画面を閉じるとき）
+      answeredSinceFlush.current += 1;
+      if (answeredSinceFlush.current >= 5) {
+        answeredSinceFlush.current = 0;
+        setFlushSignal((n) => n + 1);
+      }
     },
     [quiz, data, mutate],
   );
@@ -304,6 +343,8 @@ export function App() {
       setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id });
       setRoute({ name: "result" });
       mutate((d) => (d.activeSession = null), true);
+      answeredSinceFlush.current = 0;
+      setFlushSignal((n) => n + 1);
       chime("clear");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -346,6 +387,8 @@ export function App() {
       }
       setQuiz(null);
       setRoute({ name: "home" });
+      answeredSinceFlush.current = 0;
+      setFlushSignal((n) => n + 1);
     },
     [quiz, mutate],
   );

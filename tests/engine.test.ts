@@ -208,6 +208,22 @@ describe("再出題（設計書 5.4 / 5.8）", () => {
     }
     expect(count).toBe(6);
   });
+
+  it("飛ばした問題は誤答として記録するが、再出題しない（5.4）", () => {
+    const s = makeSession(5);
+    const served: Array<{ id: string; retry: boolean }> = [];
+    let skipped: string | null = null;
+    for (let i = 0; i < 30; i++) {
+      const p = s.next();
+      if (!p) break;
+      if (!p.retry && skipped === null) skipped = p.item.id;
+      const isTarget = p.item.id === skipped;
+      const out = s.answer(p, emptyState(), !isTarget, 3000, false, isTarget);
+      if (isTarget) expect(out.retryScheduled).toBe(false);
+      served.push({ id: p.item.id, retry: p.retry });
+    }
+    expect(served.filter((x) => x.id === skipped).length).toBe(1);
+  });
 });
 
 describe("書き込み型（設計書 5.8）", () => {

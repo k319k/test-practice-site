@@ -181,10 +181,11 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
           <div className="panel" style={{ marginTop: 14 }}>
             <div className="tiny" style={{ letterSpacing: "0.1em", color: "var(--ink-faint)" }}>30分だけ続ける</div>
             <p className="small" style={{ margin: "6px 0 12px", color: "var(--ink-soft)" }}>
-              25分学習＋5分休憩。時間まで出題が続きます。
+              25分学習＋5分休憩。時間まで出題が続きます（P2・これから）。
+              いまは10問ずつ続けてください。
             </p>
-            <button className="btn ghost block" onClick={() => lastBook && onOpenBook(lastBook.id)} disabled={!lastBook}>
-              タイマー学習を開く
+            <button className="btn ghost block" disabled title="P2で追加します">
+              タイマー学習（準備中）
             </button>
           </div>
         </aside>

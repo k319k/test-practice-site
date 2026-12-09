@@ -4,6 +4,7 @@ import { diffBook, makeDistractors, summarizeDiff, validateImportBook, type Exis
 import { canTouchClaim } from "./claims";
 import { assertSafeTables, retentionPlan } from "./retention";
 import { decideRosterLink } from "./roster";
+import { deviceNameFromUA } from "./device";
 export interface Env {
   DB: D1Database;
   ASSETS?: Fetcher;
@@ -621,6 +622,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const books = await env.DB.prepare("SELECT id, subject, title, version, note, item_count FROM books ORDER BY subject, title").all();
     const notices = await env.DB.prepare("SELECT id, body, author, created_at FROM notices ORDER BY created_at DESC LIMIT 5").all();
     let progress: Array<{ bookId: string; itemId: string; dir: string; state: unknown }> = [];
+    let daily: Array<Record<string, unknown>> = [];
     let devices: unknown[] = [];
     if (session) {
       const rows = await env.DB.prepare("SELECT item_id, dir, asked, correct, err, last_asked, last_wrong, last_ok_day, ok_days, ms_ema, streak, level, err_seed FROM item_state WHERE user_id = ?")
@@ -644,6 +646,22 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
           errSeed: r.err_seed,
         },
       }));
+      // 日次の記録（8.2 R2）。直近60日を返し、端末側の記録と合わせて表示する。
+      const dl = await env.DB.prepare(
+        "SELECT date, cnt_self, cnt_choice, cnt_typed, cnt_ranked, discarded, sum_ms, study_sec FROM daily_log WHERE user_id = ? AND date >= date('now','-60 day') ORDER BY date",
+      )
+        .bind(session.user.id)
+        .all<Record<string, unknown>>();
+      daily = dl.results.map((r) => ({
+        date: r.date,
+        cntSelf: r.cnt_self,
+        cntChoice: r.cnt_choice,
+        cntTyped: r.cnt_typed,
+        cntRanked: r.cnt_ranked,
+        discarded: r.discarded,
+        sumMs: r.sum_ms,
+        studySec: r.study_sec,
+      }));
       const dev = await env.DB.prepare(
         "SELECT id, device_name, created_at, last_seen_at FROM sessions WHERE user_id = ? AND revoked_at IS NULL ORDER BY last_seen_at DESC",
       )
@@ -651,7 +669,8 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         .all<Record<string, unknown>>();
       devices = dev.results.map((d) => ({
         id: d.id,
-        deviceName: d.device_name ?? "端末",
+        // 以前の端末は UA の生文字列が入っているので、表示時に短い名前に直す
+        deviceName: deviceNameFromUA(String(d.device_name ?? "")),
         createdAt: d.created_at,
         lastSeenAt: d.last_seen_at,
         current: d.id === session.sessionId,
@@ -675,6 +694,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         notices: notices.results.map((n: Record<string, unknown>) => ({ id: n.id, body: n.body, author: n.author, createdAt: n.created_at })),
         devices,
         progress,
+        daily,
         serverTime: Date.now(),
         csrf: session?.csrf ?? guestCsrf,
       },
@@ -808,7 +828,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     // 仮アカウントは「仮」のまま（10.3）。Chromebook で「自分です」を選ぶまで
     // ランキングとクラス集計には入れない。統合時に本人の記録へ合算する。
     const u = await env.DB.prepare("SELECT id, name, nickname, grade, klass, role, status, rank_opt_in FROM users WHERE id=?").bind(auth.user_id).first<Record<string, unknown>>();
-    const deviceName = (req.headers.get("user-agent") ?? "端末").slice(0, 60);
+    const deviceName = deviceNameFromUA(req.headers.get("user-agent"));
     const { cookie: c, csrf } = await createSession(env, req, String(auth.user_id), deviceName);
     return json(
       {
@@ -922,7 +942,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       user = await env.DB.prepare("SELECT id, name, nickname, grade, klass, role, status, rank_opt_in FROM users WHERE google_sub=?").bind(claims.sub).first<Record<string, unknown>>();
     }
     if (!user) return fail("not_in_roster", "名簿に見つかりません。先生に確認してください", 403);
-    const deviceName = (req.headers.get("user-agent") ?? "Chromebook").slice(0, 60);
+    const deviceName = deviceNameFromUA(req.headers.get("user-agent"));
     const { cookie: c, csrf } = await createSession(env, req, String(user.id), deviceName);
     return json(
       {

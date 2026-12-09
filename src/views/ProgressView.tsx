@@ -28,7 +28,7 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
   const maxN = Math.max(10, ...days.map((d) => d.n));
 
   // 苦手（err > 0）の上位
-  const weak = useMemo(() => {
+  const weakAll = useMemo(() => {
     const rows: Array<{ book: Book; no: number; prompt: string; answer: string; err: number; level: number }> = [];
     for (const book of books) {
       for (const it of book.items) {
@@ -40,8 +40,9 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
         }
       }
     }
-    return rows.sort((a, b) => b.err - a.err).slice(0, 30);
+    return rows.sort((a, b) => b.err - a.err);
   }, [books, data.progress]);
+  const weak = weakAll.slice(0, 30);
 
   const mastery = useMemo(() => {
     const out: Array<{ book: Book; seen: number; stable: number }> = [];
@@ -77,7 +78,7 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
         </div>
         <div className="stat">
           <div className="k">苦手として記録</div>
-          <div className="v num">{weak.length}<span className="u">件</span></div>
+          <div className="v num">{weakAll.length}<span className="u">件</span></div>
         </div>
       </div>
 
@@ -108,7 +109,7 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
         </svg>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 20, marginTop: 20 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 20, marginTop: 20, alignItems: "start" }}>
         <div className="panel">
           <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
             <h3>教材ごとの定着</h3>
@@ -132,6 +133,7 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
         <div className="panel">
           <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
             <h3>苦手な問題</h3>
+            <span className="tiny muted">{weakAll.length > 12 ? `上位12 / ${weakAll.length}件` : ""}</span>
           </div>
           {weak.length === 0 && <p className="small muted" style={{ marginTop: 12 }}>苦手として記録された問題はまだありません。</p>}
           {weak.length > 0 && (

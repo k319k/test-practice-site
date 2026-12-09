@@ -1,4 +1,4 @@
-import { AppData, AnswerEvent, DailyLog, ProgressEntry, StoredSession } from "./types";
+import { AppData, AnswerEvent, DailyLog, ProgressEntry, ServerDaily, StoredSession } from "./types";
 
 const KEY = "tps:v1";
 
@@ -144,6 +144,33 @@ export function setProgress(data: AppData, bookId: string, itemId: string, dir: 
 export function enqueue(data: AppData, ev: AnswerEvent) {
   data.queue.push(ev);
   if (data.queue.length > 3000) data.queue.splice(0, data.queue.length - 3000);
+}
+
+/**
+ * サーバの日次記録（8.2 daily_log）と端末の記録を合わせる。
+ * 端末側は未送信ぶんも含むので、項目ごとに大きい方を採る（二重計上しない）。
+ */
+export function mergeServerDaily(data: AppData, rows: ServerDaily[]) {
+  for (const r of rows) {
+    const cur: DailyLog = data.daily[r.date] ?? {
+      cntSelf: 0,
+      cntChoice: 0,
+      cntTyped: 0,
+      cntRanked: 0,
+      discarded: 0,
+      sumMs: 0,
+      studySec: 0,
+    };
+    data.daily[r.date] = {
+      cntSelf: Math.max(cur.cntSelf, Number(r.cntSelf) || 0),
+      cntChoice: Math.max(cur.cntChoice, Number(r.cntChoice) || 0),
+      cntTyped: Math.max(cur.cntTyped, Number(r.cntTyped) || 0),
+      cntRanked: Math.max(cur.cntRanked, Number(r.cntRanked) || 0),
+      discarded: Math.max(cur.discarded, Number(r.discarded) || 0),
+      sumMs: Math.max(cur.sumMs, Number(r.sumMs) || 0),
+      studySec: Math.max(cur.studySec, Number(r.studySec) || 0),
+    };
+  }
 }
 
 export function countWeak(data: AppData, bookId: string, itemIds: string[], dir: string): number {
