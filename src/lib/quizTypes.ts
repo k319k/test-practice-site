@@ -12,6 +12,8 @@ export interface QuizRecord {
   correct: boolean;
   ms: number;
   reading?: string;
+  /** 1.2秒未満の連打。記録に含めない（5.7） */
+  tooFast?: boolean;
 }
 
 export interface QuizState {

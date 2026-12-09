@@ -1,4 +1,4 @@
-import { applyAnswer, modeForItem, normalizeReading, pickWeighted, computeWeight } from "./scoring";
+import { applyAnswer, modeForItem, normalizeReading, orientProblem, pickWeighted, computeWeight } from "./scoring";
 import { emptyState, Item, ItemState, QuestionMode } from "./types";
 
 export interface Candidate {
@@ -16,6 +16,14 @@ interface RetryEntry {
 
 export interface ServedProblem {
   item: Item;
+  /** 向きを反映した問い（設計書 6.1 / 6.3） */
+  prompt: string;
+  /** 向きを反映した正解 */
+  answer: string;
+  /** 選択肢の材料（向きに合わせた同種の答え） */
+  answerPool: string[];
+  /** 事前生成の候補（向きに合うときだけ入る） */
+  distractors?: string[];
   mode: QuestionMode;
   retry: boolean;
   index: number;
@@ -39,6 +47,7 @@ export interface AnswerOutcome {
 export class SetSession {
   readonly size: number;
   private candidates: Map<string, Candidate>;
+  private allItems: Item[];
   private order: string[] = [];
   private retries: RetryEntry[] = [];
   private served: ServedProblem[] = [];
@@ -51,6 +60,10 @@ export class SetSession {
   private subject: string;
   private dir: "fwd" | "rev";
   private lastId: string | null = null;
+  /** 中断時に表示していた問題。復元後はこれをそのまま1問目に出す（4.2 / V11） */
+  private restoredCurrent: ServedProblem | null = null;
+  /** 直近に出した問題（中断時に表示していた問題を保存するため） */
+  private lastServed: ServedProblem | null = null;
 
   constructor(opts: {
     size: number;
@@ -63,6 +76,7 @@ export class SetSession {
   }) {
     this.size = opts.size;
     this.candidates = new Map(opts.candidates.map((c) => [c.item.id, c]));
+    this.allItems = opts.candidates.map((c) => c.item);
     this.nowMs = opts.nowMs;
     this.rng = opts.rng ?? Math.random;
     this.typedEnabled = opts.typedEnabled ?? true;
@@ -74,15 +88,26 @@ export class SetSession {
   next(): ServedProblem | null {
     const position = this.served.length + 1;
 
+    // 中断時に表示していた問題を、そのまま続きとして出す（4.2 / V11）
+    if (this.restoredCurrent) {
+      const s = { ...this.restoredCurrent, index: position };
+      this.restoredCurrent = null;
+      this.served.push(s);
+      this.lastId = s.item.id;
+      this.lastServed = s;
+      return s;
+    }
+
     // 予定時刻に達した再出題を優先
     const dueIdx = this.retries.findIndex((r) => r.dueAt <= position);
     if (dueIdx >= 0) {
       const r = this.retries.splice(dueIdx, 1)[0];
       const c = this.candidates.get(r.itemId);
       if (c) {
-        const s: ServedProblem = { item: c.item, mode: r.mode, retry: true, index: position };
+        const s = this.serve(c.item, r.mode, true, position);
         this.served.push(s);
         this.lastId = c.item.id;
+        this.lastServed = s;
         return s;
       }
     }
@@ -97,9 +122,10 @@ export class SetSession {
         const c = this.candidates.get(r.itemId);
         if (c) {
           this.extended += 1;
-          const s: ServedProblem = { item: c.item, mode: r.mode, retry: true, index: position };
+          const s = this.serve(c.item, r.mode, true, position);
           this.served.push(s);
           this.lastId = c.item.id;
+          this.lastServed = s;
           return s;
         }
       }
@@ -119,9 +145,10 @@ export class SetSession {
 
     this.servedIds.add(picked.item.id);
     const mode = this.modeFor(picked.state);
-    const s: ServedProblem = { item: picked.item, mode, retry: false, index: position };
+    const s = this.serve(picked.item, mode, false, position);
     this.served.push(s);
     this.lastId = picked.item.id;
+    this.lastServed = s;
     return s;
   }
 
@@ -158,6 +185,21 @@ export class SetSession {
     return { correct, nextState, retry: problem.retry, retryScheduled };
   }
 
+  /** 設計書 6.1 / 6.3: 向きを反映した1問を作る */
+  private serve(item: Item, mode: QuestionMode, retry: boolean, index: number): ServedProblem {
+    const o = orientProblem(item, this.subject, this.dir, this.allItems);
+    return {
+      item,
+      prompt: o.prompt,
+      answer: o.answer,
+      answerPool: o.answerPool,
+      distractors: o.distractors,
+      mode,
+      retry,
+      index,
+    };
+  }
+
   private modeFor(state: ItemState): QuestionMode {
     return modeForItem(this.subject, this.dir, state.level, this.typedEnabled);
   }
@@ -170,6 +212,9 @@ export class SetSession {
       extended: this.extended,
       servedIndex: this.served.length,
       lastId: this.lastId,
+      current: this.lastServed
+        ? { itemId: this.lastServed.item.id, mode: this.lastServed.mode, retry: this.lastServed.retry }
+        : null,
     };
   }
 
@@ -179,6 +224,7 @@ export class SetSession {
     retryCount: Record<string, number>;
     extended: number;
     initialServed: number;
+    current?: { itemId: string; mode: QuestionMode; retry: boolean } | null;
   }) {
     this.servedIds = new Set(s.servedIds);
     this.retries = s.retries.map((r) => ({ ...r }));
@@ -187,11 +233,23 @@ export class SetSession {
     // served は「何問目か」のカウンタとしてのみ使うので、ダミーで埋める
     this.served = Array.from({ length: s.initialServed }, (_, i) => ({
       item: { id: `__restored_${i}`, prompt: "", answer: "" },
+      prompt: "",
+      answer: "",
+      answerPool: [],
       mode: "choice" as QuestionMode,
       retry: false,
       index: i + 1,
     }));
     this.lastId = s.servedIds.length > 0 ? s.servedIds[s.servedIds.length - 1] : null;
+
+    // 中断時に表示していた問題を復元する。再出題の予定に無ければ、そのまま出す
+    if (s.current) {
+      const c = this.candidates.get(s.current.itemId);
+      if (c) {
+        this.restoredCurrent = this.serve(c.item, s.current.mode, s.current.retry, this.served.length + 1);
+        this.lastId = c.item.id;
+      }
+    }
   }
 
   get servedCount(): number {

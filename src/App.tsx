@@ -259,7 +259,8 @@ export function App() {
       retries: s.retries,
       retryCount: s.retryCount,
       extended: s.extended,
-      initialServed: s.records.filter((r) => !r.retry).length,
+      initialServed: s.records.filter((r) => !r.retry && !r.tooFast).length,
+      current: s.current,
     });
     const current = session.next();
     if (!current) {
@@ -283,10 +284,48 @@ export function App() {
 
   // ── 解答 ──
   const submitAnswer = useCallback(
-    (correct: boolean, ms: number, partial = false, skipped = false) => {
+    (correct: boolean, ms: number, partial = false, skipped = false, tooFast = false) => {
       if (!quiz || !quiz.current) return;
       const problem = quiz.current;
       const state = toEngineState(getProgress(data, quiz.book.id, problem.item.id, quiz.dir), problem.item.id);
+      // 設計書 5.7: 1.2秒未満は端末でも無効。学習状態・再出題・成績に入れず、
+      // 日次の discarded だけ数える（サーバも同じ判定をする）
+      if (tooFast && problem.mode !== "writing") {
+        const ev: AnswerEvent = {
+          eventId: crypto.randomUUID(),
+          bookId: quiz.book.id,
+          itemId: problem.item.id,
+          dir: quiz.dir,
+          mode: problem.mode,
+          correct,
+          ms,
+          retry: problem.retry,
+          clientAt: Date.now(),
+        };
+        mutate((d) => {
+          bumpDaily(d, ev);
+          enqueue(d, ev);
+        });
+        const rec = {
+          itemId: problem.item.id,
+          no: Number(problem.item.id),
+          prompt: problem.prompt,
+          answer: problem.answer,
+          reading: problem.item.reading,
+          mode: problem.mode,
+          retry: problem.retry,
+          correct,
+          ms,
+          tooFast: true,
+        };
+        setQuiz((q) => (q ? { ...q, records: [...q.records, rec] } : q));
+        answeredSinceFlush.current += 1;
+        if (answeredSinceFlush.current >= 5) {
+          answeredSinceFlush.current = 0;
+          setFlushSignal((n) => n + 1);
+        }
+        return;
+      }
       const outcome = quiz.session.answer(problem, state, correct, ms, partial, skipped);
       const ev: AnswerEvent = {
         eventId: crypto.randomUUID(),
@@ -307,8 +346,8 @@ export function App() {
       const rec = {
         itemId: problem.item.id,
         no: Number(problem.item.id),
-        prompt: problem.item.prompt,
-        answer: problem.item.answer,
+        prompt: problem.prompt,
+        answer: problem.answer,
         reading: problem.item.reading,
         mode: problem.mode,
         retry: problem.retry,
@@ -369,6 +408,8 @@ export function App() {
               typedEnabled: quiz.typedEnabled,
               savedAt: Date.now(),
               servedIds: snap.servedIds,
+              // 中断時に表示していた問題（4.2 / V11）
+              current: snap.current,
               retries: snap.retries,
               retryCount: snap.retryCount,
               extended: snap.extended,
@@ -380,6 +421,7 @@ export function App() {
                 ms: r.ms,
                 prompt: r.prompt,
                 answer: r.answer,
+                tooFast: r.tooFast,
               })),
             }),
           true,

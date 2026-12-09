@@ -8,7 +8,7 @@ interface Props {
   quiz: QuizState;
   data: AppData;
   sound: boolean;
-  onSubmit: (correct: boolean, ms: number, partial?: boolean, skipped?: boolean) => void;
+  onSubmit: (correct: boolean, ms: number, partial?: boolean, skipped?: boolean, tooFast?: boolean) => void;
   onNext: () => void;
   onSuspend: () => void;
   onFinish: () => void;
@@ -17,7 +17,7 @@ interface Props {
 
 type Phase =
   | { kind: "answering" }
-  | { kind: "feedback"; correct: boolean; chosen: string | null; expected: string; tooFast: boolean };
+  | { kind: "feedback"; correct: boolean; chosen: string | null; expected: string; tooFast: boolean; mode: "choice" | "typed" | "writing" };
 
 export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFinish, onToggleSound }: Props) {
   const problem = quiz.current;
@@ -39,22 +39,16 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
   }, [problem?.item.id, problem?.index]);
 
   const subject = quiz.book.subject;
-  const isKanjiReading = subject === "kanji" && quiz.dir === "rev";
-
-  const allAnswers = useMemo(() => {
-    if (!problem) return [];
-    if (quiz.book.items.length <= 400) return quiz.book.items.map((i) => i.answer);
-    return quiz.book.items.slice(0, 200).map((i) => i.answer);
-  }, [problem?.item.id, quiz.book.items.length]);
 
   const choices = useMemo(() => {
     if (!problem || problem.mode !== "choice") return [];
+    // 向きに合わせた問い・正解・候補を使う（設計書 6.1 の日→英は英語の見出し語から選ぶ）
     return buildChoices(
-      { id: problem.item.id, prompt: problem.item.prompt, answer: problem.item.answer, distractors: problem.item.distractors },
-      allAnswers,
+      { id: problem.item.id, prompt: problem.prompt, answer: problem.answer, distractors: problem.distractors },
+      problem.answerPool,
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [problem?.item.id, problem?.mode]);
+  }, [problem?.item.id, problem?.mode, problem?.answer]);
 
   const answered = phase.kind === "feedback";
 
@@ -65,25 +59,26 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
     const tooFast = ms < 1200;
     let correct = false;
     if (problem.mode === "choice") {
-      correct = raw === problem.item.answer;
+      correct = raw === problem.answer;
     } else if (problem.mode === "typed") {
-      if (subject === "english") correct = normalizeWord(raw) === normalizeWord(problem.item.answer);
-      else if (isKanjiReading) correct = normalizeReading(raw) === normalizeReading(problem.item.answer);
+      if (subject === "english") correct = normalizeWord(raw) === normalizeWord(problem.answer);
+      else if (subject === "kanji" && quiz.dir === "rev") correct = normalizeReading(raw) === normalizeReading(problem.answer);
       else {
         const a = parseNumberLoose(raw);
-        const b = parseNumberLoose(problem.item.answer);
-        correct = a !== null && b !== null ? Math.abs(a - b) < 1e-9 : raw.trim() === problem.item.answer;
+        const b = parseNumberLoose(problem.answer);
+        correct = a !== null && b !== null ? Math.abs(a - b) < 1e-9 : raw.trim() === problem.answer;
       }
     } else {
       // 書き込み型は自己採点。ここでは入力値は使わない
       correct = raw === "ok";
     }
     if (tooFast && problem.mode !== "writing") {
-      setPhase({ kind: "feedback", correct, chosen: raw, expected: problem.item.answer, tooFast: true });
-      onSubmit(correct, ms);
+      setPhase({ kind: "feedback", correct, chosen: raw, expected: problem.answer, tooFast: true, mode: problem.mode });
+      // 1.2秒未満は端末でも記録しない（設計書 5.7）。日次の discarded だけ数える
+      onSubmit(correct, ms, false, false, true);
       return;
     }
-    setPhase({ kind: "feedback", correct, chosen: raw, expected: problem.item.answer, tooFast: false });
+    setPhase({ kind: "feedback", correct, chosen: raw, expected: problem.answer, tooFast: false, mode: problem.mode });
     onSubmit(correct, ms);
   }
 
@@ -103,7 +98,7 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
     const ms = Math.min(60_000, Date.now() - startRef.current);
     const correct = v === "ok";
     // 書き込み型は時間を評価に使わない（設計書 5.8）
-    setPhase({ kind: "feedback", correct, chosen: v, expected: problem!.item.answer, tooFast: false });
+    setPhase({ kind: "feedback", correct, chosen: v, expected: problem!.answer, tooFast: false, mode: "writing" });
     onSubmit(correct, ms, v === "triangle");
   }
 
@@ -111,7 +106,7 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
   function skip() {
     if (answered) return;
     const ms = Math.min(60_000, Date.now() - startRef.current);
-    setPhase({ kind: "feedback", correct: false, chosen: "skip", expected: problem!.item.answer, tooFast: false });
+    setPhase({ kind: "feedback", correct: false, chosen: "skip", expected: problem!.answer, tooFast: false, mode: problem!.mode });
     onSubmit(false, ms, false, true);
   }
 
@@ -155,11 +150,12 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
   const cells = Array.from({ length: total }, (_, i) => {
     const rec = quiz.records[i];
     if (!rec) return i === answeredCount ? "now" : "";
+    if (rec.tooFast) return ""; // 連打は記録しない（5.7）ので進捗にも出さない
     if (rec.retry) return rec.correct ? "done" : "retry";
     return rec.correct ? "done" : "miss";
   });
 
-  const promptParts = splitPrompt(problem.item.prompt, problem.item.answer);
+  const promptParts = splitPrompt(problem.prompt);
   const isLast = quiz.session.servedCount >= total && quiz.session.pendingRetries === 0;
 
   return (
@@ -196,7 +192,7 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
               {problem.item.sentence && (
                 <span className="prompt-sentence">{problem.item.sentence}</span>
               )}
-              <span className="blank">{problem.item.reading ?? promptParts.main}</span>
+              <span className="blank">{quiz.dir === "rev" ? problem.answer : problem.prompt}</span>
             </>
           ) : (
             promptParts.main
@@ -213,7 +209,7 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
             const chosen = phase.kind === "feedback" ? phase.chosen : null;
             const cls =
               phase.kind === "feedback"
-                ? c === problem.item.answer
+                ? c === problem.answer
                   ? "correct"
                   : c === chosen
                     ? "wrong"
@@ -261,7 +257,7 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
         <div className={`verdict ${phase.chosen === "skip" ? "skipped" : phase.correct ? "ok" : "ng"}`} role="status">
           <span className="stamp">{phase.chosen === "skip" ? "—" : phase.correct ? "○" : "×"}</span>
           <div>
-            <div className="ans">{problem.item.answer}{problem.item.reading && problem.mode === "writing" ? `（${problem.item.reading}）` : ""}</div>
+            <div className="ans">{problem.mode === "writing" ? `${problem.answer}${problem.item.reading ? `（${problem.item.reading}）` : ""}` : problem.answer}</div>
             {problem.item.sentence && problem.mode !== "writing" && <div className="note">{problem.item.sentence}</div>}
             <span className="note">
               {phase.chosen === "skip"
@@ -304,7 +300,7 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
   );
 }
 
-function splitPrompt(prompt: string, answer: string): { main: string; sentence: string | null; reading: string | null } {
+function splitPrompt(prompt: string): { main: string; sentence: string | null; reading: string | null } {
   // 漢字データは prompt=読み, sentence=例文（〔　〕入り）
   if (prompt.includes("〔　〕") || (!prompt.includes("|") && prompt.length < 24)) {
     return { main: prompt, sentence: null, reading: null };

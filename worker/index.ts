@@ -33,22 +33,39 @@ function isSecure(req: Request): boolean {
 }
 
 
-const json = (data: unknown, status = 200, extra: Record<string, string> = {}) =>
+/**
+ * Set-Cookie は1つのヘッダに「, 」で連結してはいけない（ブラウザが2つ目を捨てる）。
+ * ここでは配列を受け取り、Headers.append で別々のヘッダとして返す（受け入れテスト D7）。
+ */
+type ExtraHeaders = Record<string, string | string[]>;
+
+function withHeaders(base: Record<string, string>, extra: ExtraHeaders): Headers {
+  const headers = new Headers(base);
+  for (const [k, v] of Object.entries(extra)) {
+    if (Array.isArray(v)) v.forEach((one) => headers.append(k, one));
+    else headers.set(k, v);
+  }
+  return headers;
+}
+
+const json = (data: unknown, status = 200, extra: ExtraHeaders = {}) =>
   new Response(JSON.stringify({ ok: status < 400, data }), {
     status,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
-      "referrer-policy": "no-referrer",
-      ...extra,
-    },
+    headers: withHeaders(
+      {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+      },
+      extra,
+    ),
   });
 
-const fail = (code: string, message: string, status = 400, extra: Record<string, string> = {}) =>
+const fail = (code: string, message: string, status = 400, extra: ExtraHeaders = {}) =>
   new Response(JSON.stringify({ ok: false, code, message }), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra },
+    headers: withHeaders({ "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }, extra),
   });
 
 const nowISO = () => new Date().toISOString();
@@ -764,12 +781,31 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   if (path === "/api/progress" && method === "GET") {
     if (!session) return fail("auth_required", "ログインが必要です", 401);
     if (!(await rateLimit(env, `progress:${bucketOf(req, session)}`, 20, 60))) return fail("rate_limited", "回数が多すぎます", 429);
-    const rows = await env.DB.prepare("SELECT item_id, dir, err, level FROM item_state WHERE user_id = ? AND err > 0 ORDER BY err DESC LIMIT 100")
-      .bind(session.user.id)
-      .all<Record<string, unknown>>();
+    // R1: 自分の学習状態の要約。苦手（err>0）と、直近に解いた項目を返す。
+    // bootstrap と同じ形（bookId / itemId / dir / state）にして、端末側でそのまま使えるようにする。
+    const [weakRows, recentRows] = await Promise.all([
+      env.DB.prepare(
+        `SELECT item_id, dir, asked, correct, err, last_asked, last_wrong, last_ok_day, ok_days, ms_ema, streak, level, err_seed
+           FROM item_state WHERE user_id = ? AND err > 0 ORDER BY err DESC, last_wrong DESC LIMIT 100`,
+      )
+        .bind(session.user.id)
+        .all<StateRow & { item_id: string; dir: string }>(),
+      env.DB.prepare(
+        `SELECT item_id, dir, asked, correct, err, last_asked, last_wrong, last_ok_day, ok_days, ms_ema, streak, level, err_seed
+           FROM item_state WHERE user_id = ? ORDER BY last_asked DESC LIMIT 200`,
+      )
+        .bind(session.user.id)
+        .all<StateRow & { item_id: string; dir: string }>(),
+    ]);
+    const toEntry = (r: StateRow & { item_id: string; dir: string }) => ({
+      bookId: String(r.item_id).split(":")[0],
+      itemId: String(r.item_id).split(":")[1] ?? String(r.item_id),
+      dir: String(r.dir),
+      state: rowToState(r),
+    });
     return json({
-      entries: [],
-      weak: rows.results.map((r) => ({
+      entries: recentRows.results.map(toEntry),
+      weak: weakRows.results.map((r) => ({
         bookId: String(r.item_id).split(":")[0],
         itemId: String(r.item_id).split(":")[1] ?? String(r.item_id),
         dir: r.dir,
@@ -844,7 +880,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         isNew: false,
       },
       200,
-      { "set-cookie": [c, setCookie(req, csrfCookieName(req), csrf, { httpOnly: false, maxAge: 90 * 86400 })].join(", ") },
+      { "set-cookie": [c, setCookie(req, csrfCookieName(req), csrf, { httpOnly: false, maxAge: 90 * 86400 })] },
     );
   }
 
@@ -1114,7 +1150,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       await env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=?").bind(nowISO(), session.sessionId).run();
     }
     return json({ loggedOut: true }, 200, {
-      "set-cookie": [clearCookie(req, sessionCookieName(req)), clearCookie(req, csrfCookieName(req))].join(", "),
+      "set-cookie": [clearCookie(req, sessionCookieName(req)), clearCookie(req, csrfCookieName(req))],
     });
   }
 

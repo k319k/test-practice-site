@@ -226,6 +226,45 @@ export function modeForItem(
   return modeForLevel(level, typedEnabled);
 }
 
+export interface OrientedProblem {
+  /** 画面に出す問い */
+  prompt: string;
+  /** 正解（記録・判定に使う） */
+  answer: string;
+  /** 事前生成の選択肢候補（あれば） */
+  distractors?: string[];
+  /** 選択肢の材料にする同種の答えばかりの配列 */
+  answerPool: string[];
+}
+
+/**
+ * 設計書 6.1 / 6.3: 出題の向きを反映する。
+ * 英単語の「日→英」は日本語の意味を見せて英語を答える。
+ * 漢字の「書き→読み」は熟語を見せて読みを答える。
+ */
+export function orientProblem(item: Item, subject: string, dir: "fwd" | "rev", all: Item[]): OrientedProblem {
+  if (dir !== "rev" || (subject !== "english" && subject !== "kanji")) {
+    return { prompt: item.prompt, answer: item.answer, distractors: item.distractors, answerPool: all.map((i) => i.answer) };
+  }
+  if (subject === "english") {
+    // 逆方向の選択肢は英語の見出し語。意味の候補（distractors）は使えない
+    return {
+      prompt: item.answer,
+      answer: item.prompt,
+      distractors: undefined,
+      answerPool: all.map((i) => i.prompt),
+    };
+  }
+  // 漢字の書き→読み。熟語を見せて読みを答える
+  const reading = item.reading ?? item.prompt;
+  return {
+    prompt: item.answer,
+    answer: reading,
+    distractors: undefined,
+    answerPool: all.map((i) => i.reading ?? i.prompt),
+  };
+}
+
 export interface SetPlanInput {
   size: number;
   candidates: Array<{ item: Item; state: ItemState }>;

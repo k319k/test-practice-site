@@ -41,7 +41,7 @@
 | T-S9 | 0.5秒連打・不整合な時間・未来のclient_at | 無効/補正/拒否 | 0.5秒は破棄（discarded +1）、60秒超は60秒に丸め、未来はサーバ時刻、-40日は400 | 合格 |
 | T-S10 | 許可外オリジンのCORS・認可なし | 拒否 | 別オリジン403、未ログインは401（syncのみCSRF確認が先で403）、Access-Control-* なし | 合格 |
 | T-S11 | リポジトリ・配信物に鍵 | 検出0件 | 追跡44ファイル・dist とも検出0件（.dev.vars は未追跡） | 合格 |
-| T-S12 | 教員の個人記録の閲覧 | audit_logに記録 | bootstrap / class_analytics / claims_list / claim_merge / claim_discard / book_import を記録 | 合格（閲覧API自体はP2） |
+| T-S12 | 教員の個人記録の閲覧 | audit_logに記録し、教員が確認できる | 記録: class_analytics / claims_list / claim_merge / claim_discard / book_import / export_research。`GET /api/audit` は教員・管理者のみ（生徒は403 `forbidden`）、教員画面の「閲覧の記録」で直近100件を表示。自分の記録を読むだけの bootstrap は監査の対象外なので一覧から除外 | 合格（閲覧API自体はP2） |
 | T-S13 | ログアウト後の端末内データ | すべて消去 | 24,157バイト→未送信キュー0・進行中セット0 | 合格 |
 | T-S15 | 同じメール・IPへの連続送信 | 制限超過で拒否 | メール4回目で429（3回/時）、IP 20回/時 | 合格 |
 | T-S16 | 他人の学籍番号で仮登録 | 本人の記録は見えない・破棄後はログイン不可 | 仮は status='provisional' のまま、他人のIDを当てると404、統合は自分の姓のみ | 合格 |
@@ -55,6 +55,22 @@
 | バックアップ | `scripts/backup.mjs`（`--remote` / `--r2`） | 764KB・13テーブルを書き出し |
 | 復元の確認 | `scripts/restore-check.mjs` | users 16 / items 2323 / books 11 / item_state 137 / daily_log 106 / sync_events 550 / audit_log 60 がすべて一致 |
 | 保管期間の削除（11.7） | `worker/retention.ts` ＋ Cron `17 3 * * *`（毎日）＋ `scripts/retention.mjs`（手動・dry-run） | 古い4行（sessions/audit_log/sync_events/rate_limits）だけ削除、item_state 137件は残る |
+
+## 受け入れテスト（独立検証）で見つかった穴の修正
+
+2026-12-09 の黒箱の受け入れテストで P1 不合格だった3件と、参考指摘3件を直した。
+すべてローカルの `wrangler dev` で、報告書に添付されていた再現スクリプトを使って再測している。
+
+| 指摘 | 症状 | 直した内容 | 再測 |
+|---|---|---|---|
+| D1 | 出題の向き（日→英・書き→読み）を選んでも、問いと選択肢が変わらない | `orientProblem`（`engine/scoring.ts`）を追加し、向きに応じて問い・正解・選択肢の材料を差し替える。日→英は意味を見せて英語の見出し語を6択、書き→読みは熟語を見せて読みを入力 | `dircheck` 4/4 PASS（問い「狭い」・選択肢は英語）、`kanjirev` 3/3 PASS（問い「飢」・入力式・読み「ウ」で○） |
+| D2 | 1.2秒未満の解答が、端末側では progress・苦手・再出題・結果の分母に入る | 端末側でも 1.2秒未満は学習状態を更新せず、日次の `discarded` だけ数える。結果画面の分母からも外す | `fast4` 2/2 PASS（3秒後・9秒後とも `progress={}`、苦手 0 件） |
+| D3 | 中断時に表示していた問題が、続きから再開すると別の問題に差し替わる | セッションに表示中の問題（`current`）を保存し、復元後はそれをそのまま1問目に出す | `resume4` 4/4 PASS（中断時の「achieve」が再開後に出る・重複0・分母10） |
+| D5 | 送信内の解答時間の合計が実経過×1.05を超えても、時間の項目を破棄しない | `timeSuspicious` の判定を実装済みだったが、再測で 300秒/1秒 の送信の `ms_ema` が `null` になることを確認 | `progress5` の D5 PASS（4件とも `msEma=null`・`asked=1`） |
+| D6 | `GET /api/progress` の `entries` が常に空 | 直近に解いた200件の学習状態を `bootstrap` と同じ形で返す | `progress5` の D6 PASS（`entries` に `state` が入る） |
+| D7 | `Set-Cookie` をカンマで連結していて、2つ目の Cookie がブラウザに残らない | ヘッダを配列で返し、`Headers.append` で別々に送る | ログイン後の Cookie に `tps_session` と `tps_csrf` の2つが残る（ローカル） |
+
+単体テストは D1 と D3 の再発防止を `tests/direction.test.ts` に9件追加し、127件すべて合格。
 
 ## 未測定・未確認（理由つき）
 

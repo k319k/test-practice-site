@@ -110,6 +110,8 @@ export interface StoredSession {
   retries: Array<{ itemId: string; dueAt: number; times: number; mode: Mode }>;
   retryCount: Record<string, number>;
   extended: number;
+  /** 中断時に表示していた問題（4.2 / V11） */
+  current?: { itemId: string; mode: Mode; retry: boolean } | null;
   records: Array<{
     itemId: string;
     mode: Mode;
@@ -118,6 +120,7 @@ export interface StoredSession {
     ms: number;
     prompt: string;
     answer: string;
+    tooFast?: boolean;
   }>;
 }
 

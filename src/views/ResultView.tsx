@@ -8,7 +8,8 @@ interface Props {
 }
 
 export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
-  const initial = result.records.filter((r) => !r.retry);
+  // 1.2秒未満の連打は正誤の記録に含めない（設計書 5.7）
+  const initial = result.records.filter((r) => !r.retry && !r.tooFast);
   const firstCorrect = initial.filter((r) => r.correct).length;
   const rate = initial.length > 0 ? Math.round((firstCorrect / initial.length) * 100) : 0;
   const wrongs = initial.filter((r) => !r.correct);
@@ -16,7 +17,7 @@ export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
   // 1.2秒未満は連打として記録対象外（設計書 5.7）。平均にも入れない
   const timed = initial.filter((r) => r.mode !== "writing" && r.ms >= 1200);
   const avgMs = timed.length > 0 ? Math.round(timed.reduce((s, r) => s + r.ms, 0) / timed.length) : 0;
-  const discarded = initial.filter((r) => r.mode !== "writing" && r.ms < 1200).length;
+  const discarded = result.records.filter((r) => r.tooFast || (r.mode !== "writing" && r.ms < 1200)).length;
 
   return (
     <div className="page page-narrow">
