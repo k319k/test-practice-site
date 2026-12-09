@@ -20,7 +20,7 @@ export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
   const discarded = result.records.filter((r) => r.tooFast || (r.mode !== "writing" && r.ms < 1200)).length;
 
   return (
-    <div className="page page-narrow">
+    <div className="page page-narrow result-page">
       <div className="kicker">結果</div>
       <h1>{result.bookTitle}</h1>
 
@@ -74,28 +74,30 @@ export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
             判定できる問題がありませんでした。
           </div>
         ) : (
-          <table className="wrong-table">
-            <thead>
-              <tr>
-                <th style={{ width: 64 }}>No.</th>
-                <th>問題</th>
-                <th style={{ width: 120 }}>正解</th>
-              </tr>
-            </thead>
-            <tbody>
-              {wrongs.map((r) => (
-                <tr key={r.itemId}>
-                  <td className="num muted">{r.no}</td>
-                  <td className="q">{r.prompt}</td>
-                  <td className="a">{r.answer}</td>
+          <div className="wrong-scroll">
+            <table className="wrong-table">
+              <thead>
+                <tr>
+                  <th style={{ width: 64 }}>No.</th>
+                  <th>問題</th>
+                  <th style={{ width: 120 }}>正解</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {wrongs.map((r) => (
+                  <tr key={r.itemId}>
+                    <td className="num muted">{r.no}</td>
+                    <td className="q">{r.prompt}</td>
+                    <td className="a">{r.answer}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
-      <div style={{ display: "flex", gap: 10, marginTop: 30, flexWrap: "wrap" }}>
+      <div className="result-actions">
         <button className="btn sub" onClick={onAgain}>もう1セット</button>
         <button className="btn ghost" onClick={onWeak}>苦手一覧を見る</button>
         <button className="btn ghost" onClick={onHome}>ホーム</button>

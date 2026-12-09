@@ -328,6 +328,7 @@ function WritingPad({
       <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 12, marginTop: 18 }}>
         <canvas
           ref={canvasRef}
+          className="write-canvas"
           width={640}
           height={440}
           style={{

@@ -31,6 +31,17 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
   }, [book]);
 
   const [selected, setSelected] = useState<Set<number> | null>(null);
+  const [rangeOpen, setRangeOpen] = useState(false);
+
+  // 範囲を1つ外したら「全体」ではなくなる（監査5回目・高2）
+  function toggleGroup(idx: number) {
+    setMode("all");
+    const next = new Set(selected ?? groups.map((_, i) => i));
+    if (next.has(idx)) next.delete(idx);
+    else next.add(idx);
+    // 全部選び直したときだけ「全体」に戻す。1つでも外れていれば部分選択
+    setSelected(next.size === groups.length ? null : next);
+  }
 
   if (!book) {
     return (
@@ -68,34 +79,40 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
       <div className="field">
         <span className="label">範囲</span>
         <div className="seg" role="group" aria-label="出題範囲" style={{ marginBottom: 10 }}>
-          <button aria-pressed={mode === "all"} onClick={() => { setMode("all"); setSelected(null); }}>全体</button>
+          <button aria-pressed={mode === "all" && !selected} onClick={() => { setMode("all"); setSelected(null); }}>全体</button>
           <button aria-pressed={mode === "weak"} onClick={() => { setMode("weak"); setSelected(null); }}>苦手 {weakCount}</button>
         </div>
-        <div className="range-grid">
-          {groups.map((g, idx) => {
-            const active = selected ? selected.has(idx) : mode === "all";
-            return (
-              <button
-                key={g.label}
-                className="range-chip"
-                aria-pressed={active}
-                onClick={() => {
-                  setMode("all");
-                  const next = new Set(selected ?? groups.map((_, i) => i));
-                  if (next.has(idx)) next.delete(idx);
-                  else next.add(idx);
-                  setSelected(next.size === groups.length ? null : next);
-                }}
-              >
-                <span>{g.label}</span>
-                <span className="c num">{g.items.length}</span>
-              </button>
-            );
-          })}
+        {rangeOpen && (
+          <div className="range-grid">
+            {groups.map((g, idx) => {
+              // 「全体」なのに一部が外れている、という食い違いを作らない（監査5回目・高2）
+              const active = mode === "weak" ? false : selected ? selected.has(idx) : true;
+              return (
+                <button
+                  key={g.label}
+                  className="range-chip"
+                  aria-pressed={active}
+                  onClick={() => toggleGroup(idx)}
+                >
+                  <span>{g.label}</span>
+                  <span className="c num">{g.items.length}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <div className="range-head">
+          <button
+            className="btn-link small"
+            aria-expanded={rangeOpen}
+            onClick={() => setRangeOpen((v) => !v)}
+          >
+            {rangeOpen ? "範囲を閉じる" : "範囲をえらぶ"}
+          </button>
+          <span className="tiny muted">
+            いまの対象: {mode === "weak" ? `苦手 ${weakCount}項目` : `${targetCount}項目`}
+          </span>
         </div>
-        <p className="tiny muted field-note">
-          いまの対象: {mode === "weak" ? `苦手 ${weakCount}項目` : `${targetCount}項目`}
-        </p>
       </div>
 
       <div className="field">

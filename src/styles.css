@@ -186,6 +186,7 @@ h3 { font-size: 17px; }
 .seg button[aria-pressed="true"] { background: var(--blue-pale); color: var(--blue); }
 .seg-label { font-size: 11px; color: var(--ink-faint); margin-left: 6px; }
 
+.range-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
 .range-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-height: 260px; overflow: auto; padding: 2px; }
 .range-chip { display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 2px solid var(--rule); background: #fff; border-radius: var(--radius); font-size: 13.5px; text-align: left; font-weight: 600; }
 .range-chip[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-pale); color: var(--blue); }
@@ -201,7 +202,7 @@ h3 { font-size: 17px; }
 .pcell.done { background: var(--blue); }
 .pcell.miss { background: var(--red); }
 .pcell.retry { background: var(--amber); }
-.pcell.now { background: #fff; box-shadow: inset 0 0 0 2px var(--blue); }
+.pcell.now { background: var(--blue-pale); box-shadow: inset 0 0 0 2px var(--blue); }
 .pcell.dim { background: var(--rule-strong); }
 .quiz-count { font-size: 14px; font-weight: 800; color: var(--ink-soft); min-width: 3.2em; text-align: right; }
 
@@ -287,11 +288,12 @@ h3 { font-size: 17px; }
 .score-hero .big { font-family: var(--sans); font-weight: 800; font-size: clamp(56px, 10vw, 84px); line-height: 0.95; letter-spacing: -0.02em; color: var(--blue); }
 .score-hero .den { font-weight: 800; font-size: 24px; color: var(--ink-soft); }
 .score-hero .msg { color: var(--ink-soft); padding-bottom: 8px; }
+.wrong-scroll { overflow: auto; }
 .wrong-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
 .wrong-table th { text-align: left; font-weight: 600; font-size: 12px; letter-spacing: 0.06em; color: var(--ink-faint); padding: 8px 10px; border-bottom: 1px solid var(--rule); }
 .wrong-table td { padding: 11px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .wrong-table td.q { font-size: 15.5px; font-weight: 700; }
-.wrong-table .a { color: var(--red); font-weight: 700; }
+.wrong-table .a { color: var(--green); font-weight: 700; }
 .reviewed { color: var(--green); font-size: 12px; font-weight: 700; }
 
 /* ── 進捗 ─────────────────────────────── */
@@ -401,27 +403,41 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .quiz-shell.has-feedback { padding-bottom: 84px; }
 }
 
+/* 横長の PC でも縦768px級では「はじめる」が画面外に出る。
+   余白と行間だけ詰めて1画面に収める（監査5回目・中） */
+@media (min-width: 561px) and (max-height: 880px) {
+  .setup-page { padding-top: 18px; padding-bottom: 24px; }
+  .setup-page .kicker { margin-top: 8px !important; }
+  .setup-page h1 { margin-top: 4px; }
+  .setup-page .lede { margin-top: 4px; }
+  .setup-page .field { margin: 12px 0; }
+  .setup-page .field > .label { margin-bottom: 6px; }
+  .setup-page .range-grid { max-height: 120px; }
+  .setup-page .setup-note { margin-top: 10px; }
+  .setup-page .setup-foot { margin-top: 12px; }
+}
+
 /* 設定画面：4つの選択（長さ・範囲・向き・解答のしかた）が固定バーに隠れないよう詰める。
    隠れると「押せないボタン」に見える（監査4回目・高2） */
 @media (max-width: 560px) {
   /* 4つの選択と「はじめる」を1画面に収める。収まらないと下の項目が
      見えず、押せないボタンに見える（監査4回目・高2）。
      対象は設定画面だけ（他の page-narrow の文字は小さくしない） */
+  /* 文字は詰めるが、押せる高さは44pxを割らない（DESIGN.md §5・監査5回目・高1） */
   .setup-page h1 { font-size: 19px; line-height: 1.2; margin-top: 0; }
   .setup-page .lede { font-size: 12.5px; margin-top: 2px; line-height: 1.45; }
   /* 「セット設定」の札は h1 と重複するので狭い画面では出さない */
   .setup-page .kicker { display: none; }
-  .setup-page .field { margin: 7px 0; }
-  .setup-page .field > .label { margin-bottom: 3px; font-size: 11.5px; }
-  .setup-page .seg button { padding: 5px 12px; min-width: 48px; font-size: 13px; min-height: 38px; }
-  .setup-page .range-grid { gap: 4px; max-height: 96px; }
-  .setup-page .range-chip { padding: 5px 8px; font-size: 11.5px; }
-  .setup-page .btn-link.small { min-height: 36px; font-size: 12px; }
-  /* 補足は狭い画面では畳む（必要な情報はラベル側に寄せた） */
-  .setup-page .field-note { display: none; }
+  .setup-page .field { margin: 8px 0; }
+  .setup-page .field > .label { margin-bottom: 4px; font-size: 12px; }
+  .setup-page .seg button { padding: 8px 12px; min-width: 52px; font-size: 13.5px; min-height: 44px; }
+  /* 範囲リストは既定で畳む。開いたときは44pxのまま、リスト内でスクロール */
+  .setup-page .range-grid { gap: 6px; max-height: 152px; }
+  .setup-page .range-chip { padding: 8px 10px; font-size: 12.5px; min-height: 44px; }
+  .setup-page .btn-link.small { min-height: 44px; font-size: 12.5px; }
   .setup-page .setup-note { display: none; }
-  .setup-page .btn.big { font-size: 16px; padding: 12px 18px; min-height: 46px; }
-  .setup-page .setup-foot { margin-top: 8px; }
+  .setup-page .btn.big { font-size: 16px; padding: 13px 18px; min-height: 48px; }
+  .setup-page .setup-foot { margin-top: 10px; }
 }
 
 @media (max-height: 760px) {
@@ -430,7 +446,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .prompt { font-size: clamp(22px, 4vw, 30px); }
   .choices { margin-top: 12px; gap: 7px; }
   .verdict { margin-top: 10px; padding: 11px 14px; }
-  .stamp { width: 40px; height: 40px; font-size: 18px; }
+  .stamp { width: 44px; height: 44px; font-size: 20px; }
   .quiz-foot { margin-top: 6px; }
   .verdict { margin-top: 8px; }
 }
@@ -452,16 +468,47 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .choices { gap: 2px; }
 }
 
+/* 縦が短い端末では手書きの枠を小さくする。4:3 のまま縮めるので書き味は変えない。
+   縮めないと「わからない」が画面外に出る（監査5回目・中） */
+@media (max-height: 700px) and (max-width: 560px) {
+  .quiz-shell .write-canvas { max-width: 288px !important; }
+}
+
 /* 667px 級では、判定後に6択が全部残ると最後の選択肢が固定バーに潜る。
    スクロールはしない（進捗がヘッダー裏に動くため）。余白と行の高さだけで収める。
    DESIGN.md §9-13 */
+/* 667px 級の結果画面は、誤答一覧が伸びて「もう1セット」が画面外に出る。
+   行の余白を詰めて1画面に収める（監査5回目・中） */
+@media (max-height: 700px) {
+  .score-hero { padding: 12px 16px; margin-top: 12px; }
+  .score-hero .big { font-size: 40px; }
+  .wrong-table td { padding: 7px 10px; }
+  .wrong-table th { padding: 6px 10px; }
+  .page-narrow .rule-head { padding-bottom: 6px; }
+  .result-page { padding-top: 12px; padding-bottom: 24px; }
+  .result-page h1 { font-size: 22px; margin-top: 2px; }
+  .result-page .lede { margin-top: 2px; }
+  .result-actions { margin-top: 16px; }
+  /* 3つを1行に収める（折り返すと「もう1セット」が画面外に出る） */
+  .result-actions .btn { padding: 11px 13px; font-size: 14px; }
+  /* 誤答が多い日でも、次の行動（もう1セット）が画面内に残るよう一覧は中でスクロール */
+  .result-page .wrong-scroll { max-height: 170px; }
+}
+
+@media (max-width: 400px) and (max-height: 700px) {
+  .result-actions { gap: 7px; }
+  .result-actions .btn { padding: 11px 10px; font-size: 13px; }
+}
+
+.result-actions { display: flex; gap: 10px; margin-top: 30px; flex-wrap: wrap; }
+
 @media (max-height: 700px) and (max-width: 560px) {
   .verdict { margin-top: 6px; padding: 8px 12px; gap: 10px; }
-  .verdict .stamp { width: 36px; height: 36px; font-size: 18px; }
+  .verdict .stamp { width: 44px; height: 44px; font-size: 20px; }
   .verdict .ans { font-size: 17px; line-height: 1.3; }
   .verdict .note { font-size: 12px; line-height: 1.4; }
   .choices { margin-top: 6px; gap: 3px; }
-  .choices.resolved .choice.dim { min-height: 32px; padding-top: 3px; padding-bottom: 3px; font-size: 14px; }
+  .choices.resolved .choice.dim { min-height: 40px; padding-top: 4px; padding-bottom: 4px; font-size: 14.5px; }
   .choices.resolved .choice.dim .key { width: 20px; height: 20px; font-size: 10px; }
   .choices.resolved .choice.correct,
   .choices.resolved .choice.wrong { min-height: 44px; padding-top: 6px; padding-bottom: 6px; }

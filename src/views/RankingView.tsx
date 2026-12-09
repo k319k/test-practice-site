@@ -64,7 +64,7 @@ export function RankingView({ online, user, localDaily }: Props) {
       </div>
 
       {!online && <div className="notice" style={{ marginTop: 16 }}>オフラインのため、いまはこの端末の記録だけ表示しています。</div>}
-      {err && online && <div className="notice" style={{ marginTop: 16 }}>ランキングを取得できませんでした。時間をおいて開いてください。</div>}
+      {/* エラーは表の中の1文に寄せる。同じことを2か所で言わない（監査5回目・中） */}
 
       <div className="panel" style={{ marginTop: 18 }}>
         {loading && <p className="small muted">読み込み中…</p>}
@@ -92,7 +92,9 @@ export function RankingView({ online, user, localDaily }: Props) {
               </tbody>
             </table>
           ) : (
-            <p className="small muted">まだクラスの集計がありません（1時間ごとに更新）。</p>
+            <p className="small muted">
+              {err ? "集計を読み込めませんでした。時間をおいて開いてください。" : "まだクラスの集計がありません（1時間ごとに更新）。"}
+            </p>
           )
         )}
 

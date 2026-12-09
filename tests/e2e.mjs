@@ -80,8 +80,12 @@ check("home has stat strip", (await page.locator(".stat").count()) === 3);
 await page.screenshot({ path: `${shots}/01-home.png`, fullPage: true });
 
 await page.locator(".book-row").first().click();
-await page.waitForSelector(".range-chip");
+await page.waitForSelector(".seg");
 check("setup shows size choices", (await page.locator(".seg button").count()) >= 3);
+check("setup hides range list until asked", (await page.locator(".range-chip").count()) === 0);
+await page.getByRole("button", { name: /範囲をえらぶ/ }).click();
+await page.waitForSelector(".range-chip");
+check("setup opens range list", (await page.locator(".range-chip").count()) > 0);
 await page.screenshot({ path: `${shots}/02-setup.png`, fullPage: true });
 
 await page.getByRole("button", { name: "5問" }).click();
@@ -139,7 +143,7 @@ await page.screenshot({ path: `${shots}/09-devices.png`, fullPage: true });
 await page.getByRole("button", { name: "ホーム" }).first().click();
 await page.waitForSelector(".book-row");
 await page.locator(".book-row", { hasText: "漢字テスト" }).first().click();
-await page.waitForSelector(".range-chip");
+await page.waitForSelector(".seg");
 await page.getByRole("button", { name: "5問" }).click();
 await page.getByRole("button", { name: "5問をはじめる" }).click();
 await page.waitForSelector(".prompt");

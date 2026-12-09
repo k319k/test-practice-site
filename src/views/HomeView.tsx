@@ -85,7 +85,8 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
         </div>
       )}
 
-      {dedupedNotices.slice(0, 2).map((n) => (
+      {/* お知らせは1件だけ（DESIGN.md §7）。2件目以降は「記録」側で読む */}
+      {dedupedNotices.slice(0, 1).map((n) => (
         <div className="notice notice-announce" key={n.id} style={{ marginTop: 14 }}>
           <b>{n.author}</b>　{n.body}
           <button className="btn-link small tap" style={{ marginLeft: 10 }} onClick={onDismissNotices}>
