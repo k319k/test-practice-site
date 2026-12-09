@@ -2,6 +2,7 @@ import { applyAnswer, clampAnswerMs, computeWeight, emptyState } from "../src/en
 import type { ItemState, QuestionMode } from "../src/engine/types";
 import { diffBook, makeDistractors, summarizeDiff, validateImportBook, type ExistingItem } from "./import";
 import { canTouchClaim } from "./claims";
+import { assertSafeTables, retentionPlan } from "./retention";
 export interface Env {
   DB: D1Database;
   ASSETS?: Fetcher;
@@ -531,6 +532,17 @@ export default {
       const msg = e instanceof Error ? e.message : "unknown";
       return fail("server_error", `サーバーエラー: ${msg}`, 500);
     }
+  },
+
+  /**
+   * 毎日の保管期間の削除（11.7）。wrangler.jsonc の triggers.crons から呼ばれる。
+   * 学習記録は消さない（worker/retention.ts の番人を通す）。
+   */
+  async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    const plan = retentionPlan(Date.now());
+    assertSafeTables(plan);
+    const stmts = plan.map((r) => env.DB.prepare(r.sql));
+    if (stmts.length) await env.DB.batch(stmts);
   },
 };
 

@@ -44,6 +44,16 @@
 | T-S15 | 同じメール・IPへの連続送信 | 制限超過で拒否 | メール4回目で429（3回/時）、IP 20回/時 | 合格 |
 | T-S16 | 他人の学籍番号で仮登録 | 本人の記録は見えない・破棄後はログイン不可 | 仮は status='provisional' のまま、他人のIDを当てると404、統合は自分の姓のみ | 合格 |
 
+## 12.4 監視・バックアップ・保管期間
+
+| 項目 | 実装 | 実測 |
+|---|---|---|
+| 稼働の監視 | `GET /api/health`（認証なし、DBの疎通と冊数）＋ Workers observability | 本番 `{"ok":true,"books":11,"ms":15}` |
+| エラー通知 | Cloudflare の Workers Logs / アラート | 未設定（アカウント側の操作。要承認） |
+| バックアップ | `scripts/backup.mjs`（`--remote` / `--r2`） | 764KB・13テーブルを書き出し |
+| 復元の確認 | `scripts/restore-check.mjs` | users 16 / items 2323 / books 11 / item_state 137 / daily_log 106 / sync_events 550 / audit_log 60 がすべて一致 |
+| 保管期間の削除（11.7） | `worker/retention.ts` ＋ Cron `17 3 * * *`（毎日）＋ `scripts/retention.mjs`（手動・dry-run） | 古い4行（sessions/audit_log/sync_events/rate_limits）だけ削除、item_state 137件は残る |
+
 ## 未測定・未確認（理由つき）
 
 - **V1（中継GAS経由）**: 中継（GAS）がまだ繋がっていない。直接接続のV2は測定済み。
