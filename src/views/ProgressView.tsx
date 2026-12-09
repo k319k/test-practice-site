@@ -91,8 +91,9 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
           {days.map((d) => (
             <div className="bar-col" key={d.key}>
               <div className="bar-track">
-                <div className="bar-total" style={{ height: `${(d.n / maxN) * 100}%` }} />
-                <div className="bar-correct" style={{ height: `${(d.correct / maxN) * 100}%` }} />
+                {/* 0 の日は棒を出さない。min-height で底に線が並ぶと棒に見えない */}
+                {d.n > 0 && <div className="bar-total" style={{ height: `${(d.n / maxN) * 100}%` }} />}
+                {d.correct > 0 && <div className="bar-correct" style={{ height: `${(d.correct / maxN) * 100}%` }} />}
               </div>
               <span className="bar-label">{d.label}</span>
             </div>
