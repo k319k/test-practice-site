@@ -254,7 +254,7 @@ h3 { font-size: 17px; }
    文字は --ink-soft（4.9:1）のまま、枠だけ控えめにする（デザイン監査の低4） */
 .choice.dim { color: var(--ink-soft); border-color: var(--rule); background: #fff; }
 /* 判定後、正解と選んだ答え以外は高さを詰める。比較は2件で足りる（DESIGN.md §5） */
-.choices.resolved .choice.dim { min-height: 40px; padding-top: 6px; padding-bottom: 6px; font-size: 15px; }
+.choices.resolved .choice.dim { min-height: 40px; padding-top: 4px; padding-bottom: 4px; font-size: 15px; }
 .choices.resolved .choice.dim .key { width: 22px; height: 22px; font-size: 11px; }
 .choice:disabled { cursor: default; }
 
