@@ -11,10 +11,27 @@ interface Props {
   onLogin: () => void;
 }
 
+interface Claim {
+  id: string;
+  grade: string;
+  klass: string;
+  name: string;
+  emailMasked: string;
+}
+
 export function DevicesView({ user, data, online, onClearLocal, onLogout, onLogin }: Props) {
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  // 個人メールの登録（10.2 / A5）
+  const [email, setEmail] = useState("");
+  const [email2, setEmail2] = useState("");
+  const [mailBusy, setMailBusy] = useState(false);
+
+  // 仮アカウントの確認（10.3 / A6）
+  const [claims, setClaims] = useState<Claim[] | null>(null);
 
   useEffect(() => {
     if (!user) {
@@ -38,6 +55,56 @@ export function DevicesView({ user, data, online, onClearLocal, onLogout, onLogi
     }
   }
 
+  async function registerEmail() {
+    setErr(null);
+    setMsg(null);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setErr("メールアドレスの形が正しくありません。");
+      return;
+    }
+    if (email !== email2) {
+      setErr("メールアドレスが一致しません。");
+      return;
+    }
+    setMailBusy(true);
+    try {
+      await api.linkRegister(email, email2);
+      setMsg("個人メールを登録しました。自宅の端末で、届いた6桁のコードを入力すると同じ記録が使えます。");
+      setEmail("");
+      setEmail2("");
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setMailBusy(false);
+    }
+  }
+
+  async function loadClaims() {
+    setErr(null);
+    try {
+      const r = await api.claims();
+      setClaims(r.claims);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+
+  async function resolve(id: string, merge: boolean) {
+    const q = merge
+      ? "この仮アカウントの記録を、いまのアカウントにまとめます。よろしいですか？"
+      : "この仮アカウントを破棄します。元に戻せません。よろしいですか？";
+    if (!window.confirm(q)) return;
+    try {
+      await api.resolveClaim(id, merge);
+      setClaims((cs) => (cs ? cs.filter((c) => c.id !== id) : cs));
+      setMsg(merge ? "記録をまとめました。" : "仮アカウントを破棄しました。");
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+
+  const isSchoolUser = user?.status === "active";
+
   return (
     <div className="page page-narrow">
       <div className="kicker">端末とデータ</div>
@@ -47,6 +114,7 @@ export function DevicesView({ user, data, online, onClearLocal, onLogout, onLogi
       </p>
 
       {err && <div className="notice" style={{ marginTop: 16 }}>{err}</div>}
+      {msg && <div className="notice" style={{ marginTop: 16, background: "var(--matcha-soft, #eef5f0)" }}>{msg}</div>}
 
       <div className="panel" style={{ marginTop: 22 }}>
         <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
@@ -95,6 +163,61 @@ export function DevicesView({ user, data, online, onClearLocal, onLogout, onLogi
                   解除
                 </button>
               )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {isSchoolUser && (
+        <div className="panel" style={{ marginTop: 18 }}>
+          <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
+            <h3>個人の端末でも使う</h3>
+            <span className="tiny muted">個人メールの登録</span>
+          </div>
+          <p className="small muted" style={{ marginTop: 10 }}>
+            自宅の端末では、ここで登録した個人メールに届く6桁のコードでログインします。学校でメールを受け取る必要はありません。
+          </p>
+          <div className="form-row" style={{ marginTop: 12 }}>
+            <label className="grow">
+              <span className="label">個人メール</span>
+              <input className="input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+            </label>
+            <label className="grow">
+              <span className="label">個人メール（確認）</span>
+              <input className="input" type="email" value={email2} onChange={(e) => setEmail2(e.target.value)} />
+            </label>
+          </div>
+          <button id="link-email" className="btn" style={{ marginTop: 12 }} onClick={() => void registerEmail()} disabled={mailBusy}>
+            {mailBusy ? "登録中…" : "個人メールを登録する"}
+          </button>
+        </div>
+      )}
+
+      {isSchoolUser && (
+        <div className="panel" style={{ marginTop: 18 }}>
+          <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
+            <h3>仮アカウントの確認</h3>
+            <span className="tiny muted">個人の端末を先に使った場合</span>
+          </div>
+          <p className="small muted" style={{ marginTop: 10 }}>
+            個人の端末で先に使い、学籍番号と姓が名簿と一致した仮アカウントがあると、ここに表示されます。本人なら記録をまとめられます。
+          </p>
+          <button className="btn ghost" style={{ marginTop: 12 }} onClick={() => void loadClaims()}>
+            仮アカウントを探す
+          </button>
+          {claims !== null && claims.length === 0 && (
+            <p className="small muted" style={{ marginTop: 12 }}>本人宛ての仮アカウントはありません。</p>
+          )}
+          {claims?.map((c) => (
+            <div key={c.id} className="mastery-row" style={{ gridTemplateColumns: "1fr auto", alignItems: "center" }}>
+              <span>
+                {c.name}（{c.grade}-{c.klass}）<br />
+                <span className="tiny muted">{c.emailMasked}</span>
+              </span>
+              <span style={{ display: "flex", gap: 10 }}>
+                <button className="btn-link small" onClick={() => void resolve(c.id, true)}>自分です</button>
+                <button className="btn-link small" onClick={() => void resolve(c.id, false)}>違います</button>
+              </span>
             </div>
           ))}
         </div>

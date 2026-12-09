@@ -16,10 +16,19 @@ export interface Env {
 
 const MAX_BODY = 256 * 1024;
 const MAX_EVENTS = 50;
-const SESSION_COOKIE = "tps_session";
-const CSRF_COOKIE = "tps_csrf";
+/**
+ * 設計書 10.4: Cookie は HttpOnly / Secure / SameSite=Strict、名前に __Host- を付ける。
+ * __Host- は Secure が必須なので、ローカルの http では付けない（本番は必ず https）。
+ */
+const sessionCookieName = (req: Request) => (isSecure(req) ? "__Host-tps_session" : "tps_session");
+const csrfCookieName = (req: Request) => (isSecure(req) ? "__Host-tps_csrf" : "tps_csrf");
 
 // ── 共通 ──────────────────────────────────────────────
+function isSecure(req: Request): boolean {
+  return new URL(req.url).protocol === "https:";
+}
+
+
 const json = (data: unknown, status = 200, extra: Record<string, string> = {}) =>
   new Response(JSON.stringify({ ok: status < 400, data }), {
     status,
@@ -54,10 +63,6 @@ function cookie(req: Request, name: string): string | null {
     if (k === name) return decodeURIComponent(v.join("="));
   }
   return null;
-}
-
-function isSecure(req: Request): boolean {
-  return new URL(req.url).protocol === "https:";
 }
 
 function setCookie(req: Request, name: string, value: string, opts: { maxAge?: number; httpOnly?: boolean } = {}): string {
@@ -106,7 +111,7 @@ interface SessionUser {
 }
 
 async function currentSession(env: Env, req: Request): Promise<SessionUser | null> {
-  const token = cookie(req, SESSION_COOKIE);
+  const token = cookie(req, sessionCookieName(req));
   if (!token) return null;
   const hash = await sha256(token);
   const row = await env.DB.prepare(
@@ -170,7 +175,7 @@ async function createSession(env: Env, req: Request, userId: string, deviceName:
   for (const d of excess) {
     await env.DB.prepare("UPDATE sessions SET revoked_at = ? WHERE id = ?").bind(nowISO(), d.id).run();
   }
-  return { cookie: setCookie(req, SESSION_COOKIE, token, { maxAge: 30 * 86400 }), csrf };
+  return { cookie: setCookie(req, sessionCookieName(req), token, { maxAge: 30 * 86400 }), csrf };
 }
 
 // ── CSRF ──────────────────────────────────────────────
@@ -179,7 +184,7 @@ function csrfOk(req: Request, session: SessionUser | null): boolean {
   if (!header) return false;
   if (session) return header === session.csrf;
   // ゲストは Cookie の値と一致すればよい（二重送信トークン）
-  return header === cookie(req, CSRF_COOKIE);
+  return header === cookie(req, csrfCookieName(req));
 }
 
 function originOk(req: Request): boolean {
@@ -468,11 +473,11 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   // ── POST /api/bootstrap ──
   if (path === "/api/bootstrap" && method === "POST") {
     if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
-    let guestCsrf = cookie(req, CSRF_COOKIE);
+    let guestCsrf = cookie(req, csrfCookieName(req));
     const headers: Record<string, string> = {};
     if (!guestCsrf) {
       guestCsrf = uuid();
-      headers["set-cookie"] = setCookie(req, CSRF_COOKIE, guestCsrf, { httpOnly: false, maxAge: 90 * 86400 });
+      headers["set-cookie"] = setCookie(req, csrfCookieName(req), guestCsrf, { httpOnly: false, maxAge: 90 * 86400 });
     }
     const books = await env.DB.prepare("SELECT id, subject, title, version, note, item_count FROM books ORDER BY subject, title").all();
     const notices = await env.DB.prepare("SELECT id, body, author, created_at FROM notices ORDER BY created_at DESC LIMIT 5").all();
@@ -666,7 +671,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         isNew: false,
       },
       200,
-      { "set-cookie": [c, setCookie(req, CSRF_COOKIE, csrf, { httpOnly: false, maxAge: 90 * 86400 })].join(", ") },
+      { "set-cookie": [c, setCookie(req, csrfCookieName(req), csrf, { httpOnly: false, maxAge: 90 * 86400 })].join(", ") },
     );
   }
 
@@ -753,6 +758,139 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     );
   }
 
+  // ── POST /api/auth/link/register （Chromebookから個人メールを登録: A5）──
+  if (path === "/api/auth/link/register" && method === "POST") {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    if (!session) return fail("auth_required", "学校アカウントでログインしてください", 401);
+    if (!csrfOk(req, session)) return fail("csrf", "CSRFトークンが一致しません", 403);
+    if (!(await rateLimit(env, `link:${session.user.id}`, 5, 86400))) return fail("rate_limited", "登録の回数が上限です", 429);
+    const body = (await req.json().catch(() => null)) as { email?: string; email2?: string } | null;
+    const email = (body?.email ?? "").trim().toLowerCase();
+    const email2 = (body?.email2 ?? "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("invalid_email", "メールアドレスの形が正しくありません", 400);
+    if (email !== email2) return fail("mismatch", "メールアドレスが一致しません", 400);
+    const hash = await sha256(email);
+    const used = await env.DB.prepare("SELECT user_id FROM email_auth WHERE email_hash=?").bind(hash).first<{ user_id: string }>();
+    if (used && used.user_id !== session.user.id) return fail("already_registered", "このメールは別のアカウントで使われています", 409);
+    // メールの持ち主の確認は、自宅で最初にコードを入力したときに行う（10.2）
+    const code = sixDigits();
+    const existing = await env.DB.prepare("SELECT id FROM email_auth WHERE user_id=?").bind(session.user.id).first<{ id: string }>();
+    if (existing) {
+      await env.DB.prepare("UPDATE email_auth SET email_enc=?, email_hash=?, code_hash=?, expires_at=?, attempts=0, last_sent_at=? WHERE id=?")
+        .bind(email, hash, await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO(), existing.id)
+        .run();
+    } else {
+      await env.DB.prepare("INSERT INTO email_auth (id, user_id, email_enc, email_hash, status, code_hash, expires_at, last_sent_at) VALUES (?,?,?,?,?,?,?,?)")
+        .bind(uuid(), session.user.id, email, hash, "pending", await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO())
+        .run();
+    }
+    await sendCodeMail(env, email, code);
+    return json({ sent: true, ...(devCodeFor(env, email) ? { devCode: code } : {}) });
+  }
+
+  // ── GET /api/auth/claims （学校側: 本人宛ての仮アカウント一覧: A6）──
+  if (path === "/api/auth/claims" && method === "GET") {
+    if (!session) return fail("auth_required", "学校アカウントでログインしてください", 401);
+    const rows = await env.DB.prepare(
+      `SELECT u.id, u.grade, u.klass, u.name, e.email_enc
+         FROM users u JOIN email_auth e ON e.user_id = u.id
+        WHERE u.status='provisional' AND u.grade=? AND u.klass=? AND u.name LIKE ?
+        ORDER BY u.created_at DESC LIMIT 10`,
+    )
+      .bind(session.user.grade ?? "", session.user.klass ?? "", `${(session.user.name ?? "").slice(0, 1)}%`)
+      .all<Record<string, unknown>>();
+    await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
+      .bind(uuid(), session.user.id, "claims_list", session.user.id, nowISO())
+      .run();
+    return json({
+      claims: rows.results.map((r) => ({
+        id: r.id,
+        grade: r.grade,
+        klass: r.klass,
+        name: r.name,
+        emailMasked: maskEmail(String(r.email_enc ?? "")),
+      })),
+    });
+  }
+
+  // ── POST /api/auth/claims/:id/resolve （「自分です」=統合 / 「違います」=破棄）──
+  if (path.startsWith("/api/auth/claims/") && path.endsWith("/resolve") && method === "POST") {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    if (!session) return fail("auth_required", "学校アカウントでログインしてください", 401);
+    if (!csrfOk(req, session)) return fail("csrf", "CSRFトークンが一致しません", 403);
+    const id = decodeURIComponent(path.slice("/api/auth/claims/".length, -"/resolve".length));
+    const body = (await req.json().catch(() => null)) as { merge?: boolean } | null;
+    const claim = await env.DB.prepare("SELECT id, status FROM users WHERE id=?").bind(id).first<{ id: string; status: string }>();
+    if (!claim || claim.status !== "provisional" || claim.id === session.user.id) {
+      return fail("not_found", "仮アカウントが見つかりません", 404);
+    }
+    if (body?.merge) {
+      // 学習状態を本人へ合算（8.3 の規則: 回数は加算、状態は新しい側）
+      const states = await env.DB.prepare("SELECT * FROM item_state WHERE user_id=?").bind(id).all<Record<string, unknown>>();
+      for (const st of states.results) {
+        await env.DB.prepare(
+          `INSERT INTO item_state (user_id,item_id,dir,asked,correct,err,last_asked,last_wrong,last_ok_day,ok_days,ms_ema,streak,level,err_seed,client_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(user_id,item_id,dir) DO UPDATE SET
+             asked=asked+excluded.asked, correct=correct+excluded.correct,
+             err=MAX(err,excluded.err), last_wrong=MAX(COALESCE(last_wrong,0),COALESCE(excluded.last_wrong,0)),
+             last_asked=MAX(COALESCE(last_asked,0),COALESCE(excluded.last_asked,0)),
+             last_ok_day=COALESCE(excluded.last_ok_day,last_ok_day), ok_days=MAX(ok_days,excluded.ok_days),
+             ms_ema=COALESCE(excluded.ms_ema,ms_ema), streak=MAX(streak,excluded.streak), level=MAX(level,excluded.level)`,
+        )
+          .bind(
+            session.user.id,
+            st.item_id,
+            st.dir,
+            st.asked,
+            st.correct,
+            st.err,
+            st.last_asked,
+            st.last_wrong,
+            st.last_ok_day,
+            st.ok_days,
+            st.ms_ema,
+            st.streak,
+            st.level,
+            st.err_seed,
+            st.client_at,
+          )
+          .run();
+      }
+      const days = await env.DB.prepare("SELECT * FROM daily_log WHERE user_id=?").bind(id).all<Record<string, unknown>>();
+      for (const d of days.results) {
+        await env.DB.prepare(
+          `INSERT INTO daily_log (user_id,date,cnt_self,cnt_choice,cnt_typed,cnt_ranked,discarded,sum_ms,study_sec)
+           VALUES (?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(user_id,date) DO UPDATE SET
+             cnt_self=cnt_self+excluded.cnt_self, cnt_choice=cnt_choice+excluded.cnt_choice,
+             cnt_typed=cnt_typed+excluded.cnt_typed, cnt_ranked=cnt_ranked+excluded.cnt_ranked,
+             discarded=discarded+excluded.discarded, sum_ms=sum_ms+excluded.sum_ms, study_sec=study_sec+excluded.study_sec`,
+        )
+          .bind(session.user.id, d.date, d.cnt_self, d.cnt_choice, d.cnt_typed, d.cnt_ranked, d.discarded, d.sum_ms, d.study_sec)
+          .run();
+      }
+      // 仮アカウント側の記録とメール（ハッシュも解放）を消す
+      await env.DB.prepare("DELETE FROM item_state WHERE user_id=?").bind(id).run();
+      await env.DB.prepare("DELETE FROM daily_log WHERE user_id=?").bind(id).run();
+      await env.DB.prepare("DELETE FROM email_auth WHERE user_id=?").bind(id).run();
+      await env.DB.prepare("DELETE FROM users WHERE id=?").bind(id).run();
+      await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
+        .bind(uuid(), session.user.id, "claim_merge", id, nowISO())
+        .run();
+      return json({ merged: true });
+    }
+    // 「違います」= 破棄。仮アカウントではログインできなくする
+    await env.DB.prepare("DELETE FROM email_auth WHERE user_id=?").bind(id).run();
+    await env.DB.prepare("DELETE FROM item_state WHERE user_id=?").bind(id).run();
+    await env.DB.prepare("DELETE FROM daily_log WHERE user_id=?").bind(id).run();
+    await env.DB.prepare("DELETE FROM users WHERE id=?").bind(id).run();
+    await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
+      .bind(uuid(), session.user.id, "claim_discard", id, nowISO())
+      .run();
+    return json({ discarded: true });
+  }
+
   // ── POST /api/auth/logout ──
   if (path === "/api/auth/logout" && method === "POST") {
     if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
@@ -760,7 +898,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       await env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=?").bind(nowISO(), session.sessionId).run();
     }
     return json({ loggedOut: true }, 200, {
-      "set-cookie": [clearCookie(req, SESSION_COOKIE), clearCookie(req, CSRF_COOKIE)].join(", "),
+      "set-cookie": [clearCookie(req, sessionCookieName(req)), clearCookie(req, csrfCookieName(req))].join(", "),
     });
   }
 

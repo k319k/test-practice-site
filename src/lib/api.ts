@@ -88,6 +88,21 @@ export const api = {
     return call("/api/auth/claim/start", { method: "POST", body: { grade, klass, familyName, email } });
   },
 
+  /** Chromebook で先にログインした人が個人メールを登録する（10.2 / A5） */
+  async linkRegister(email: string, email2: string): Promise<{ sent: boolean; devCode?: string }> {
+    return call("/api/auth/link/register", { method: "POST", body: { email, email2 } });
+  },
+
+  /** 学校側で、本人宛ての仮アカウント一覧を見る（10.3 / A6） */
+  async claims(): Promise<{ claims: Array<{ id: string; grade: string; klass: string; name: string; emailMasked: string }> }> {
+    return call("/api/auth/claims");
+  },
+
+  /** 「自分です」=統合 / 「違います」=破棄 */
+  async resolveClaim(id: string, merge: boolean): Promise<{ merged?: boolean; discarded?: boolean }> {
+    return call(`/api/auth/claims/${encodeURIComponent(id)}/resolve`, { method: "POST", body: { merge } });
+  },
+
   async logout(): Promise<void> {
     await call("/api/auth/logout", { method: "POST", body: {} });
     csrf = null;
