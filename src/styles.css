@@ -397,6 +397,14 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .quiz-foot { margin-top: 6px; }
   .verdict { margin-top: 8px; }
 }
+/* 667px 級（iPhone SE など）では、6択のときに「わからない」の下端が数pxはみ出す。
+   選択肢の高さ62pxは変えず、余白だけで吸収する */
+@media (max-height: 700px) and (max-width: 560px) {
+  .prompt-block { padding-top: 6px; }
+  .choices { margin-top: 10px; gap: 6px; }
+  .quiz-foot { margin-top: 2px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
