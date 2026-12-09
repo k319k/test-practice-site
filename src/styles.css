@@ -251,6 +251,8 @@ h3 { font-size: 17px; }
 /* 200% 拡大（390px 端末で CSS 幅195px 相当）では5つが1行に収まらず、
    横に87px はみ出していた（監査8回目・中）。狭いときだけ折り返す */
 @media (max-width: 359px) {
+  /* 200% 拡大（195px）では日付が7個だと重なる（最大-15px）。4個に間引く（監査10回目・中） */
+  .bar-col:not(:nth-child(4n+1)) .bar-label { visibility: hidden; }
   .topbar nav { flex-wrap: wrap; justify-content: flex-start; gap: 0 2px; }
   .navlink { padding: 7px 4px; font-size: 12.5px; }
   .choices { grid-template-columns: 1fr; }
@@ -486,6 +488,9 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   /* 範囲を開いたときは一覧を中でスクロールさせる。既定は畳んだ状態で1画面（§9-14）。
      高さを more の有無で変えると、末尾まで送った瞬間に下の要素が7px動く（監査9回目・低） */
   .setup-page .range-grid { gap: 6px; max-height: 120px; }
+  /* 6区切りの教材が中スクロールにならないよう、狭い画面では最小幅を下げる（監査10回目・中）。
+     44px は割らない */
+  .setup-page .range-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
   .setup-page .range-chip { padding: 8px 10px; font-size: 13px; min-height: 44px; }
   .setup-page .btn-link.small { min-height: 44px; font-size: 12.5px; }
   .setup-page .setup-note { display: none; }
@@ -498,14 +503,27 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 /* 範囲を開いた状態でも「解答のしかた」が画面内に入るよう、そのときだけ余白を詰める。
    44px は割らない（監査9回目・低） */
 @media (max-width: 560px) {
+  /* 開いた瞬間に lede を消すとボタンが30px上に動き、2度目のタップがチップに当たる
+     （監査10回目・参考）。lede を隠すのは縦640級だけにする */
   .setup-page.range-open .field { margin: 2px 0; }
-  .setup-page.range-open .range-grid { max-height: 112px; }
+  .setup-page.range-open .range-grid { max-height: 120px; }
   .setup-page.range-open .field > .label { margin-bottom: 2px; }
-  .setup-page.range-open .lede { display: none; }
-  .setup-page.range-open h1 { font-size: 17px; }
+
   .setup-page.range-open .range-head { margin-top: 4px; }
   .setup-page.range-open .range-more { margin: 2px 0 0; min-height: 15px; }
   .setup-page.range-open .setup-foot { margin-top: 4px; }
+}
+
+@media (max-height: 660px) and (max-width: 560px) {
+  .setup-page.range-open h1 { font-size: 17px; }
+  .setup-page.range-open .lede { display: none; }
+  /* 開いた状態で「解答のしかた」の下が3.5px切れる（監査10回目・低）。
+     44px は割らずに余白だけで吸収する */
+  .setup-page.range-open .field { margin: 0; }
+  .setup-page.range-open .field > .label { margin-bottom: 0; }
+  .setup-page.range-open .range-head { margin-top: 1px; }
+  .setup-page.range-open .range-more { margin: 0; min-height: 12px; line-height: 1.1; }
+
 }
 
 @media (max-height: 700px) and (max-width: 560px) {

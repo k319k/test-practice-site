@@ -111,6 +111,20 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
           <button aria-pressed={mode === "all" && !selected} onClick={() => { setMode("all"); setSelected(null); }}>全体</button>
           <button aria-pressed={mode === "weak"} onClick={() => { setMode("weak"); setSelected(null); }}>苦手 {weakCount}</button>
         </div>
+        {/* ボタンは一覧より上に置く。下に置くと、開いた瞬間の2度目のタップが
+            同じ位置のチップに当たって範囲が変わる（監査10回目・参考） */}
+        <div className="range-head">
+          <button
+            className="btn-link small"
+            aria-expanded={rangeOpen}
+            onClick={() => setRangeOpen((v) => !v)}
+          >
+            {rangeOpen ? "範囲を閉じる" : "範囲をえらぶ"}
+          </button>
+          <span className="tiny muted">
+            いまの対象: {mode === "weak" ? `苦手 ${weakCount}項目` : `${targetCount}項目`}
+          </span>
+        </div>
         {rangeOpen && (
           <div className={`range-wrap${rangeMore ? " more" : ""}`}>
           <div className="range-grid" ref={rangeRef} aria-label="出題範囲の区切り一覧" role="group">
@@ -136,18 +150,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
           </p>
           </div>
         )}
-        <div className="range-head">
-          <button
-            className="btn-link small"
-            aria-expanded={rangeOpen}
-            onClick={() => setRangeOpen((v) => !v)}
-          >
-            {rangeOpen ? "範囲を閉じる" : "範囲をえらぶ"}
-          </button>
-          <span className="tiny muted">
-            いまの対象: {mode === "weak" ? `苦手 ${weakCount}項目` : `${targetCount}項目`}
-          </span>
-        </div>
+
       </div>
 
       <div className="field">
