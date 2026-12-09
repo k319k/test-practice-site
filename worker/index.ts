@@ -1,7 +1,7 @@
 import { applyAnswer, clampAnswerMs, computeWeight, emptyState } from "../src/engine/scoring";
 import type { ItemState, QuestionMode } from "../src/engine/types";
 import { diffBook, makeDistractors, summarizeDiff, validateImportBook, type ExistingItem } from "./import";
-
+import { canTouchClaim } from "./claims";
 export interface Env {
   DB: D1Database;
   ASSETS?: Fetcher;
@@ -303,6 +303,7 @@ interface DayTotals {
  * 状態の加算はイベントの順序に依存するので、計算自体は順番どおりに行う。
  */
 async function applyEvents(env: Env, userId: string, events: EventRow[]): Promise<{ accepted: number; duplicated: number }> {
+  if (events.length === 0) return { accepted: 0, duplicated: 0 };
   const norm: EventRow[] = events.map((ev) => ({
     ...ev,
     itemId: ev.itemId.includes(":") ? ev.itemId : `${ev.bookId}:${ev.itemId}`,
@@ -533,13 +534,39 @@ export default {
   },
 };
 
+/** 認証済みは利用者ID、認証前はIPで数える（9.1。共有IPで全員が止まらないように） */
+function bucketOf(req: Request, session: SessionUser | null | undefined): string {
+  return session ? `u:${session.user.id}` : `ip:${req.headers.get("cf-connecting-ip") ?? "local"}`;
+}
+
+/**
+ * 設計書 9.2 / T-S1: 利用者IDは認証情報から取る。本文やクエリに他人の user_id を
+ * 混ぜてきた要求は、黙って無視せず 403 で拒否する（取り違えに気づけるように）。
+ */
+async function foreignUser(req: Request, session: SessionUser | null): Promise<string | null> {
+  const q = new URL(req.url).searchParams.get("user_id");
+  if (q && session && q !== session.user.id) return q;
+  if (req.method === "GET") return null;
+  const ct = req.headers.get("content-type") ?? "";
+  if (!ct.includes("application/json")) return null;
+  const body = (await req.clone().json().catch(() => null)) as Record<string, unknown> | null;
+  const b = body?.user_id;
+  if (typeof b === "string" && session && b !== session.user.id) return b;
+  return null;
+}
+
 async function route(req: Request, env: Env, path: string): Promise<Response> {
   const method = req.method.toUpperCase();
   const session = await currentSession(env, req);
 
+  // 他人の利用者IDを指定してきた要求は拒否する（9.2 / T-S1）
+  const foreign = await foreignUser(req, session);
+  if (foreign) return fail("forbidden", "他の利用者のIDは指定できません", 403);
+
   // ── POST /api/bootstrap ──
   if (path === "/api/bootstrap" && method === "POST") {
     if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    if (!(await rateLimit(env, `bootstrap:${bucketOf(req, session)}`, 10, 60))) return fail("rate_limited", "回数が多すぎます", 429);
     let guestCsrf = cookie(req, csrfCookieName(req));
     const headers: Record<string, string> = {};
     if (!guestCsrf) {
@@ -614,6 +641,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   // ── GET /api/books/:id ──
   if (path.startsWith("/api/books/") && method === "GET") {
     if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (!(await rateLimit(env, `book:${bucketOf(req, session)}`, 20, 60))) return fail("rate_limited", "回数が多すぎます", 429);
     const id = decodeURIComponent(path.slice("/api/books/".length));
     const book = await env.DB.prepare("SELECT id, subject, kind, title, version, note FROM books WHERE id = ?").bind(id).first();
     if (!book) return fail("not_found", "教材が見つかりません", 404);
@@ -647,6 +675,8 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const v = validateEvents(body);
     if (!v.ok) return fail("invalid", v.message, 400);
     const events = v.value as EventRow[];
+    // 空の送信は何も書かずに成功を返す（D1 の batch に空配列を渡すとエラーになる）
+    if (events.length === 0) return json({ accepted: 0, duplicated: 0 });
     // 自分の項目か（教材に存在するか）を1件ずつ確認せず、冊ごとにまとめて引く
     const nos = new Map<string, Set<number>>();
     for (const part of chunk([...new Set(events.map((e) => e.bookId))], 10)) {
@@ -671,6 +701,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   // ── GET /api/progress ──
   if (path === "/api/progress" && method === "GET") {
     if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (!(await rateLimit(env, `progress:${bucketOf(req, session)}`, 20, 60))) return fail("rate_limited", "回数が多すぎます", 429);
     const rows = await env.DB.prepare("SELECT item_id, dir, err, level FROM item_state WHERE user_id = ? AND err > 0 ORDER BY err DESC LIMIT 100")
       .bind(session.user.id)
       .all<Record<string, unknown>>();
@@ -729,7 +760,8 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     if ((await sha256(code)) !== auth.code_hash) return fail("invalid_code", "コードが正しくないか、期限が切れています", 400);
 
     await env.DB.prepare("UPDATE email_auth SET code_hash=NULL, expires_at=NULL WHERE id=?").bind(auth.id).run();
-    await env.DB.prepare("UPDATE users SET status = 'active' WHERE id = ? AND status = 'provisional'").bind(auth.user_id).run();
+    // 仮アカウントは「仮」のまま（10.3）。Chromebook で「自分です」を選ぶまで
+    // ランキングとクラス集計には入れない。統合時に本人の記録へ合算する。
     const u = await env.DB.prepare("SELECT id, name, nickname, grade, klass, role, status, rank_opt_in FROM users WHERE id=?").bind(auth.user_id).first<Record<string, unknown>>();
     const deviceName = (req.headers.get("user-agent") ?? "端末").slice(0, 60);
     const { cookie: c, csrf } = await createSession(env, req, String(auth.user_id), deviceName);
@@ -770,15 +802,17 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const exists = await env.DB.prepare("SELECT 1 FROM email_auth WHERE email_hash=?").bind(hash).first();
     if (exists) return fail("already_registered", "このメールは登録済みです。「登録済みの方」からログインしてください", 409);
 
-    // 名簿の照合（users に active の行があれば本人確認の手がかりにする）
+    // 名簿の照合は手がかりに使うだけ。名簿と一致しても「仮」のまま作る（10.3:
+    // Chromebook で「自分です」を選ぶまで、ランキングとクラス集計には入れない）。
     const roster = await env.DB.prepare("SELECT id FROM users WHERE grade=? AND klass=? AND name LIKE ? AND status='active' LIMIT 1")
       .bind(grade, klass, `${familyName}%`)
       .first<{ id: string }>();
     const userId = uuid();
     const name = familyName;
     await env.DB.prepare("INSERT INTO users (id, status, grade, klass, name, role, rank_opt_in) VALUES (?,?,?,?,?,?,0)")
-      .bind(userId, roster ? "active" : "provisional", grade, klass, name, "student")
+      .bind(userId, "provisional", grade, klass, name, "student")
       .run();
+    void roster;
     const code = sixDigits();
     await env.DB.prepare("INSERT INTO email_auth (id, user_id, email_enc, email_hash, status, code_hash, expires_at, last_sent_at) VALUES (?,?,?,?,?,?,?,?)")
       .bind(uuid(), userId, email, hash, "verified", await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO())
@@ -806,7 +840,12 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const bySub = await env.DB.prepare("SELECT id, name, nickname, grade, klass, role, status, rank_opt_in FROM users WHERE google_sub=?").bind(claims.sub).first<Record<string, unknown>>();
     let user = bySub;
     if (!user && claims.email) {
-      const byEmail = await env.DB.prepare("SELECT id FROM users WHERE name IS NOT NULL AND id = (SELECT user_id FROM email_auth WHERE email_hash=?)")
+      // 個人メールの登録（A5）と一致すれば本人とみなす。ただし仮アカウント
+      // （status='provisional'）は自動で統合しない。Chromebook で「自分です」を
+      // 選ぶまで待つ（10.3）。
+      const byEmail = await env.DB.prepare(
+        "SELECT u.id FROM users u JOIN email_auth e ON e.user_id = u.id WHERE e.email_hash=? AND u.status='active' LIMIT 1",
+      )
         .bind(await sha256(claims.email.toLowerCase()))
         .first<{ id: string }>();
       if (byEmail) {
@@ -870,25 +909,31 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   // ── GET /api/auth/claims （学校側: 本人宛ての仮アカウント一覧: A6）──
   if (path === "/api/auth/claims" && method === "GET") {
     if (!session) return fail("auth_required", "学校アカウントでログインしてください", 401);
+    // 姓の前方一致で絞る。1文字一致（「佐」だけ）だと同学年の他人の仮アカウントまで
+    // 見えてしまい、「違います」で他人の記録を消せてしまう。
+    // 名簿はフルネーム、仮登録は姓だけなので、判定は claims.ts に1つだけ置く。
+    const me = { grade: session.user.grade, klass: session.user.klass, name: session.user.name ?? null };
     const rows = await env.DB.prepare(
       `SELECT u.id, u.grade, u.klass, u.name, e.email_enc
          FROM users u JOIN email_auth e ON e.user_id = u.id
-        WHERE u.status='provisional' AND u.grade=? AND u.klass=? AND u.name LIKE ?
-        ORDER BY u.created_at DESC LIMIT 10`,
+        WHERE u.status='provisional' AND u.grade=? AND u.klass=?
+        ORDER BY u.created_at DESC LIMIT 50`,
     )
-      .bind(session.user.grade ?? "", session.user.klass ?? "", `${(session.user.name ?? "").slice(0, 1)}%`)
+      .bind(me.grade ?? "", me.klass ?? "")
       .all<Record<string, unknown>>();
     await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
       .bind(uuid(), session.user.id, "claims_list", session.user.id, nowISO())
       .run();
     return json({
-      claims: rows.results.map((r) => ({
-        id: r.id,
-        grade: r.grade,
-        klass: r.klass,
-        name: r.name,
-        emailMasked: maskEmail(String(r.email_enc ?? "")),
-      })),
+      claims: rows.results
+        .filter((r) => canTouchClaim(me, { grade: (r.grade as string) ?? null, klass: (r.klass as string) ?? null, name: (r.name as string) ?? null }))
+        .map((r) => ({
+          id: r.id,
+          grade: r.grade,
+          klass: r.klass,
+          name: r.name,
+          emailMasked: maskEmail(String(r.email_enc ?? "")),
+        })),
     });
   }
 
@@ -899,10 +944,17 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     if (!csrfOk(req, session)) return fail("csrf", "CSRFトークンが一致しません", 403);
     const id = decodeURIComponent(path.slice("/api/auth/claims/".length, -"/resolve".length));
     const body = (await req.json().catch(() => null)) as { merge?: boolean } | null;
-    const claim = await env.DB.prepare("SELECT id, status FROM users WHERE id=?").bind(id).first<{ id: string; status: string }>();
+    const claim = await env.DB.prepare("SELECT id, status, grade, klass, name FROM users WHERE id=?")
+      .bind(id)
+      .first<{ id: string; status: string; grade: string | null; klass: string | null; name: string | null }>();
     if (!claim || claim.status !== "provisional" || claim.id === session.user.id) {
       return fail("not_found", "仮アカウントが見つかりません", 404);
     }
+    // 一覧に出る条件と同じ相手だけを統合・破棄できる（IDを当てられても他人の記録を触れない）
+    if (!canTouchClaim(
+      { grade: session.user.grade, klass: session.user.klass, name: session.user.name ?? null },
+      { grade: claim.grade, klass: claim.klass, name: claim.name },
+    )) return fail("not_found", "仮アカウントが見つかりません", 404);
     if (body?.merge) {
       // 学習状態を本人へ合算（8.3 の規則: 回数は加算、状態は新しい側）
       const states = await env.DB.prepare("SELECT * FROM item_state WHERE user_id=?").bind(id).all<Record<string, unknown>>();
@@ -983,6 +1035,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
 
   // ── GET /api/notices ──
   if (path === "/api/notices" && method === "GET") {
+    if (!(await rateLimit(env, `notices:${bucketOf(req, session)}`, 10, 60))) return fail("rate_limited", "回数が多すぎます", 429);
     const rows = await env.DB.prepare("SELECT id, body, author, created_at FROM notices ORDER BY created_at DESC LIMIT 10").all();
     return json({ notices: rows.results.map((n: Record<string, unknown>) => ({ id: n.id, body: n.body, author: n.author, createdAt: n.created_at })) });
   }
@@ -990,6 +1043,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   // ── GET/DELETE /api/devices ──
   if (path === "/api/devices" && method === "GET") {
     if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (!(await rateLimit(env, `devices:${bucketOf(req, session)}`, 10, 60))) return fail("rate_limited", "回数が多すぎます", 429);
     const rows = await env.DB.prepare("SELECT id, device_name, created_at, last_seen_at FROM sessions WHERE user_id=? AND revoked_at IS NULL ORDER BY last_seen_at DESC")
       .bind(session.user.id)
       .all<Record<string, unknown>>();
@@ -1111,6 +1165,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   // ── GET /api/ranking ──
   if (path === "/api/ranking" && method === "GET") {
     if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (!(await rateLimit(env, `ranking:${bucketOf(req, session)}`, 10, 60))) return fail("rate_limited", "回数が多すぎます", 429);
     const classes = await env.DB.prepare(
       `SELECT u.klass AS klass,
               COUNT(DISTINCT u.id) AS people,
@@ -1143,6 +1198,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   if (path === "/api/analytics/class" && method === "GET") {
     if (!session) return fail("auth_required", "ログインが必要です", 401);
     if (session.user.role !== "teacher" && session.user.role !== "admin") return fail("forbidden", "教員権限が必要です", 403);
+    if (!(await rateLimit(env, `class:${bucketOf(req, session)}`, 10, 60))) return fail("rate_limited", "回数が多すぎます", 429);
     await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
       .bind(uuid(), session.user.id, "class_analytics", null, nowISO())
       .run();
