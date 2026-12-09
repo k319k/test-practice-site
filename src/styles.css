@@ -246,6 +246,15 @@ h3 { font-size: 17px; }
   .topbar nav { margin-left: 0; width: 100%; justify-content: space-between; flex-wrap: nowrap; gap: 0; }
   .navlink { padding: 7px 6px; font-size: 13px; white-space: nowrap; }
 }
+
+/* 200% 拡大（390px 端末で CSS 幅195px 相当）では5つが1行に収まらず、
+   横に87px はみ出していた（監査8回目・中）。狭いときだけ折り返す */
+@media (max-width: 359px) {
+  .topbar nav { flex-wrap: wrap; justify-content: flex-start; gap: 0 2px; }
+  .navlink { padding: 7px 4px; font-size: 12.5px; }
+  .choices { grid-template-columns: 1fr; }
+  .result-actions .btn { white-space: normal; }
+}
 .choice {
   position: relative; display: flex; align-items: center; gap: 12px;
   padding: 14px 16px; min-height: 62px; text-align: left;
@@ -464,7 +473,9 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .setup-page .field > .label { margin-bottom: 4px; font-size: 12px; }
   .setup-page .seg button { padding: 8px 12px; min-width: 52px; font-size: 13.5px; min-height: 44px; }
   /* 範囲リストは既定で畳む。開いたときは44pxのまま、リスト内でスクロール */
+  /* 範囲を開いたときは一覧を中でスクロールさせる。既定は畳んだ状態で1画面（§9-14） */
   .setup-page .range-grid { gap: 6px; max-height: 152px; }
+  .setup-page .range-wrap.more .range-grid { max-height: 120px; }
   .setup-page .range-chip { padding: 8px 10px; font-size: 13px; min-height: 44px; }
   .setup-page .btn-link.small { min-height: 44px; font-size: 12.5px; }
   .setup-page .setup-note { display: none; }

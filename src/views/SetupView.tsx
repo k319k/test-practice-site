@@ -39,7 +39,8 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
   useEffect(() => {
     const el = rangeRef.current;
     if (!el) { setRangeMore(false); return; }
-    const update = () => setRangeMore(el.scrollHeight - el.clientHeight > 4);
+    // 末尾まで見たら合図を消す（監査8回目・低）
+    const update = () => setRangeMore(el.scrollHeight - el.clientHeight - el.scrollTop > 4);
     update();
     el.addEventListener("scroll", update);
     window.addEventListener("resize", update);
