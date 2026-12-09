@@ -90,6 +90,25 @@ export interface AnswerRecord {
   isRetry: boolean;
   /** 書き込み型の△（あやふや）。誤答を半分として扱う */
   partial?: boolean;
+  /** 5.7 総時間の整合が取れないとき、解答時間を評価に使わない */
+  ignoreTime?: boolean;
+}
+
+/**
+ * 設計書 5.7「総時間の整合」。1回の送信内の解答時間の合計が、実際の経過時間
+ * ×1.05 を超えるなら、解答時間の項目を破棄する（正誤は記録する）。
+ * 経過時間は「最初の解答から最後の解答までの間＋最後の解答にかかった時間」で見積もる。
+ */
+export function timeSuspicious(events: Array<{ clientAt: number; ms: number; mode: QuestionMode }>): boolean {
+  const timed = events.filter((e) => e.mode !== "writing");
+  if (timed.length < 2) return false;
+  const sum = timed.reduce((a, e) => a + clampAnswerMs(e.ms), 0);
+  const first = Math.min(...timed.map((e) => e.clientAt));
+  const lastIdx = timed.reduce((best, e, i) => (e.clientAt > timed[best].clientAt ? i : best), 0);
+  const last = timed[lastIdx];
+  const span = Math.max(0, last.clientAt - first) + clampAnswerMs(last.ms);
+  // 通信の遅れや時計のずれのぶん、2秒だけ余裕を持たせる
+  return sum > span * 1.05 + 2000;
 }
 
 /** 1.2秒未満の連打を無効とみなす */
@@ -130,28 +149,48 @@ export function applyAnswer(rec: AnswerRecord, nowMs: number): ItemState {
     return s;
   }
 
+  // 5.7 総時間の整合が取れないときは、解答時間の項目（ms_ema・速さ・遅さ）だけを
+  // 破棄する。正誤・誤答・習熟段階（誤答で下がる）は記録する。
+  if (rec.ignoreTime) {
+    if (!rec.correct) {
+      s.err += 1;
+      s.lastWrong = nowMs;
+      s.streak = 0;
+      s.okDays = 0;
+      if (s.level > 1) s.level = (s.level - 1) as ItemState["level"];
+    }
+    s.lastAsked = nowMs;
+    return s;
+  }
+
   const ms = clampAnswerMs(rec.ms);
   s.msEma = s.msEma === null ? ms : s.msEma * (1 - EMA_ALPHA) + ms * EMA_ALPHA;
 
   const today = todayStr(nowMs);
   if (rec.correct) {
+    // 5.5: 「別の日に2回連続で正解」を okDays で数える
     if (s.lastOkDay !== today) {
       s.okDays = s.okDays + 1;
       s.lastOkDay = today;
     }
     const fast = FAST_MS[rec.mode];
+    // streak は「速く正解した連続回数」。遅い正解が挟まったら途切れる
     if (ms <= fast) {
       s.streak = s.streak + 1;
-      // L1→L2: 選択式で別の日に2回連続正解
-      if (rec.mode === "choice" && s.streak >= 2 && s.level <= 1) s.level = 2 as ItemState["level"];
-      // L2→L3: 入力式で2回連続正解
-      if (rec.mode === "typed" && s.streak >= 2 && s.level === 2) s.level = 3 as ItemState["level"];
+    } else {
+      s.streak = 0;
     }
+    // L1→L2: 選択式で別の日に2回連続正解（5.5）
+    if (rec.mode === "choice" && s.okDays >= 2 && s.level <= 1) s.level = 2 as ItemState["level"];
+    // L2→L3: 入力式で2回連続正解（日にちの条件は無い）
+    if (rec.mode === "typed" && s.streak >= 2 && s.level === 2) s.level = 3 as ItemState["level"];
     if (s.level === 0) s.level = 1 as ItemState["level"];
   } else {
     s.err += 1;
     s.lastWrong = nowMs;
     s.streak = 0;
+    // 誤答で「別の日の連続正解」も途切れる（5.5 の連続の意味）
+    s.okDays = 0;
     if (s.level > 1) s.level = (s.level - 1) as ItemState["level"];
   }
 

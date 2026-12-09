@@ -1,4 +1,4 @@
-import { applyAnswer, clampAnswerMs, computeWeight, emptyState } from "../src/engine/scoring";
+import { applyAnswer, clampAnswerMs, computeWeight, emptyState, timeSuspicious } from "../src/engine/scoring";
 import type { ItemState, QuestionMode } from "../src/engine/types";
 import { diffBook, makeDistractors, summarizeDiff, validateImportBook, type ExistingItem } from "./import";
 import { canTouchClaim } from "./claims";
@@ -346,6 +346,8 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
   for (const r of stateRows) states.set(`${r.item_id}\u0000${r.dir}`, rowToState(r));
 
   // 3) 順番どおりに状態を更新してメモリに持つ
+  // 5.7: 送信全体の解答時間が経過時間より明らかに長いときは、時間だけを評価から外す
+  const suspicious = timeSuspicious(fresh.map((e) => ({ clientAt: e.clientAt, ms: e.ms, mode: e.mode })));
   const touched = new Map<string, { itemId: string; dir: "fwd" | "rev"; state: ItemState; clientAt: number }>();
   const days = new Map<string, DayTotals>();
   for (const ev of fresh) {
@@ -363,7 +365,7 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
       state.asked += 1;
       if (ev.correct) state.correct += 1;
     } else {
-      const next = applyAnswer({ state, mode: ev.mode, correct: ev.correct, ms, isRetry: false }, ev.clientAt);
+      const next = applyAnswer({ state, mode: ev.mode, correct: ev.correct, ms, isRetry: false, ignoreTime: suspicious }, ev.clientAt);
       Object.assign(state, next);
       if (!ev.correct) state.errSeed = state.errSeed ?? null;
     }
@@ -378,8 +380,11 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
       else if (ev.mode === "typed") d.cnt_typed += 1;
       else d.cnt_choice += 1;
       if (ev.correct && !ev.retry) d.cnt_ranked += 1;
-      d.sum_ms += ms;
-      d.study_sec += Math.round(ms / 1000);
+      // 時間の整合が取れない送信は、時間の合計に足さない（5.7）
+      if (!suspicious) {
+        d.sum_ms += ms;
+        d.study_sec += Math.round(ms / 1000);
+      }
     } else {
       d.discarded += 1;
     }

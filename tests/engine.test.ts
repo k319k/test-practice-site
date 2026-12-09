@@ -85,11 +85,35 @@ describe("解答の状態更新", () => {
     expect(s.level).toBe(1);
   });
 
-  it("選択式で速く正解すると L1 になり、2回連続で L2", () => {
+  it("選択式で正解すると L1 になり、別の日に2回連続で L2", () => {
     let s = applyAnswer({ state: emptyState(), mode: "choice", correct: true, ms: 1500, isRetry: false }, NOW);
     expect(s.level).toBe(1);
-    s = applyAnswer({ state: s, mode: "choice", correct: true, ms: 1500, isRetry: false }, NOW);
+    s = applyAnswer({ state: s, mode: "choice", correct: true, ms: 1500, isRetry: false }, NOW + 86_400_000);
     expect(s.level).toBe(2);
+  });
+
+  it("同じ日に2回正解しても L2 にはしない（5.5 は「別の日」）", () => {
+    let s = applyAnswer({ state: emptyState(), mode: "choice", correct: true, ms: 1500, isRetry: false }, NOW);
+    s = applyAnswer({ state: s, mode: "choice", correct: true, ms: 1500, isRetry: false }, NOW + 60_000);
+    expect(s.level).toBe(1);
+    expect(s.okDays).toBe(1);
+    // 翌日にもう1回正解すると L2
+    s = applyAnswer({ state: s, mode: "choice", correct: true, ms: 1500, isRetry: false }, NOW + 86_400_000);
+    expect(s.level).toBe(2);
+    expect(s.okDays).toBe(2);
+  });
+
+  it("誤答すると「別の日の連続」も途切れる", () => {
+    let s = state({ asked: 3, correct: 2, level: 1, okDays: 1, lastOkDay: "2026-01-01" });
+    s = applyAnswer({ state: s, mode: "choice", correct: false, ms: 3000, isRetry: false }, NOW);
+    expect(s.okDays).toBe(0);
+  });
+
+  it("選択式で遅い正解が挟まると streak は途切れるが okDays は進む", () => {
+    let s = state({ asked: 2, correct: 1, level: 1, streak: 1, okDays: 1, lastOkDay: "2026-01-01" });
+    s = applyAnswer({ state: s, mode: "choice", correct: true, ms: 4500, isRetry: false }, NOW);
+    expect(s.streak).toBe(0);
+    expect(s.okDays).toBe(2);
   });
 
   it("誤答で1段階下がる（L1は据え置き）", () => {
