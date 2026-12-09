@@ -570,6 +570,17 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   const foreign = await foreignUser(req, session);
   if (foreign) return fail("forbidden", "他の利用者のIDは指定できません", 403);
 
+  // ── GET /api/health （監視用。認証なし・DBの疎通だけ見る。12.4）──
+  if (path === "/api/health" && method === "GET") {
+    const started = Date.now();
+    try {
+      const row = await env.DB.prepare("SELECT count(*) AS books FROM books").first<{ books: number }>();
+      return json({ ok: true, books: Number(row?.books ?? 0), ms: Date.now() - started });
+    } catch (e) {
+      return fail("db_error", (e as Error).message, 503);
+    }
+  }
+
   // ── POST /api/bootstrap ──
   if (path === "/api/bootstrap" && method === "POST") {
     if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);

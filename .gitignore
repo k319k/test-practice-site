@@ -7,3 +7,6 @@ dist_test/
 
 # ローカル確認用の一時スクリプト
 login-debug.mjs
+
+# バックアップの実物は含めない（手元の backups/ に置く）
+backups/
