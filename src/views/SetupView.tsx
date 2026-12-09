@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { AppData, Book, Direction } from "../lib/types";
-import { countWeak } from "../lib/store";
+import { countWeak, getProgress } from "../lib/store";
 import { dirLabel } from "../lib/quiz";
 
 interface Props {
   book: Book | null;
   data: AppData;
-  onStart: (bookId: string, size: number, dir: Direction, typedEnabled: boolean) => void;
+  /** itemIds を渡すと、その項目だけから出題する（範囲・苦手） */
+  onStart: (bookId: string, size: number, dir: Direction, typedEnabled: boolean, itemIds?: string[]) => void;
   onBack: () => void;
 }
 
@@ -53,7 +54,20 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
   }
 
   const weakCount = countWeak(data, book.id, book.items.map((i) => String(i.no)), dir);
-  const targetCount = selected ? [...selected].reduce((sum, idx) => sum + (groups[idx]?.items.length ?? 0), 0) : book.items.length;
+  // 範囲も苦手も、表示だけでなく出題の候補そのものを絞る（監査6回目・高1）
+  const targetItems = book.items.filter((it) => {
+    if (mode === "weak") {
+      const p = getProgress(data, book.id, String(it.no), dir);
+      return !!p && p.err > 0;
+    }
+    if (selected) {
+      const idx = groups.findIndex((g) => g.items.some((x) => x.no === it.no));
+      return selected.has(idx);
+    }
+    return true;
+  });
+  const targetCount = targetItems.length;
+  const canStart = targetCount > 0;
 
   return (
     <div className="page page-narrow setup-page">
@@ -64,6 +78,8 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
         {book.items.length}項目から、未習・苦手・忘れかけを優先。
       </p>
 
+      {/* PC の縦768px級では2列に流して「はじめる」を画面内に収める（監査6回目・中） */}
+      <div className="setup-fields">
       <div className="field">
         <span className="label">セットの長さ</span>
         <div className="seg" role="group" aria-label="セットの長さ">
@@ -83,6 +99,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
           <button aria-pressed={mode === "weak"} onClick={() => { setMode("weak"); setSelected(null); }}>苦手 {weakCount}</button>
         </div>
         {rangeOpen && (
+          <>
           <div className="range-grid">
             {groups.map((g, idx) => {
               // 「全体」なのに一部が外れている、という食い違いを作らない（監査5回目・高2）
@@ -100,6 +117,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
               );
             })}
           </div>
+          </>
         )}
         <div className="range-head">
           <button
@@ -133,6 +151,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
           習熟すると入力式に進みます（設計書 5.5）。
         </p>
       </div>
+      </div>
 
       <p className="tiny muted setup-note">
         起動から2操作以内。途中でやめても、解いた分は記録されます。
@@ -143,9 +162,10 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
         <button
           className="btn block big"
           style={{ marginTop: 0 }}
-          onClick={() => onStart(book.id, size, dir, typed)}
+          disabled={!canStart}
+          onClick={() => onStart(book.id, size, dir, typed, targetItems.map((i) => String(i.no)))}
         >
-          {size}問をはじめる
+          {canStart ? `${size}問をはじめる` : "選んだ範囲に問題がありません"}
         </button>
       </div>
     </div>

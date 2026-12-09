@@ -1,7 +1,7 @@
 import { QuizRecord } from "../lib/quizTypes";
 
 interface Props {
-  result: { records: QuizRecord[]; bookTitle: string; size: number };
+  result: { records: QuizRecord[]; bookTitle: string; size: number; itemIds?: string[] };
   onHome: () => void;
   onAgain: () => void;
   onWeak: () => void;
@@ -74,7 +74,7 @@ export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
             判定できる問題がありませんでした。
           </div>
         ) : (
-          <div className="wrong-scroll">
+          <div className="wrong-scroll" role="region" aria-label="間違えた問題の一覧">
             <table className="wrong-table">
               <thead>
                 <tr>

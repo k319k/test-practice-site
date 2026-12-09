@@ -57,7 +57,7 @@ export function App() {
   // 5問ごとの送信の合図（setState で flush の effect を回す）
   const [flushSignal, setFlushSignal] = useState(0);
   const answeredSinceFlush = useRef(0);
-  const [result, setResult] = useState<{ records: QuizState["records"]; bookTitle: string; size: number; bookId: string } | null>(null);
+  const [result, setResult] = useState<{ records: QuizState["records"]; bookTitle: string; size: number; bookId: string; itemIds?: string[] } | null>(null);
   const chime = useChime(data.settings.sound);
 
   const showToast = useCallback((text: string, err = false) => {
@@ -206,11 +206,15 @@ export function App() {
 
   // ── セット開始 ──
   const startSet = useCallback(
-    (bookId: string, size: number, dir: Direction, typedEnabled: boolean) => {
+    (bookId: string, size: number, dir: Direction, typedEnabled: boolean, itemIds?: string[]) => {
       const book = books.find((b) => b.id === bookId);
       if (!book) return;
       const now = Date.now();
-      const candidates = book.items.map((it) => ({
+      // 範囲・苦手で絞られていれば、その項目だけを候補にする（監査6回目・高1）
+      const allowed = itemIds && itemIds.length > 0 ? new Set(itemIds) : null;
+      const pool = allowed ? book.items.filter((it) => allowed.has(String(it.no))) : book.items;
+      if (pool.length === 0) return;
+      const candidates = pool.map((it) => ({
         item: {
           id: String(it.no),
           prompt: it.prompt,
@@ -232,6 +236,7 @@ export function App() {
         size,
         dir,
         typedEnabled,
+        itemIds: allowed ? [...allowed] : undefined,
         session,
         current: session.next(),
         startedAt: now,
@@ -249,7 +254,9 @@ export function App() {
     if (!s) return;
     const book = books.find((b) => b.id === s.bookId);
     if (!book) return;
-    const candidates = book.items.map((it) => ({
+    const allowedResume = s.itemIds && s.itemIds.length > 0 ? new Set(s.itemIds) : null;
+    const poolResume = allowedResume ? book.items.filter((it) => allowedResume.has(String(it.no))) : book.items;
+    const candidates = poolResume.map((it) => ({
       item: { id: String(it.no), prompt: it.prompt, answer: it.answer, distractors: it.distractors, sentence: it.sentence, reading: it.reading },
       state: toEngineState(getProgress(data, book.id, String(it.no), s.dir), String(it.no)),
     }));
@@ -273,6 +280,7 @@ export function App() {
       size: s.size,
       dir: s.dir,
       typedEnabled: s.typedEnabled,
+      itemIds: s.itemIds,
       session,
       current,
       startedAt: Date.now(),
@@ -379,7 +387,7 @@ export function App() {
   useEffect(() => {
     if (route.name !== "quiz" || !quiz) return;
     if (quiz.current === null && quiz.records.length > 0) {
-      setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id });
+      setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id, itemIds: quiz.itemIds });
       setRoute({ name: "result" });
       mutate((d) => (d.activeSession = null), true);
       answeredSinceFlush.current = 0;
@@ -404,6 +412,7 @@ export function App() {
             (d.activeSession = {
               bookId: quiz.book.id,
               size: quiz.size,
+              itemIds: quiz.itemIds,
               dir: quiz.dir,
               typedEnabled: quiz.typedEnabled,
               savedAt: Date.now(),
@@ -559,7 +568,7 @@ export function App() {
               if (window.confirm("中断してホームへ戻りますか？（続きから再開できます）")) suspend();
             }}
             onFinish={() => {
-              setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id });
+              setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id, itemIds: quiz.itemIds });
               setRoute({ name: "result" });
               mutate((d) => (d.activeSession = null), true);
             }}
@@ -577,7 +586,7 @@ export function App() {
               const size = result.size;
               const book = books.find((b) => b.id === result.bookId);
               setQuiz(null);
-              if (book) startSet(book.id, size, data.settings.dir, data.settings.typedEnabled);
+              if (book) startSet(book.id, size, data.settings.dir, data.settings.typedEnabled, result.itemIds);
             }}
             onWeak={() => {
               setQuiz(null);

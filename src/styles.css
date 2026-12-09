@@ -79,6 +79,7 @@ a { color: var(--ai); text-underline-offset: 3px; }
 .brand-sub { font-size: 11px; color: var(--ink-faint); letter-spacing: 0.12em; }
 .topbar nav { margin-left: auto; display: flex; gap: 2px; align-items: center; flex-wrap: wrap; }
 .navlink {
+  min-height: 44px; display: inline-flex; align-items: center;
   background: none; border: 0; padding: 7px 11px; border-radius: var(--radius);
   color: var(--ink-soft); font-size: 14px;
 }
@@ -121,7 +122,9 @@ h3 { font-size: 17px; }
 .btn.sub:hover { background: var(--blue-tint); }
 .btn.big { font-size: 17px; padding: 15px 26px; }
 .btn.block { width: 100%; }
-.btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+/* 無効でも文字は読める濃さにする（監査6回目・低。§9-1） */
+.btn:disabled { opacity: 1; cursor: not-allowed; transform: none; background: var(--paper-2); color: var(--ink-soft); box-shadow: inset 0 0 0 2px var(--rule); border-bottom-color: var(--rule); }
+.btn.prep:disabled { opacity: 1; }
 .btn-link { background: none; border: 0; color: var(--blue); text-decoration: underline; padding: 0; font-weight: 700; }
 /* 出題中の小さい操作（中断・音・わからない）は指で押せる高さ44pxを確保する（4.2 / デザイン監査） */
 .btn-link.small { min-height: 44px; display: inline-flex; align-items: center; padding: 0 8px; margin: 0 -8px; }
@@ -187,7 +190,8 @@ h3 { font-size: 17px; }
 .seg-label { font-size: 11px; color: var(--ink-faint); margin-left: 6px; }
 
 .range-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
-.range-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-height: 260px; overflow: auto; padding: 2px; }
+.range-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-height: 260px; overflow: auto; padding: 2px;
+  background: linear-gradient(#fff 92%, rgba(255,255,255,0)) local, linear-gradient(rgba(255,255,255,0), #fff 8%) local, #fff; }
 .range-chip { display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 2px solid var(--rule); background: #fff; border-radius: var(--radius); font-size: 13.5px; text-align: left; font-weight: 600; }
 .range-chip[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-pale); color: var(--blue); }
 .range-chip .c { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
@@ -289,6 +293,7 @@ h3 { font-size: 17px; }
 .score-hero .den { font-weight: 800; font-size: 24px; color: var(--ink-soft); }
 .score-hero .msg { color: var(--ink-soft); padding-bottom: 8px; }
 .wrong-scroll { overflow: auto; }
+.wrong-scroll { position: relative; }
 .wrong-table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
 .wrong-table th { text-align: left; font-weight: 600; font-size: 12px; letter-spacing: 0.06em; color: var(--ink-faint); padding: 8px 10px; border-bottom: 1px solid var(--rule); }
 .wrong-table td { padding: 11px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
@@ -404,17 +409,28 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 }
 
 /* 横長の PC でも縦768px級では「はじめる」が画面外に出る。
-   余白と行間だけ詰めて1画面に収める（監査5回目・中） */
+   2列にできるものは2列にして高さを半分にし、余白も詰める（監査5・6回目・中） */
 @media (min-width: 561px) and (max-height: 880px) {
-  .setup-page { padding-top: 18px; padding-bottom: 24px; }
-  .setup-page .kicker { margin-top: 8px !important; }
-  .setup-page h1 { margin-top: 4px; }
-  .setup-page .lede { margin-top: 4px; }
-  .setup-page .field { margin: 12px 0; }
-  .setup-page .field > .label { margin-bottom: 6px; }
-  .setup-page .range-grid { max-height: 120px; }
-  .setup-page .setup-note { margin-top: 10px; }
-  .setup-page .setup-foot { margin-top: 12px; }
+  .setup-page { padding-top: 16px; padding-bottom: 16px; }
+  .setup-page .kicker { margin-top: 6px !important; }
+  .setup-page h1 { margin-top: 2px; font-size: 24px; }
+  .setup-page .lede { margin-top: 2px; }
+  .setup-page .field { margin: 8px 0; }
+  .setup-page .field > .label { margin-bottom: 5px; }
+  .setup-page .range-grid { max-height: 108px; }
+  .setup-page .setup-note { margin-top: 8px; }
+  .setup-page .setup-foot { margin-top: 8px; }
+  /* 縦が足りない PC では、範囲・向き・解答のしかたを2列に流す */
+  .setup-page .setup-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; align-items: start; }
+}
+
+@media (min-width: 561px) and (max-height: 800px) {
+  .setup-page { padding-top: 10px; }
+  .setup-page .kicker { display: none; }
+  .setup-page h1 { font-size: 22px; }
+  .setup-page .field { margin: 6px 0; }
+  .setup-page .setup-foot { margin-top: 6px; }
+  .setup-page .seg button { padding: 9px 14px; }
 }
 
 /* 設定画面：4つの選択（長さ・範囲・向き・解答のしかた）が固定バーに隠れないよう詰める。
@@ -425,7 +441,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
      対象は設定画面だけ（他の page-narrow の文字は小さくしない） */
   /* 文字は詰めるが、押せる高さは44pxを割らない（DESIGN.md §5・監査5回目・高1） */
   .setup-page h1 { font-size: 19px; line-height: 1.2; margin-top: 0; }
-  .setup-page .lede { font-size: 12.5px; margin-top: 2px; line-height: 1.45; }
+  .setup-page .lede { font-size: 13px; margin-top: 2px; line-height: 1.45; }
   /* 「セット設定」の札は h1 と重複するので狭い画面では出さない */
   .setup-page .kicker { display: none; }
   .setup-page .field { margin: 8px 0; }
@@ -433,7 +449,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .setup-page .seg button { padding: 8px 12px; min-width: 52px; font-size: 13.5px; min-height: 44px; }
   /* 範囲リストは既定で畳む。開いたときは44pxのまま、リスト内でスクロール */
   .setup-page .range-grid { gap: 6px; max-height: 152px; }
-  .setup-page .range-chip { padding: 8px 10px; font-size: 12.5px; min-height: 44px; }
+  .setup-page .range-chip { padding: 8px 10px; font-size: 13px; min-height: 44px; }
   .setup-page .btn-link.small { min-height: 44px; font-size: 12.5px; }
   .setup-page .setup-note { display: none; }
   .setup-page .btn.big { font-size: 16px; padding: 13px 18px; min-height: 48px; }
@@ -469,14 +485,6 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .quiz-foot { margin-top: 0; }
 }
 
-/* 640px 級（Galaxy など）は6択だと「わからない」が22pxはみ出す。
-   選択肢は44px以上を保ったまま、余白だけで吸収する */
-@media (max-height: 660px) and (max-width: 560px) {
-  .page { padding-top: 6px; }
-  .prompt-block { padding-bottom: 0; }
-  .choices { gap: 2px; }
-}
-
 /* 縦が短い端末では手書きの枠を小さくする。4:3 のまま縮めるので書き味は変えない。
    縮めないと「わからない」が画面外に出る（監査5回目・中） */
 @media (max-height: 700px) and (max-width: 560px) {
@@ -510,6 +518,14 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 }
 
 .result-actions { display: flex; gap: 10px; margin-top: 30px; flex-wrap: wrap; }
+/* 3つ並べる。折り返すと「もう1セット」が次の行に落ちて画面外になる（監査6回目・中2） */
+@media (max-width: 560px) {
+  .result-actions { flex-wrap: nowrap; gap: 8px; }
+  .result-actions .btn { flex: 1 1 0; min-width: 0; padding: 11px 8px; font-size: 13.5px; white-space: nowrap; }
+}
+/* 背の高い端末でも、誤答が多いと「もう1セット」が遠くなる。一覧は中でスクロールさせる
+   （監査6回目・中2）。vh だけだと 844px 級で足りないので px 上限も置く */
+.result-page .wrong-scroll { max-height: min(34vh, 300px); min-height: 88px; }
 
 @media (max-height: 700px) and (max-width: 560px) {
   .verdict { margin-top: 6px; padding: 8px 12px; gap: 10px; }
@@ -521,6 +537,40 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .choices.resolved .choice.dim .key { width: 20px; height: 20px; font-size: 10px; }
   .choices.resolved .choice.correct,
   .choices.resolved .choice.wrong { min-height: 44px; padding-top: 6px; padding-bottom: 6px; }
+}
+
+/* 640px 級の最終調整。他の max-height ブロックより後に置かないと上書きされる。
+   判定が4行になっても最終選択肢が固定バーに潜らず、設定の「はじめる」も画面内
+   （監査6回目・高2/中3/中4） */
+@media (max-height: 660px) and (max-width: 560px) {
+  .page { padding-top: 4px; padding-bottom: 8px; }
+  .prompt-block { padding-top: 0; padding-bottom: 0; }
+  .choices { gap: 0; margin-top: 0; }
+  .choice { min-height: 56px; padding-top: 8px; padding-bottom: 8px; }
+  .prompt-label { margin-bottom: 2px; }
+  .quiz-foot { margin-top: 0; }
+  .verdict { margin-top: 4px; padding: 4px 8px; gap: 8px; }
+  .verdict .ans { font-size: 16px; line-height: 1.2; }
+  .verdict .note { font-size: 11px; line-height: 1.3; }
+  .choices.resolved .choice.dim { min-height: 36px; padding-top: 2px; padding-bottom: 2px; }
+  .choices.resolved .choice.correct,
+  .choices.resolved .choice.wrong { min-height: 44px; padding-top: 5px; padding-bottom: 5px; }
+  /* 設定画面 */
+  .setup-page h1 { font-size: 18px; }
+  .setup-page .lede { display: none; }
+  .setup-page .field { margin: 2px 0; }
+  .setup-page .field > .label { margin-bottom: 1px; }
+  .setup-page .btn-link.small { min-height: 44px; }
+  .setup-page .seg button { padding: 5px 10px; }
+  .setup-page .setup-foot { margin-top: 2px; }
+  .setup-page h1 { margin-bottom: 0; }
+  /* 結果画面も、20問・誤答多数で「もう1セット」が切れる（監査6回目・中2） */
+  .result-page .score-hero { padding: 8px 12px; margin-top: 8px; }
+  .result-page .score-hero .big { font-size: 34px; }
+  .result-page .wrong-scroll { max-height: 132px; }
+  .result-page .result-actions { margin-top: 10px; }
+  .result-page .result-actions .btn { padding: 9px 9px; font-size: 12px; }
+  .result-page .tiny.muted { margin-top: 6px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -196,7 +196,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
               25分学習＋5分休憩。時間まで出題が続きます（P2・これから）。
               いまは10問ずつ続けてください。
             </p>
-            <button className="btn ghost block" disabled title="P2で追加します">
+            <button className="btn ghost block prep" disabled title="P2で追加します">
               タイマー学習（準備中）
             </button>
           </div>

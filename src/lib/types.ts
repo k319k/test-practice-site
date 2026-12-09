@@ -103,6 +103,8 @@ export interface AnswerEvent {
 export interface StoredSession {
   bookId: string;
   size: number;
+  /** 範囲・苦手で絞ったときの対象（中断復帰にも引き継ぐ） */
+  itemIds?: string[];
   dir: Direction;
   typedEnabled: boolean;
   savedAt: number;

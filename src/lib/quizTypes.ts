@@ -19,6 +19,8 @@ export interface QuizRecord {
 export interface QuizState {
   book: Book;
   size: number;
+  /** 範囲・苦手で絞ったときの対象（もう1セットにも引き継ぐ） */
+  itemIds?: string[];
   dir: Direction;
   typedEnabled: boolean;
   session: SetSession;

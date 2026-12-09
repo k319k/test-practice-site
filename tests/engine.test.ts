@@ -278,3 +278,39 @@ describe("出題方式（設計書 6.3）", () => {
     expect(modeForItem("english", "fwd", 1, false)).toBe("choice");
   });
 });
+
+describe("範囲の絞り込み（監査6回目・高1）", () => {
+  it("渡した候補だけから出題する", () => {
+    // 1–25 だけを候補にしたら、26 以降は1問も出ない
+    const items = Array.from({ length: 25 }, (_, i) => ({
+      item: { id: String(i + 1), prompt: `p${i + 1}`, answer: `a${i + 1}` },
+      state: emptyState(),
+    }));
+    const s = new SetSession({ size: 20, candidates: items, nowMs: NOW, typedEnabled: false });
+    const served: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      const p = s.next();
+      if (!p) break;
+      served.push(p.item.id);
+      s.answer(p, emptyState(), true, 3000);
+    }
+    expect(served.length).toBeGreaterThan(0);
+    expect(served.every((id) => Number(id) <= 25)).toBe(true);
+  });
+
+  it("候補が5件なら20問でもその5件からしか出ない", () => {
+    const items = Array.from({ length: 5 }, (_, i) => ({
+      item: { id: String(126 + i), prompt: `p${126 + i}`, answer: `a${126 + i}` },
+      state: emptyState(),
+    }));
+    const s = new SetSession({ size: 20, candidates: items, nowMs: NOW, typedEnabled: false });
+    const served: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      const p = s.next();
+      if (!p) break;
+      served.push(p.item.id);
+      s.answer(p, emptyState(), true, 3000);
+    }
+    expect(served.every((id) => Number(id) >= 126 && Number(id) <= 130)).toBe(true);
+  });
+});
