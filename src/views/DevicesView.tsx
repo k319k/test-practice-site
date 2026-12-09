@@ -123,7 +123,7 @@ export function DevicesView({ user, data, online, onClearLocal, onLogout, onLogi
           <h3>いまの状態</h3>
           <span className={`badge ${online ? "sync" : "local"}`}>{online ? "オンライン" : "オフライン"}</span>
         </div>
-        <dl style={{ display: "grid", gridTemplateColumns: "140px 1fr", gap: "10px 16px", margin: "16px 0 0", fontSize: 14 }}>
+        <dl className="state-dl" style={{ display: "grid", gap: "10px 16px", margin: "16px 0 0", fontSize: 14 }}>
           <dt className="muted">アカウント</dt>
           <dd style={{ margin: 0 }}>{user ? `${user.nickname ?? user.name}（${user.grade ?? ""}${user.klass ?? ""}）` : "ゲスト（記録はこの端末のみ）"}</dd>
           <dt className="muted">未送信の解答</dt>

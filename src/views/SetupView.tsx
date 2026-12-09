@@ -83,7 +83,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
   const canStart = targetCount > 0;
 
   return (
-    <div className="page page-narrow setup-page">
+    <div className={`page page-narrow setup-page${rangeOpen ? " range-open" : ""}`}>
       <button className="btn-link small" onClick={onBack}>← ホーム</button>
       <div className="kicker" style={{ marginTop: 14 }}>セット設定</div>
       <h1>{book.title}</h1>
@@ -130,7 +130,10 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
               );
             })}
           </div>
-          {rangeMore && <p className="tiny muted range-more">全{groups.length}区切り・一覧はスクロールできます</p>}
+          {/* 行の高さは常に確保し、中身だけ切り替える。出し入れすると下の要素が25px動く（監査9回目・低） */}
+          <p className={`tiny muted range-more${rangeMore ? "" : " off"}`} aria-hidden={!rangeMore}>
+            全{groups.length}区切り・一覧はスクロールできます
+          </p>
           </div>
         )}
         <div className="range-head">

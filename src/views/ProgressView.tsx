@@ -100,7 +100,7 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 20, marginTop: 20, alignItems: "start" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(320px, 100%), 1fr))", gap: 20, marginTop: 20, alignItems: "start" }}>
         <div className="panel">
           <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
             <h3>教材ごとの定着</h3>

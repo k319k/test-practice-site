@@ -189,7 +189,8 @@ h3 { font-size: 17px; }
 .seg button[aria-pressed="true"] { background: var(--blue-pale); color: var(--blue); }
 .seg-label { font-size: 11px; color: var(--ink-faint); margin-left: 6px; }
 
-.range-more { margin: 6px 0 0; }
+.range-more { margin: 6px 0 0; min-height: 17px; }
+.range-more.off { visibility: hidden; }
 .range-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
 /* 続きがある合図。background は子の後ろに描かれて見えないので、ラッパの ::after で
    子の上に重ねる（監査7回目・中1。以前はフェードあり/なしの画素差が 0 だった） */
@@ -321,6 +322,15 @@ h3 { font-size: 17px; }
 .reviewed { color: var(--green); font-size: 12px; font-weight: 700; }
 
 /* ── 進捗 ─────────────────────────────── */
+/* 端末の「いまの状態」。140px 固定だと 200% 拡大（CSS幅195px）で項目名が 57px はみ出す。
+   狭いときは1列にして縦に積む（監査9回目・中） */
+.state-dl { grid-template-columns: 140px 1fr; }
+.state-dl dd { margin: 0; }
+@media (max-width: 359px) {
+  .state-dl { grid-template-columns: 1fr; gap: 2px 0; }
+  .state-dl dt { margin-top: 8px; font-size: 12px; }
+  .state-dl dd { font-size: 13px; }
+}
 .panel { border: 2px solid var(--rule); border-bottom-width: 4px; border-radius: var(--radius-card); background: #fff; padding: 20px 22px; }
 .chart-wrap { margin-top: 6px; }
 /* 日付は SVG の text だと画面幅で縮んで 11px を割るので、HTML の棒グラフにした */
@@ -473,9 +483,9 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .setup-page .field > .label { margin-bottom: 4px; font-size: 12px; }
   .setup-page .seg button { padding: 8px 12px; min-width: 52px; font-size: 13.5px; min-height: 44px; }
   /* 範囲リストは既定で畳む。開いたときは44pxのまま、リスト内でスクロール */
-  /* 範囲を開いたときは一覧を中でスクロールさせる。既定は畳んだ状態で1画面（§9-14） */
-  .setup-page .range-grid { gap: 6px; max-height: 152px; }
-  .setup-page .range-wrap.more .range-grid { max-height: 120px; }
+  /* 範囲を開いたときは一覧を中でスクロールさせる。既定は畳んだ状態で1画面（§9-14）。
+     高さを more の有無で変えると、末尾まで送った瞬間に下の要素が7px動く（監査9回目・低） */
+  .setup-page .range-grid { gap: 6px; max-height: 120px; }
   .setup-page .range-chip { padding: 8px 10px; font-size: 13px; min-height: 44px; }
   .setup-page .btn-link.small { min-height: 44px; font-size: 12.5px; }
   .setup-page .setup-note { display: none; }
@@ -485,6 +495,19 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 
 /* 667px級では、44pxを保つと「はじめる」の下端が数pxはみ出す。行間だけで吸収する
    （上の max-width:560px より後に置く。先に置くと margin:8px に戻される） */
+/* 範囲を開いた状態でも「解答のしかた」が画面内に入るよう、そのときだけ余白を詰める。
+   44px は割らない（監査9回目・低） */
+@media (max-width: 560px) {
+  .setup-page.range-open .field { margin: 2px 0; }
+  .setup-page.range-open .range-grid { max-height: 112px; }
+  .setup-page.range-open .field > .label { margin-bottom: 2px; }
+  .setup-page.range-open .lede { display: none; }
+  .setup-page.range-open h1 { font-size: 17px; }
+  .setup-page.range-open .range-head { margin-top: 4px; }
+  .setup-page.range-open .range-more { margin: 2px 0 0; min-height: 15px; }
+  .setup-page.range-open .setup-foot { margin-top: 4px; }
+}
+
 @media (max-height: 700px) and (max-width: 560px) {
   .setup-page .field { margin: 5px 0; }
   .setup-page .field > .label { margin-bottom: 3px; }
