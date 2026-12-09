@@ -114,8 +114,11 @@ h3 { font-size: 17px; }
 .btn:active { transform: translateY(2px); border-bottom-width: 2px; }
 .btn.ghost { background: #fff; color: var(--ink-soft); border-bottom: 4px solid var(--rule-strong); box-shadow: inset 0 0 0 2px var(--rule); }
 .btn.ghost:hover { background: var(--blue-tint); color: var(--ink); }
-.btn.shu { background: var(--red); border-bottom-color: #9c2020; }
-.btn.shu:hover { background: #d33131; }
+.btn.shu { background: var(--blue); border-bottom-color: var(--blue-deep); }
+.btn.shu:hover { background: #0b7fb4; }
+/* 副次（もう1セット等）は白地に青文字。DESIGN.md §5 */
+.btn.sub { background: #fff; color: var(--blue); box-shadow: inset 0 0 0 2px var(--blue); border-bottom: 4px solid #b9d9e8; }
+.btn.sub:hover { background: var(--blue-tint); }
 .btn.big { font-size: 17px; padding: 15px 26px; }
 .btn.block { width: 100%; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
@@ -249,6 +252,9 @@ h3 { font-size: 17px; }
 /* 判定後に選ばなかった選択肢。透明にすると文字が 3:1 台まで落ちるので、
    文字は --ink-soft（4.9:1）のまま、枠だけ控えめにする（デザイン監査の低4） */
 .choice.dim { color: var(--ink-soft); border-color: var(--rule); background: #fff; }
+/* 判定後、正解と選んだ答え以外は高さを詰める。比較は2件で足りる（DESIGN.md §5） */
+.choices.resolved .choice.dim { min-height: 40px; padding-top: 6px; padding-bottom: 6px; font-size: 15px; }
+.choices.resolved .choice.dim .key { width: 22px; height: 22px; font-size: 11px; }
 .choice:disabled { cursor: default; }
 
 .typed-row { display: flex; gap: 10px; margin-top: 24px; }
@@ -312,6 +318,10 @@ h3 { font-size: 17px; }
 
 /* 手書きの自己採点。390px でも ○△× が1行に並ぶように詰める（デザイン監査の合格ライン7） */
 .write-score { padding: 10px 10px; font-size: 14px; white-space: nowrap; }
+/* 自己採点は ○=正解 / △=注意 / ×=誤答 の意味で色を分ける（DESIGN.md §2・§5） */
+.write-score.ok.on { background: var(--green); border-bottom-color: #246100; }
+.write-score.mid.on { background: var(--amber); border-bottom-color: #5c4509; }
+.write-score.ng.on { background: var(--red); border-bottom-color: #9c2020; }
 .write-clear { padding: 10px 12px; font-size: 14px; }
 @media (max-width: 430px) {
   .write-score { padding: 10px 6px; font-size: 13px; gap: 4px; }
@@ -349,6 +359,14 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 
 /* 小さい画面でも「次へ」が画面内に収まるよう、下の余白を詰める（デザイン監査の合格ライン2） */
 @media (max-width: 560px) {
+  /* セット設定の「はじめる」は画面下に固定。本文側に逃げ場を作る */
+  .setup-foot {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: 0; width: min(760px, 100%); z-index: 20;
+    background: #fff; border-top: 2px solid var(--rule);
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .page-narrow { padding-bottom: 132px; }
   .quiz-shell { padding-bottom: 16px; }
   .quiz-foot { margin-top: 14px; flex-wrap: wrap; gap: 8px; }
   /* 375x667 でも「セットを組む」が画面内に収まるよう、上を詰める */
@@ -400,9 +418,11 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 /* 667px 級（iPhone SE など）では、6択のときに「わからない」の下端が数pxはみ出す。
    選択肢の高さ62pxは変えず、余白だけで吸収する */
 @media (max-height: 700px) and (max-width: 560px) {
-  .prompt-block { padding-top: 6px; }
-  .choices { margin-top: 10px; gap: 6px; }
-  .quiz-foot { margin-top: 2px; }
+  .prompt-block { padding-top: 0; padding-bottom: 2px; }
+  .prompt-label { margin-bottom: 0; }
+  .prompt { margin-top: 0; margin-bottom: 0; }
+  .choices { margin-top: 4px; gap: 5px; }
+  .quiz-foot { margin-top: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

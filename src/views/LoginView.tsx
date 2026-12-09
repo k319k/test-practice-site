@@ -122,7 +122,7 @@ export function LoginView({ onSuccess, onGuest }: Props) {
               <input className="input" type="email" value={email2} onChange={(e) => setEmail2(e.target.value)} />
             </label>
           )}
-          <button id="send-code" className="btn shu" onClick={() => void sendCode()} disabled={busy}>
+          <button id="send-code" className="btn" onClick={() => void sendCode()} disabled={busy}>
             {busy ? "送信中…" : "コードを送る"}
           </button>
           <p className="tiny muted" style={{ marginTop: 10 }}>
@@ -143,7 +143,7 @@ export function LoginView({ onSuccess, onGuest }: Props) {
               autoFocus
             />
           </label>
-          <button id="login-submit" className="btn shu" onClick={() => void verify()} disabled={busy || code.length !== 6}>
+          <button id="login-submit" className="btn" onClick={() => void verify()} disabled={busy || code.length !== 6}>
             {busy ? "確認中…" : "ログイン"}
           </button>
           <button className="btn-link small" style={{ marginLeft: 14 }} onClick={() => setStage("email")}>

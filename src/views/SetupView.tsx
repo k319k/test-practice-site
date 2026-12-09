@@ -117,16 +117,19 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
         </p>
       </div>
 
-      <button
-        className="btn block big shu"
-        style={{ marginTop: 28 }}
-        onClick={() => onStart(book.id, size, dir, typed)}
-      >
-        {size}問をはじめる
-      </button>
-      <p className="tiny muted" style={{ textAlign: "center", marginTop: 10 }}>
-        起動から2操作以内。途中でやめても、解いた分は記録されます。
-      </p>
+      {/* 狭い画面では「はじめる」を画面下に固定する（DESIGN.md §9-3） */}
+      <div className="setup-foot">
+        <button
+          className="btn block big"
+          style={{ marginTop: 0 }}
+          onClick={() => onStart(book.id, size, dir, typed)}
+        >
+          {size}問をはじめる
+        </button>
+        <p className="tiny muted" style={{ textAlign: "center", marginTop: 8 }}>
+          起動から2操作以内。途中でやめても、解いた分は記録されます。
+        </p>
+      </div>
     </div>
   );
 }

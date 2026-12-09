@@ -3,6 +3,7 @@ import { AppData } from "../lib/types";
 import { QuizState } from "../lib/quizTypes";
 import { buildChoices } from "../engine/session";
 import { normalizeReading, normalizeWord, parseNumberLoose } from "../engine/scoring";
+import { dirLabel } from "../lib/quiz";
 
 interface Props {
   quiz: QuizState;
@@ -190,11 +191,10 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
       </div>
 
       <div className="prompt-block">
-        {problem.retry && (
-          <div className="prompt-label">
-            <span className="chip retry">復習</span>
-          </div>
-        )}
+        <div className="prompt-label">
+          <span className="chip">{dirLabel(subject, quiz.dir)}</span>
+          {problem.retry && <span className="chip retry">復習</span>}
+        </div>
 
         <h2 className="prompt" aria-live="polite">
           {problem.mode === "writing" ? (
@@ -213,7 +213,7 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
 
       {/* ── 選択式 ── */}
       {problem.mode === "choice" && (
-        <div className="choices" role="group" aria-label="選択肢">
+        <div className={`choices ${phase.kind === "feedback" ? "resolved" : ""}`} role="group" aria-label="選択肢">
           {choices.map((c, i) => {
             const chosen = phase.kind === "feedback" ? phase.chosen : null;
             const cls =
@@ -383,9 +383,9 @@ function WritingPad({
       </div>
       <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 14, flexWrap: "wrap" }}>
         <button className="btn ghost write-clear" disabled={disabled} onClick={() => { const c = canvasRef.current!; c.getContext("2d")!.fillStyle = "#fffdf8"; c.getContext("2d")!.fillRect(0, 0, c.width, c.height); }}>消す</button>
-        <button className={`btn write-score ${value === "ok" ? "shu" : "ghost"}`} disabled={disabled} onClick={() => onScore("ok")} aria-label="○ 書けた">○ 書けた</button>
-        <button className={`btn write-score ${value === "triangle" ? "shu" : "ghost"}`} disabled={disabled} onClick={() => onScore("triangle")} aria-label="△ あやふや">△ あやふや</button>
-        <button className={`btn write-score ${value === "ng" ? "shu" : "ghost"}`} disabled={disabled} onClick={() => onScore("ng")} aria-label="× 書けない">× 書けない</button>
+        <button className={`btn write-score ok ${value === "ok" ? "on" : "ghost"}`} disabled={disabled} onClick={() => onScore("ok")} aria-label="○ 書けた">○ 書けた</button>
+        <button className={`btn write-score mid ${value === "triangle" ? "on" : "ghost"}`} disabled={disabled} onClick={() => onScore("triangle")} aria-label="△ あやふや">△ あやふや</button>
+        <button className={`btn write-score ng ${value === "ng" ? "on" : "ghost"}`} disabled={disabled} onClick={() => onScore("ng")} aria-label="× 書けない">× 書けない</button>
       </div>
       {value && (
         <p className="tiny muted" style={{ textAlign: "center", marginTop: 8 }}>

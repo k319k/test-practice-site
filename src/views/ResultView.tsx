@@ -96,7 +96,7 @@ export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
       </div>
 
       <div style={{ display: "flex", gap: 10, marginTop: 30, flexWrap: "wrap" }}>
-        <button className="btn shu" onClick={onAgain}>もう1セット</button>
+        <button className="btn sub" onClick={onAgain}>もう1セット</button>
         <button className="btn ghost" onClick={onWeak}>苦手一覧を見る</button>
         <button className="btn ghost" onClick={onHome}>ホーム</button>
       </div>
