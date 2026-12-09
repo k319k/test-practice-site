@@ -19,7 +19,7 @@
     {
       "binding": "DB",
       "database_name": "test-practice-site",
-      "database_id": "local-dev",
+      "database_id": "5d5b54e4-be57-4b83-8a65-3b03f01903ac",
       "migrations_dir": "worker/migrations"
     }
   ]
