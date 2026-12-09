@@ -341,6 +341,9 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .resume h2 { font-size: 20px; }
   .resume-meta { margin: 8px 0 12px; }
   .lede { font-size: 15px; }
+  /* お知らせが2件以上あると「セットを組む」が画面外に出るので、狭い画面は1件に絞る。
+     オフラインの案内は残す（.notice-announce だけを対象にする） */
+  .notice-announce + .notice-announce { display: none; }
 }
 /* 844px のノートPC相当でも、判定と「次へ」が1画面に収まるよう間隔を詰める
    （選択肢の高さ62pxは変えない。デザイン監査で合格済みのため） */

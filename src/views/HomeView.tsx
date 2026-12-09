@@ -86,7 +86,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
       )}
 
       {dedupedNotices.slice(0, 2).map((n) => (
-        <div className="notice" key={n.id} style={{ marginTop: 14 }}>
+        <div className="notice notice-announce" key={n.id} style={{ marginTop: 14 }}>
           <b>{n.author}</b>　{n.body}
           <button className="btn-link small tap" style={{ marginLeft: 10 }} onClick={onDismissNotices}>
             閉じる
