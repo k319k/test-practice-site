@@ -425,6 +425,14 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .quiz-foot { margin-top: 0; }
 }
 
+/* 640px 級（Galaxy など）は6択だと「わからない」が22pxはみ出す。
+   選択肢は44px以上を保ったまま、余白だけで吸収する */
+@media (max-height: 660px) and (max-width: 560px) {
+  .page { padding-top: 6px; }
+  .prompt-block { padding-bottom: 0; }
+  .choices { gap: 2px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
