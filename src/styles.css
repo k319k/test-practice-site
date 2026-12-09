@@ -189,9 +189,19 @@ h3 { font-size: 17px; }
 .seg button[aria-pressed="true"] { background: var(--blue-pale); color: var(--blue); }
 .seg-label { font-size: 11px; color: var(--ink-faint); margin-left: 6px; }
 
+.range-more { margin: 6px 0 0; }
 .range-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
-.range-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-height: 260px; overflow: auto; padding: 2px;
-  background: linear-gradient(#fff 92%, rgba(255,255,255,0)) local, linear-gradient(rgba(255,255,255,0), #fff 8%) local, #fff; }
+/* 続きがある合図。background は子の後ろに描かれて見えないので、ラッパの ::after で
+   子の上に重ねる（監査7回目・中1。以前はフェードあり/なしの画素差が 0 だった） */
+.range-wrap { position: relative; }
+/* 白地に白を重ねると見えないので、下端に内側の影を落として「切れている」ことを示す */
+.range-wrap.more .range-grid { box-shadow: inset 0 -14px 14px -14px rgba(22, 50, 63, 0.45); }
+.range-wrap.more::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 18px;
+  background: linear-gradient(rgba(22, 50, 63, 0), rgba(22, 50, 63, 0.10));
+  pointer-events: none; border-radius: 0 0 var(--radius) var(--radius);
+}
+.range-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-height: 260px; overflow: auto; padding: 2px; }
 .range-chip { display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 2px solid var(--rule); background: #fff; border-radius: var(--radius); font-size: 13.5px; text-align: left; font-weight: 600; }
 .range-chip[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-pale); color: var(--blue); }
 .range-chip .c { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
@@ -325,10 +335,15 @@ h3 { font-size: 17px; }
 
 /* 手書きの自己採点。390px でも ○△× が1行に並ぶように詰める（デザイン監査の合格ライン7） */
 .write-score { padding: 10px 10px; font-size: 14px; white-space: nowrap; }
-/* 自己採点は ○=正解 / △=注意 / ×=誤答 の意味で色を分ける（DESIGN.md §2・§5） */
-.write-score.ok.on { background: var(--green); border-bottom-color: #246100; }
-.write-score.mid.on { background: var(--amber); border-bottom-color: #5c4509; }
-.write-score.ng.on { background: var(--red); border-bottom-color: #9c2020; }
+/* 自己採点は ○=正解 / △=注意 / ×=誤答 の意味で色を分ける（DESIGN.md §2・§5）。
+   押した後は disabled になるので、.btn:disabled の色に負けないよう color も明示する
+   （監査7回目・高1。以前は面だけ色が付いて文字が --ink-soft のまま 1.0:1 だった） */
+.write-score.ok.on,
+.write-score.ok.on:disabled { background: var(--green); border-bottom-color: #246100; color: #fff; box-shadow: none; }
+.write-score.mid.on,
+.write-score.mid.on:disabled { background: var(--amber); border-bottom-color: #5c4509; color: #fff; box-shadow: none; }
+.write-score.ng.on,
+.write-score.ng.on:disabled { background: var(--red); border-bottom-color: #9c2020; color: #fff; box-shadow: none; }
 .write-clear { padding: 10px 12px; font-size: 14px; }
 @media (max-width: 430px) {
   .write-score { padding: 10px 6px; font-size: 13px; gap: 4px; }
@@ -430,7 +445,8 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .setup-page h1 { font-size: 22px; }
   .setup-page .field { margin: 6px 0; }
   .setup-page .setup-foot { margin-top: 6px; }
-  .setup-page .seg button { padding: 9px 14px; }
+  /* 縦800px以下の PC でも §9-8 の44pxは割らない（監査7回目・高2。9px詰めると42.8pxだった） */
+  .setup-page .seg button { padding: 7px 14px; min-height: 44px; }
 }
 
 /* 設定画面：4つの選択（長さ・範囲・向き・解答のしかた）が固定バーに隠れないよう詰める。
@@ -512,16 +528,26 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .result-page .wrong-scroll { max-height: 170px; }
 }
 
-@media (max-width: 400px) and (max-height: 700px) {
-  .result-actions { gap: 7px; }
-  .result-actions .btn { padding: 11px 10px; font-size: 13px; }
-}
-
-.result-actions { display: flex; gap: 10px; margin-top: 30px; flex-wrap: wrap; }
 /* 3つ並べる。折り返すと「もう1セット」が次の行に落ちて画面外になる（監査6回目・中2） */
+.result-actions { display: flex; gap: 10px; margin-top: 30px; flex-wrap: wrap; }
 @media (max-width: 560px) {
   .result-actions { flex-wrap: nowrap; gap: 8px; }
   .result-actions .btn { flex: 1 1 0; min-width: 0; padding: 11px 8px; font-size: 13.5px; white-space: nowrap; }
+}
+/* 詰めの指定は base より後に置く。前に置くと margin-top:30px に上書きされる（監査7回目・高3） */
+@media (max-height: 700px) {
+  .result-actions { margin-top: 16px; }
+  .result-page .wrong-scroll { max-height: 150px; }
+  /* 375×667 は復習行が2行になり、その分「もう1セット」が下がる。点数の帯で吸収する */
+  .result-page .score-hero { padding: 6px 0 12px; }
+  .result-page .score-hero .big { font-size: 38px; }
+  .result-page .score-hero .msg { font-size: 13.5px; padding-bottom: 4px; }
+  .result-page .small { line-height: 1.45; }
+}
+@media (max-width: 400px) and (max-height: 700px) {
+  .result-actions { gap: 7px; margin-top: 14px; }
+  .result-actions .btn { padding: 11px 10px; font-size: 13px; }
+  .result-page .lede { font-size: 13px; line-height: 1.45; }
 }
 /* 背の高い端末でも、誤答が多いと「もう1セット」が遠くなる。一覧は中でスクロールさせる
    （監査6回目・中2）。vh だけだと 844px 級で足りないので px 上限も置く */

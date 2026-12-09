@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AppData, Book, Direction } from "../lib/types";
 import { countWeak, getProgress } from "../lib/store";
 import { dirLabel } from "../lib/quiz";
@@ -33,6 +33,18 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
 
   const [selected, setSelected] = useState<Set<number> | null>(null);
   const [rangeOpen, setRangeOpen] = useState(false);
+  // 一覧に入りきらないときだけ「下に続きがある」合図を出す（監査7回目・中1）
+  const rangeRef = useRef<HTMLDivElement | null>(null);
+  const [rangeMore, setRangeMore] = useState(false);
+  useEffect(() => {
+    const el = rangeRef.current;
+    if (!el) { setRangeMore(false); return; }
+    const update = () => setRangeMore(el.scrollHeight - el.clientHeight > 4);
+    update();
+    el.addEventListener("scroll", update);
+    window.addEventListener("resize", update);
+    return () => { el.removeEventListener("scroll", update); window.removeEventListener("resize", update); };
+  }, [rangeOpen, groups.length]);
 
   // 範囲を1つ外したら「全体」ではなくなる（監査5回目・高2）
   function toggleGroup(idx: number) {
@@ -99,8 +111,8 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
           <button aria-pressed={mode === "weak"} onClick={() => { setMode("weak"); setSelected(null); }}>苦手 {weakCount}</button>
         </div>
         {rangeOpen && (
-          <>
-          <div className="range-grid">
+          <div className={`range-wrap${rangeMore ? " more" : ""}`}>
+          <div className="range-grid" ref={rangeRef} aria-label="出題範囲の区切り一覧" role="group">
             {groups.map((g, idx) => {
               // 「全体」なのに一部が外れている、という食い違いを作らない（監査5回目・高2）
               const active = mode === "weak" ? false : selected ? selected.has(idx) : true;
@@ -117,7 +129,8 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
               );
             })}
           </div>
-          </>
+          {rangeMore && <p className="tiny muted range-more">全{groups.length}区切り・一覧はスクロールできます</p>}
+          </div>
         )}
         <div className="range-head">
           <button
