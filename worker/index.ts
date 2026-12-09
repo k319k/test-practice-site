@@ -280,23 +280,66 @@ function rowToState(r: StateRow | null): ItemState {
 
 const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
+const chunk = <T,>(list: T[], size: number): T[][] => {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+};
+
+interface DayTotals {
+  cnt_self: number;
+  cnt_choice: number;
+  cnt_typed: number;
+  cnt_ranked: number;
+  discarded: number;
+  sum_ms: number;
+  study_sec: number;
+}
+
+/**
+ * 設計書 13.2 V6: sync 50件を300ms以内。1件ずつD1を叩くと1秒を超えるので、
+ * 重複判定・状態の読み出し・書き込み・日次集計をまとめて行う。
+ * 状態の加算はイベントの順序に依存するので、計算自体は順番どおりに行う。
+ */
 async function applyEvents(env: Env, userId: string, events: EventRow[]): Promise<{ accepted: number; duplicated: number }> {
-  let accepted = 0;
+  const norm: EventRow[] = events.map((ev) => ({
+    ...ev,
+    itemId: ev.itemId.includes(":") ? ev.itemId : `${ev.bookId}:${ev.itemId}`,
+  }));
+
+  // 1) event_id の重複をまとめて判定（INSERT OR IGNORE の changes で判定）
+  const receivedAt = nowISO();
+  const insResults = await env.DB.batch(
+    norm.map((ev) => env.DB.prepare("INSERT OR IGNORE INTO sync_events (event_id, user_id, received_at) VALUES (?,?,?)").bind(ev.eventId, userId, receivedAt)),
+  );
+  const fresh: EventRow[] = [];
   let duplicated = 0;
-  for (const raw of events) {
-    const ev = { ...raw, itemId: raw.itemId.includes(":") ? raw.itemId : `${raw.bookId}:${raw.itemId}` };
-    const ins = await env.DB.prepare("INSERT OR IGNORE INTO sync_events (event_id, user_id, received_at) VALUES (?,?,?)")
-      .bind(ev.eventId, userId, nowISO())
-      .run();
-    if (!ins.meta.changes) {
-      duplicated++;
-      continue;
-    }
+  norm.forEach((ev, i) => {
+    if (insResults[i]?.meta?.changes) fresh.push(ev);
+    else duplicated += 1;
+  });
+  if (fresh.length === 0) return { accepted: 0, duplicated };
+
+  // 2) 既存の学習状態をまとめて読む（1件ずつの SELECT をやめる）
+  const itemIds = [...new Set(fresh.map((ev) => ev.itemId))];
+  const states = new Map<string, ItemState>();
+  for (const part of chunk(itemIds, 40)) {
+    const rows = await env.DB.prepare(
+      `SELECT item_id, dir, asked, correct, err, last_asked, last_wrong, last_ok_day, ok_days, ms_ema, streak, level, err_seed
+         FROM item_state WHERE user_id = ? AND item_id IN (${part.map(() => "?").join(",")})`,
+    )
+      .bind(userId, ...part)
+      .all<StateRow & { item_id: string; dir: string }>();
+    for (const r of rows.results) states.set(`${r.item_id}\u0000${r.dir}`, rowToState(r));
+  }
+
+  // 3) 順番どおりに状態を更新してメモリに持つ
+  const touched = new Map<string, { itemId: string; dir: "fwd" | "rev"; state: ItemState; clientAt: number }>();
+  const days = new Map<string, DayTotals>();
+  for (const ev of fresh) {
+    const key = `${ev.itemId}\u0000${ev.dir}`;
+    const state = states.get(key) ?? emptyState();
     const valid = ev.ms >= 1200 || ev.mode === "writing";
-    const row = await env.DB.prepare("SELECT * FROM item_state WHERE user_id=? AND item_id=? AND dir=?")
-      .bind(userId, ev.itemId, ev.dir)
-      .first<StateRow>();
-    const state = rowToState(row);
     const ms = clampAnswerMs(ev.ms);
 
     if (!valid) {
@@ -312,8 +355,28 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
       Object.assign(state, next);
       if (!ev.correct) state.errSeed = state.errSeed ?? null;
     }
+    states.set(key, state);
+    touched.set(key, { itemId: ev.itemId, dir: ev.dir, state, clientAt: ev.clientAt });
 
-    await env.DB.prepare(
+    // 日次は日付ごとに合算
+    const date = dayOf(ev.clientAt);
+    const d = days.get(date) ?? { cnt_self: 0, cnt_choice: 0, cnt_typed: 0, cnt_ranked: 0, discarded: 0, sum_ms: 0, study_sec: 0 };
+    if (valid) {
+      if (ev.mode === "writing") d.cnt_self += 1;
+      else if (ev.mode === "typed") d.cnt_typed += 1;
+      else d.cnt_choice += 1;
+      if (ev.correct && !ev.retry) d.cnt_ranked += 1;
+      d.sum_ms += ms;
+      d.study_sec += Math.round(ms / 1000);
+    } else {
+      d.discarded += 1;
+    }
+    days.set(date, d);
+  }
+
+  // 4) 書き込みはまとめて
+  const stateStatements = [...touched.values()].map(({ itemId, dir, state, clientAt }) =>
+    env.DB.prepare(
       `INSERT INTO item_state (user_id,item_id,dir,asked,correct,err,last_asked,last_wrong,last_ok_day,ok_days,ms_ema,streak,level,err_seed,client_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(user_id,item_id,dir) DO UPDATE SET
@@ -321,31 +384,26 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
          last_asked=excluded.last_asked, last_wrong=excluded.last_wrong, last_ok_day=excluded.last_ok_day,
          ok_days=excluded.ok_days, ms_ema=excluded.ms_ema, streak=excluded.streak, level=excluded.level,
          err_seed=excluded.err_seed, client_at=excluded.client_at`,
-    )
-      .bind(
-        userId,
-        ev.itemId,
-        ev.dir,
-        state.asked,
-        state.correct,
-        state.err,
-        state.lastAsked,
-        state.lastWrong,
-        state.lastOkDay,
-        state.okDays,
-        state.msEma,
-        state.streak,
-        state.level,
-        state.errSeed,
-        ev.clientAt,
-      )
-      .run();
-
-    // 日次
-    const date = dayOf(ev.clientAt);
-    const col = !valid ? "discarded" : ev.mode === "writing" ? "cnt_self" : ev.mode === "typed" ? "cnt_typed" : "cnt_choice";
-    const ranked = valid && ev.correct && !ev.retry ? 1 : 0;
-    await env.DB.prepare(
+    ).bind(
+      userId,
+      itemId,
+      dir,
+      state.asked,
+      state.correct,
+      state.err,
+      state.lastAsked,
+      state.lastWrong,
+      state.lastOkDay,
+      state.okDays,
+      state.msEma,
+      state.streak,
+      state.level,
+      state.errSeed,
+      clientAt,
+    ),
+  );
+  const dayStatements = [...days.entries()].map(([date, d]) =>
+    env.DB.prepare(
       `INSERT INTO daily_log (user_id,date,cnt_self,cnt_choice,cnt_typed,cnt_ranked,discarded,sum_ms,study_sec)
        VALUES (?,?,?,?,?,?,?,?,?)
        ON CONFLICT(user_id,date) DO UPDATE SET
@@ -356,12 +414,12 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
          discarded=discarded+excluded.discarded,
          sum_ms=sum_ms+excluded.sum_ms,
          study_sec=study_sec+excluded.study_sec`,
-    )
-      .bind(userId, date, col === "cnt_self" ? 1 : 0, col === "cnt_choice" ? 1 : 0, col === "cnt_typed" ? 1 : 0, ranked, valid ? 0 : 1, valid ? ms : 0, valid ? Math.round(ms / 1000) : 0)
-      .run();
-    accepted++;
+    ).bind(userId, date, d.cnt_self, d.cnt_choice, d.cnt_typed, d.cnt_ranked, d.discarded, d.sum_ms, d.study_sec),
+  );
+  for (const part of chunk([...stateStatements, ...dayStatements], 40)) {
+    await env.DB.batch(part);
   }
-  return { accepted, duplicated };
+  return { accepted: fresh.length, duplicated };
 }
 
 /** デモ用アカウントだけ、画面にコードを返す（仮デプロイ用。DEMO_EMAILS に列挙した宛先のみ） */
@@ -580,10 +638,22 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const v = validateEvents(body);
     if (!v.ok) return fail("invalid", v.message, 400);
     const events = v.value as EventRow[];
-    // 自分の項目か（教材に存在するか）を確認
+    // 自分の項目か（教材に存在するか）を1件ずつ確認せず、冊ごとにまとめて引く
+    const nos = new Map<string, Set<number>>();
+    for (const part of chunk([...new Set(events.map((e) => e.bookId))], 10)) {
+      const rows = await env.DB.prepare(
+        `SELECT book_id, no FROM items WHERE book_id IN (${part.map(() => "?").join(",")})`,
+      )
+        .bind(...part)
+        .all<{ book_id: string; no: number }>();
+      for (const r of rows.results) {
+        const set = nos.get(r.book_id) ?? new Set<number>();
+        set.add(Number(r.no));
+        nos.set(r.book_id, set);
+      }
+    }
     for (const ev of events) {
-      const exists = await env.DB.prepare("SELECT 1 FROM items WHERE book_id = ? AND no = ?").bind(ev.bookId, Number(ev.itemId)).first();
-      if (!exists) return fail("unknown_item", `教材にない項目です: ${ev.bookId}/${ev.itemId}`, 400);
+      if (!nos.get(ev.bookId)?.has(Number(ev.itemId))) return fail("unknown_item", `教材にない項目です: ${ev.bookId}/${ev.itemId}`, 400);
     }
     const result = await applyEvents(env, session.user.id, events);
     return json(result);

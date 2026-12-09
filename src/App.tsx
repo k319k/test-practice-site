@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppData, AnswerEvent, Book, DailyLog, Direction, Notice, ProgressEntry, UserInfo } from "./lib/types";
 import {
+  adoptUser,
   bumpDaily,
   enqueue,
   getProgress,
@@ -81,6 +82,14 @@ export function App() {
       setUser(res.user);
       setNotices(res.notices ?? []);
       setOnline(true);
+      // 設計書 8.5: 前回と違う利用者なら、前の人の端末内データは送らずに捨てる
+      if (res.user) {
+        mutate((d) => {
+          if (adoptUser(d, res.user!.id)) {
+            showToast("前に使った人の端末内データを消しました。", false);
+          }
+        }, true);
+      }
       if (res.progress && res.progress.length > 0) {
         mutate((d) => {
           for (const p of res.progress!) {

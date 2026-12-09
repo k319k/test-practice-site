@@ -46,6 +46,23 @@ export function clearLocalData(): AppData {
   return emptyData();
 }
 
+/**
+ * 設計書 8.5: 起動時に、取得した user_id が端末内の前回の user_id と異なる場合、
+ * 前の利用者の端末内データ（未送信キュー・進行中のセット・成績の写し）を
+ * 送信せずに消す。別の人が同じ端末を使ったときに、他人の記録として送らないため。
+ * 戻り値は「消したか」。
+ */
+export function adoptUser(data: AppData, userId: string): boolean {
+  if (data.userId === userId) return false;
+  const hadData = data.queue.length > 0 || data.activeSession !== null || Object.keys(data.progress).length > 0;
+  data.userId = userId;
+  data.queue = [];
+  data.activeSession = null;
+  data.progress = {};
+  data.daily = {};
+  return hadData;
+}
+
 export const todayKey = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);
 
 export function bumpDaily(data: AppData, ev: AnswerEvent): DailyLog {
