@@ -440,6 +440,15 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .setup-page .setup-foot { margin-top: 10px; }
 }
 
+/* 667px級では、44pxを保つと「はじめる」の下端が数pxはみ出す。行間だけで吸収する
+   （上の max-width:560px より後に置く。先に置くと margin:8px に戻される） */
+@media (max-height: 700px) and (max-width: 560px) {
+  .setup-page .field { margin: 5px 0; }
+  .setup-page .field > .label { margin-bottom: 3px; }
+  .setup-page .lede { margin-top: 0; }
+  .setup-page .setup-foot { margin-top: 8px; }
+}
+
 @media (max-height: 760px) {
   .quiz-shell { padding-bottom: 10px; }
   .prompt-block { padding-top: 10px; padding-bottom: 2px; }
