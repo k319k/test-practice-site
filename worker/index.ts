@@ -675,9 +675,6 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         lastSeenAt: d.last_seen_at,
         current: d.id === session.sessionId,
       }));
-      await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
-        .bind(uuid(), session.user.id, "bootstrap", session.user.id, nowISO())
-        .run();
     }
     return json(
       {
@@ -1297,6 +1294,36 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         .sort((a, b) => b.avg - a.avg),
       personal: personal.results.map((p) => ({ nickname: p.nickname, count: Number(p.total) })),
       me: { rank: myIdx >= 0 ? myIdx + 1 : null, count: Number(mine?.total ?? 0) },
+    });
+  }
+
+  // ── GET /api/audit ──
+  // T1 / 11.2 S12: 教員・管理者が「誰が・いつ・何を見たか」を確認する。
+  // 個人の学習記録そのものは返さず、操作の記録だけを返す。
+  if (path === "/api/audit" && method === "GET") {
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (session.user.role !== "teacher" && session.user.role !== "admin") return fail("forbidden", "教員権限が必要です", 403);
+    if (!(await rateLimit(env, `audit:${bucketOf(req, session)}`, 10, 60))) return fail("rate_limited", "回数が多すぎます", 429);
+    const limit = Math.min(200, Math.max(1, Number(new URL(req.url).searchParams.get("limit") ?? 100) || 100));
+    // 「起動（自分の記録の読み出し）」は監査の対象外（9.2 の「個人の閲覧」ではない）。
+    // 既定ではノイズになるので除く。?all=1 で全件。
+    const all = new URL(req.url).searchParams.get("all") === "1";
+    const rows = await env.DB.prepare(
+      `SELECT a.id, a.action, a.target_id, a.created_at, u.name AS actor_name, u.nickname AS actor_nickname
+         FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id
+        ${all ? "" : "WHERE a.action <> 'bootstrap'"}
+        ORDER BY a.created_at DESC LIMIT ?`,
+    )
+      .bind(limit)
+      .all<Record<string, unknown>>();
+    return json({
+      entries: rows.results.map((r) => ({
+        id: r.id,
+        action: r.action,
+        targetId: r.target_id,
+        actor: r.actor_nickname ?? r.actor_name ?? "不明",
+        createdAt: r.created_at,
+      })),
     });
   }
 

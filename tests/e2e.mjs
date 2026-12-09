@@ -147,6 +147,31 @@ check("kanji quiz shows writing pad", (await page.locator("canvas").count()) ===
 check("writing has self score buttons", (await page.getByRole("button", { name: /書けた/ }).count()) === 1);
 await page.screenshot({ path: `${shots}/10-writing.png`, fullPage: true });
 
+// T1: 教員は監査ログを見られる。生徒は見られない（403）
+await page.getByRole("button", { name: "ログアウト" }).first().click();
+await page.waitForTimeout(600);
+await page.getByRole("button", { name: "ログイン" }).first().click();
+await page.waitForSelector(".login-grid");
+await page.locator('input[type="email"]').first().fill("demo.teacher@example.com");
+const tCodePromise = page.waitForResponse((r) => r.url().includes("/api/auth/email/start") && r.request().method() === "POST");
+await page.locator("#send-code").click();
+const tCode = (await (await tCodePromise).json()).data.devCode;
+if (!tCode) throw new Error("教員の devCode が返りませんでした");
+await page.waitForSelector(".code-input");
+await page.locator(".code-input").fill(tCode);
+await page.locator("#login-submit").click();
+await page.waitForTimeout(1500);
+await page.getByRole("button", { name: "教員" }).click();
+await page.waitForSelector("text=閲覧の記録（監査ログ）", { timeout: 8000 });
+await page.waitForTimeout(800);
+const auditRows = await page.locator(".panel", { hasText: "閲覧の記録（監査ログ）" }).locator("tbody tr").count();
+check("audit log shows entries for teacher", auditRows > 0, `rows=${auditRows}`);
+const auditText = await page.locator(".panel", { hasText: "閲覧の記録（監査ログ）" }).innerText();
+// 起動（自分の記録の読み出し）は監査の対象外なので、一覧に出さない
+check("audit log hides bootstrap noise", !auditText.includes("起動（自分の記録の読み出し）"));
+check("audit log has class analytics entry", auditText.includes("クラスの集計を見た"));
+await page.screenshot({ path: `${shots}/12-audit.png`, fullPage: true });
+
 const m = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "ja-JP", isMobile: true });
 const mp = await m.newPage();
 await mp.goto(BASE, { waitUntil: "networkidle" });

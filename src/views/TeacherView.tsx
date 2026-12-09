@@ -62,6 +62,17 @@ export function TeacherView() {
   const [err, setErr] = useState<string | null>(null);
   const [pending, setPending] = useState<Record<string, unknown> | null>(null);
 
+  // 監査ログ（T1）
+  const [audit, setAudit] = useState<Array<{ id: string; action: string; targetId: string | null; actor: string; createdAt: string }>>([]);
+  const [auditErr, setAuditErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .audit(100)
+      .then((r) => setAudit(r.entries ?? []))
+      .catch((e: Error) => setAuditErr(e instanceof ApiError && e.status === 403 ? "監査ログは教員だけが見られます。" : "監査ログを取得できませんでした。"));
+  }, []);
+
   useEffect(() => {
     fetch("/api/analytics/class")
       .then((r) => (r.ok ? (r.json() as Promise<{ ok?: boolean; data?: { classes?: ClassRow[] } }>) : Promise.resolve(null)))
@@ -186,6 +197,40 @@ export function TeacherView() {
       </div>
 
       <div className="panel" style={{ marginTop: 18 }}>
+        <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
+          <h3>閲覧の記録（監査ログ）</h3>
+          <span className="tiny muted">直近100件</span>
+        </div>
+        <p className="small muted" style={{ marginTop: 10 }}>
+          個人の記録の閲覧・書き出し・承認、教材の更新などの操作を記録しています。定期的に確認してください。
+        </p>
+        {auditErr && <div className="notice" style={{ marginTop: 10 }}>{auditErr}</div>}
+        {audit.length === 0 && !auditErr && <p className="small muted" style={{ marginTop: 10 }}>記録はまだありません。</p>}
+        {audit.length > 0 && (
+          <table className="wrong-table" style={{ marginTop: 10 }}>
+            <thead>
+              <tr>
+                <th style={{ width: 160 }}>日時</th>
+                <th>操作</th>
+                <th>実行者</th>
+                <th>対象</th>
+              </tr>
+            </thead>
+            <tbody>
+              {audit.slice(0, 20).map((a) => (
+                <tr key={a.id}>
+                  <td className="small muted">{a.createdAt.replace("T", " ").slice(0, 16)}</td>
+                  <td>{auditLabel(a.action)}</td>
+                  <td>{a.actor}</td>
+                  <td className="small muted">{a.targetId ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="panel" style={{ marginTop: 18 }}>
         <h3>お知らせを送る</h3>
         <p className="small muted">お知らせの送信は公開時に接続します（P2）。</p>
         <textarea className="input" rows={3} placeholder="例: 明日の小テストは p.97〜100 から出ます。" disabled />
@@ -193,4 +238,16 @@ export function TeacherView() {
       </div>
     </div>
   );
+}
+
+/** 監査ログの action を日本語にする */
+function auditLabel(action: string): string {
+  const map: Record<string, string> = {
+    class_analytics: "クラスの集計を見た",
+    claims_list: "仮アカウントの一覧を見た",
+    claim_merge: "仮アカウントを統合した",
+    claim_discard: "仮アカウントを破棄した",
+    book_import: "教材を取り込んだ",
+  };
+  return map[action] ?? action;
 }

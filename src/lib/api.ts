@@ -135,4 +135,9 @@ export const api = {
   async notices(): Promise<{ notices: Notice[] }> {
     return call("/api/notices");
   },
+
+  /** 監査ログ（T1）。教員・管理者だけ */
+  async audit(limit = 100): Promise<{ entries: Array<{ id: string; action: string; targetId: string | null; actor: string; createdAt: string }> }> {
+    return call(`/api/audit?limit=${limit}`);
+  },
 };
