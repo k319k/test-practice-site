@@ -637,7 +637,14 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       headers["set-cookie"] = setCookie(req, csrfCookieName(req), guestCsrf, { httpOnly: false, maxAge: 90 * 86400 });
     }
     const books = await env.DB.prepare("SELECT id, subject, title, version, note, item_count FROM books ORDER BY subject, title").all();
-    const notices = await env.DB.prepare("SELECT id, body, author, created_at FROM notices ORDER BY created_at DESC LIMIT 5").all();
+    // 同じ本文は新しい1件だけにまとめる（過去の重複した通知を画面に出さない）
+    const notices = await env.DB.prepare(
+      `SELECT id, body, author, created_at FROM notices n
+        WHERE NOT EXISTS (
+          SELECT 1 FROM notices m WHERE m.body = n.body AND m.created_at > n.created_at
+        )
+        ORDER BY created_at DESC LIMIT 5`,
+    ).all();
     let progress: Array<{ bookId: string; itemId: string; dir: string; state: unknown }> = [];
     let daily: Array<Record<string, unknown>> = [];
     let devices: unknown[] = [];
@@ -1267,18 +1274,20 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       .bind(uuid(), session.user.id, "book_import", book.id, nowISO())
       .run();
 
-    // 変更を利用者へ知らせる（8.4）
+    // 変更を利用者へ知らせる（8.4）。同じ本文が直近に並ぶと重複して見えるので、
+    // 同一文が既にあれば新しいもので置き換える（デザイン監査の合格ライン4）。
     if (summary.added + summary.changed + summary.removed > 0) {
-      await env.DB.prepare("INSERT INTO notices (id, body, audience, created_by, author, created_at) VALUES (?,?,?,?,?,?)")
-        .bind(
-          uuid(),
-          `教材「${book.title}」を更新しました（追加${summary.added}件・変更${summary.changed}件・削除${summary.removed}件）。`,
-          "all",
-          session.user.id,
-          session.user.nickname ?? session.user.name ?? "教員",
-          nowISO(),
-        )
-        .run();
+      const noticeBody = `教材「${book.title}」を更新しました（追加${summary.added}件・変更${summary.changed}件・削除${summary.removed}件）。`;
+      const dup = await env.DB.prepare("SELECT id FROM notices WHERE body = ? AND created_by = ? LIMIT 1")
+        .bind(noticeBody, session.user.id)
+        .first<{ id: string }>();
+      if (dup) {
+        await env.DB.prepare("UPDATE notices SET created_at = ? WHERE id = ?").bind(nowISO(), dup.id).run();
+      } else {
+        await env.DB.prepare("INSERT INTO notices (id, body, audience, created_by, author, created_at) VALUES (?,?,?,?,?,?)")
+          .bind(uuid(), noticeBody, "all", session.user.id, session.user.nickname ?? session.user.name ?? "教員", nowISO())
+          .run();
+      }
     }
     return json({ preview: false, summary, version: exists ? Number(exists.version) + 1 : 1 });
   }

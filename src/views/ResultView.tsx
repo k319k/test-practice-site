@@ -24,7 +24,16 @@ export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
       <div className="kicker">結果</div>
       <h1>{result.bookTitle}</h1>
 
-      <div className="score-hero">
+      {initial.length === 0 && (
+        <div className="empty" style={{ marginTop: 18 }}>
+          <p style={{ margin: 0 }}>記録に残った問題がありません。</p>
+          <p className="small" style={{ marginTop: 6, marginBottom: 0 }}>
+            1.2秒未満の解答は連打として数えないためです。ゆっくり解いてみましょう。
+          </p>
+        </div>
+      )}
+
+      <div className="score-hero" style={{ display: initial.length === 0 ? "none" : undefined }}>
         <div>
           <div className="big num">{firstCorrect}</div>
           <div className="tiny muted">初回正答</div>
@@ -56,9 +65,13 @@ export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
           <h2>間違えた問題</h2>
           <span className="tiny muted">{wrongs.length}問</span>
         </div>
-        {wrongs.length === 0 ? (
+        {wrongs.length === 0 && initial.length > 0 ? (
           <div className="empty" style={{ marginTop: 14 }}>
             全問正解です。次のセットに進みましょう。
+          </div>
+        ) : wrongs.length === 0 ? (
+          <div className="empty" style={{ marginTop: 14 }}>
+            判定できる問題がありませんでした。
           </div>
         ) : (
           <table className="wrong-table">
@@ -87,9 +100,11 @@ export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
         <button className="btn ghost" onClick={onWeak}>苦手一覧を見る</button>
         <button className="btn ghost" onClick={onHome}>ホーム</button>
       </div>
-      <p className="tiny muted" style={{ marginTop: 14 }}>
-        間違えた問題は、次のセットでも優先して出題されます。
-      </p>
+      {initial.length > 0 && (
+        <p className="tiny muted" style={{ marginTop: 14 }}>
+          間違えた問題は、次のセットでも優先して出題されます。
+        </p>
+      )}
     </div>
   );
 }

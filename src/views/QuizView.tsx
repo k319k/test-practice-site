@@ -146,11 +146,13 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
   }
 
   const progress = quiz.session.progress;
-  const total = Math.max(progress.total, answeredCount + 1);
+  // 連打（1.2秒未満）は記録しない（5.7）ので、進捗の分母からも外す
+  const counted = quiz.records.filter((r) => !r.tooFast).length;
+  const total = Math.max(progress.total, counted + 1);
   const cells = Array.from({ length: total }, (_, i) => {
     const rec = quiz.records[i];
-    if (!rec) return i === answeredCount ? "now" : "";
-    if (rec.tooFast) return ""; // 連打は記録しない（5.7）ので進捗にも出さない
+    if (!rec) return i === counted ? "now" : "";
+    if (rec.tooFast) return "dim"; // 記録しないが、押したことは薄く示す
     if (rec.retry) return rec.correct ? "done" : "retry";
     return rec.correct ? "done" : "miss";
   });
@@ -162,12 +164,12 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
     <div className="page quiz-shell">
       <div className="quiz-top">
         <button className="btn-link small" onClick={onSuspend}>中断</button>
-        <div className="progress-strip" aria-label={`${answeredCount + 1}問目 / ${total}問`}>
+        <div className="progress-strip" aria-label={`${counted + 1}問目 / ${total}問`}>
           {cells.map((c, i) => (
             <span key={i} className={`pcell ${c}`} />
           ))}
         </div>
-        <span className="tiny muted num">{Math.min(answeredCount + 1, total)}/{total}</span>
+        <span className="tiny muted num">{Math.min(counted + 1, total)}/{total}</span>
         <button className="btn-link small" onClick={onToggleSound} aria-pressed={sound}>
           音 {sound ? "オン" : "オフ"}
         </button>
@@ -354,11 +356,11 @@ function WritingPad({
         <canvas
           ref={canvasRef}
           width={640}
-          height={300}
+          height={440}
           style={{
             width: "100%",
-            maxWidth: 520,
-            aspectRatio: "16 / 7.5",
+            maxWidth: 480,
+            aspectRatio: "4 / 3",
             border: "1px solid var(--rule-strong)",
             borderRadius: 3,
             background:
@@ -388,11 +390,11 @@ function WritingPad({
           aria-label="手書きキャンバス"
         />
       </div>
-      <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 16, flexWrap: "wrap" }}>
-        <button className="btn ghost" disabled={disabled} onClick={() => { const c = canvasRef.current!; c.getContext("2d")!.fillStyle = "#fffdf8"; c.getContext("2d")!.fillRect(0, 0, c.width, c.height); }}>消す</button>
-        <button className={`btn ${value === "ok" ? "shu" : "ghost"}`} disabled={disabled} onClick={() => onScore("ok")}>○ 書けた</button>
-        <button className={`btn ${value === "triangle" ? "shu" : "ghost"}`} disabled={disabled} onClick={() => onScore("triangle")}>△ あやふや</button>
-        <button className={`btn ${value === "ng" ? "shu" : "ghost"}`} disabled={disabled} onClick={() => onScore("ng")}>× 書けない</button>
+      <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 14, flexWrap: "wrap" }}>
+        <button className="btn ghost write-clear" disabled={disabled} onClick={() => { const c = canvasRef.current!; c.getContext("2d")!.fillStyle = "#fffdf8"; c.getContext("2d")!.fillRect(0, 0, c.width, c.height); }}>消す</button>
+        <button className={`btn write-score ${value === "ok" ? "shu" : "ghost"}`} disabled={disabled} onClick={() => onScore("ok")} aria-label="○ 書けた">○ 書けた</button>
+        <button className={`btn write-score ${value === "triangle" ? "shu" : "ghost"}`} disabled={disabled} onClick={() => onScore("triangle")} aria-label="△ あやふや">△ あやふや</button>
+        <button className={`btn write-score ${value === "ng" ? "shu" : "ghost"}`} disabled={disabled} onClick={() => onScore("ng")} aria-label="× 書けない">× 書けない</button>
       </div>
       {value && (
         <p className="tiny muted" style={{ textAlign: "center", marginTop: 8 }}>

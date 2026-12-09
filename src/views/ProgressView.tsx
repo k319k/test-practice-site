@@ -87,26 +87,17 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
           <h3>直近14日の解答数</h3>
           <span className="tiny muted">棒 = 解答数 / 朱 = 初回正解</span>
         </div>
-        <svg className="bar-chart" viewBox={`0 0 ${days.length * 40} 160`} role="img" aria-label="直近14日の解答数">
-          {[0, 0.5, 1].map((f) => (
-            <line key={f} x1={0} x2={days.length * 40} y1={140 - f * 120} y2={140 - f * 120} stroke="var(--rule)" strokeWidth={1} />
+        <div className="bar-chart" role="img" aria-label="直近14日の解答数">
+          {days.map((d) => (
+            <div className="bar-col" key={d.key}>
+              <div className="bar-track">
+                <div className="bar-total" style={{ height: `${(d.n / maxN) * 100}%` }} />
+                <div className="bar-correct" style={{ height: `${(d.correct / maxN) * 100}%` }} />
+              </div>
+              <span className="bar-label">{d.label}</span>
+            </div>
           ))}
-          {days.map((d, i) => {
-            const h = (d.n / maxN) * 120;
-            const hc = (d.correct / maxN) * 120;
-            return (
-              <g key={d.key}>
-                <rect x={i * 40 + 10} y={140 - h} width={20} height={h} fill="var(--ink)" opacity={0.18} />
-                <rect x={i * 40 + 10} y={140 - hc} width={20} height={hc} fill="var(--shu)" />
-                {i % 2 === 0 && (
-                  <text x={i * 40 + 20} y={155} textAnchor="middle" fontSize={9} fill="var(--ink-faint)">
-                    {d.label}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-        </svg>
+        </div>
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 20, marginTop: 20, alignItems: "start" }}>
@@ -150,7 +141,7 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
                   <tr key={`${w.book.id}-${w.no}`}>
                     <td className="q">{w.prompt}</td>
                     <td>{w.answer}</td>
-                    <td className="num" style={{ color: "var(--shu)" }}>{w.err}</td>
+                    <td className="num" style={{ color: "var(--shu-ink)" }}>{w.err}</td>
                   </tr>
                 ))}
               </tbody>

@@ -26,6 +26,17 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
   const lastBook = books.find((b) => b.id === (data.activeSession?.bookId ?? data.lastBookId)) ?? books[0];
   const session = data.activeSession;
 
+  // 同じ本文の通知は1件にまとめる（教材の再取込で同一文が並ぶのを防ぐ）
+  const dedupedNotices = useMemo(() => {
+    const seen = new Set<string>();
+    return notices.filter((n) => {
+      const key = n.body.trim();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [notices]);
+
   const recentBooks = useMemo(() => {
     const kanji = books.filter((b) => b.subject === "kanji");
     const others = books.filter((b) => b.subject !== "kanji");
@@ -74,8 +85,8 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
         </div>
       )}
 
-      {notices.slice(0, 2).map((n) => (
-        <div className="notice" key={n.id} style={{ marginTop: 18 }}>
+      {dedupedNotices.slice(0, 2).map((n) => (
+        <div className="notice" key={n.id} style={{ marginTop: 14 }}>
           <b>{n.author}</b>　{n.body}
           <button className="btn-link small tap" style={{ marginLeft: 10 }} onClick={onDismissNotices}>
             閉じる
