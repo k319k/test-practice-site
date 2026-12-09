@@ -1,0 +1,107 @@
+import { AnswerEvent, Book, Notice, ProgressEntry, UserInfo, DeviceInfo } from "./types";
+
+export class ApiError extends Error {
+  code: string;
+  status: number;
+  constructor(code: string, message: string, status = 0) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+let csrf: string | null = null;
+
+async function call<T>(path: string, init?: Omit<RequestInit, "body"> & { body?: unknown; timeoutMs?: number }): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), init?.timeoutMs ?? 12_000);
+  try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (csrf) headers["X-CSRF"] = csrf;
+    const res = await fetch(path, {
+      ...init,
+      headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
+      credentials: "same-origin",
+      signal: controller.signal,
+      body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+    });
+    const text = await res.text();
+    let json: { ok?: boolean; data?: T; code?: string; message?: string } = {};
+    try {
+      json = text ? JSON.parse(text) : {};
+    } catch {
+      throw new ApiError("bad_response", "サーバーの応答を読み取れませんでした", res.status);
+    }
+    if (!res.ok || json.ok === false) {
+      throw new ApiError(json.code ?? "http_" + res.status, json.message ?? "通信に失敗しました", res.status);
+    }
+    return json.data as T;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export interface BootstrapResponse {
+  user: UserInfo | null;
+  settings: { typedEnabledDefault: boolean };
+  books: Array<{ id: string; subject: string; title: string; version: number; itemCount: number; note?: string }>;
+  notices: Notice[];
+  devices: DeviceInfo[];
+  progress?: Array<{ bookId: string; itemId: string; dir: string; state: ProgressEntry }>;
+  serverTime: number;
+  csrf: string;
+}
+
+export const api = {
+  async bootstrap(): Promise<BootstrapResponse> {
+    const data = await call<BootstrapResponse>("/api/bootstrap", { method: "POST", body: {} });
+    csrf = data.csrf;
+    return data;
+  },
+
+  async book(id: string): Promise<{ book: Book; version: number }> {
+    return call(`/api/books/${encodeURIComponent(id)}`);
+  },
+
+  async sync(events: AnswerEvent[]): Promise<{ accepted: number; duplicated: number }> {
+    return call("/api/sync", { method: "POST", body: { events } });
+  },
+
+  async progress(): Promise<{ entries: Array<{ bookId: string; itemId: string; dir: string; state: ProgressEntry }>; weak: Array<{ bookId: string; itemId: string; dir: string; err: number }> }> {
+    return call("/api/progress");
+  },
+
+  async emailStart(email: string, code2: string): Promise<{ sent: boolean; message: string }> {
+    return call("/api/auth/email/start", { method: "POST", body: { email, code2 } });
+  },
+
+  async emailVerify(email: string, code: string): Promise<{ user: UserInfo; csrf: string; isNew: boolean }> {
+    const d = await call<{ user: UserInfo; csrf: string; isNew: boolean }>("/api/auth/email/verify", {
+      method: "POST",
+      body: { email, code },
+    });
+    csrf = d.csrf;
+    return d;
+  },
+
+  async claimStart(grade: string, klass: string, familyName: string, email: string): Promise<{ sent: boolean }> {
+    return call("/api/auth/claim/start", { method: "POST", body: { grade, klass, familyName, email } });
+  },
+
+  async logout(): Promise<void> {
+    await call("/api/auth/logout", { method: "POST", body: {} });
+    csrf = null;
+  },
+
+  async revokeDevice(id: string): Promise<void> {
+    await call(`/api/devices/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  async ranking(): Promise<{ classRanking: Array<{ klass: string; avg: number }>; personal: Array<{ nickname: string; count: number }>; me: { rank: number | null; count: number } }> {
+    return call("/api/ranking");
+  },
+
+  async notices(): Promise<{ notices: Notice[] }> {
+    return call("/api/notices");
+  },
+};

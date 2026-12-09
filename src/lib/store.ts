@@ -1,0 +1,152 @@
+import { AppData, AnswerEvent, DailyLog, ProgressEntry, StoredSession } from "./types";
+
+const KEY = "tps:v1";
+
+const emptyData = (): AppData => ({
+  guestId: crypto.randomUUID(),
+  userId: null,
+  user: null,
+  progress: {},
+  daily: {},
+  queue: [],
+  activeSession: null,
+  settings: { typedEnabled: true, sound: true, dir: "fwd" },
+  lastBookId: null,
+});
+
+export function loadData(): AppData {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return emptyData();
+    const parsed = JSON.parse(raw) as Partial<AppData>;
+    return { ...emptyData(), ...parsed, settings: { ...emptyData().settings, ...(parsed.settings ?? {}) } };
+  } catch {
+    return emptyData();
+  }
+}
+
+let saveTimer: number | undefined;
+let pending: AppData | null = null;
+
+export function saveData(data: AppData, immediate = false) {
+  pending = data;
+  if (immediate) {
+    localStorage.setItem(KEY, JSON.stringify(data));
+    return;
+  }
+  if (saveTimer !== undefined) return;
+  saveTimer = window.setTimeout(() => {
+    saveTimer = undefined;
+    if (pending) localStorage.setItem(KEY, JSON.stringify(pending));
+  }, 250);
+}
+
+export function clearLocalData(): AppData {
+  localStorage.removeItem(KEY);
+  return emptyData();
+}
+
+export const todayKey = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);
+
+export function bumpDaily(data: AppData, ev: AnswerEvent): DailyLog {
+  const key = todayKey(ev.clientAt);
+  const d: DailyLog = data.daily[key] ?? {
+    cntSelf: 0,
+    cntChoice: 0,
+    cntTyped: 0,
+    cntRanked: 0,
+    discarded: 0,
+    sumMs: 0,
+    studySec: 0,
+  };
+  // 書き込み型は時間を評価に使わないので、連打判定の対象外（設計書 5.8）
+  if (ev.ms < 1200 && ev.mode !== "writing") {
+    d.discarded += 1;
+  } else {
+    if (ev.mode === "writing") d.cntSelf += 1;
+    else if (ev.mode === "typed") d.cntTyped += 1;
+    else d.cntChoice += 1;
+    if (ev.correct && !ev.retry) d.cntRanked += 1;
+    d.sumMs += Math.min(ev.ms, 60_000);
+    d.studySec += Math.min(ev.ms, 60_000) / 1000;
+  }
+  data.daily[key] = d;
+  return d;
+}
+
+export function streakDays(data: AppData): number {
+  let n = 0;
+  const cursor = new Date();
+  // 週1日の休みを許容（設計書 4.2）: 直近2日空いても1日休みとして数える
+  let gapAllowed = 1;
+  for (let i = 0; i < 400; i++) {
+    const key = todayKey(cursor.getTime());
+    const d = data.daily[key];
+    const active = d && (d.cntSelf + d.cntChoice + d.cntTyped) > 0;
+    if (active) {
+      n++;
+      gapAllowed = 1;
+    } else if (i > 0) {
+      if (gapAllowed > 0) {
+        gapAllowed--;
+      } else {
+        break;
+      }
+    }
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return n;
+}
+
+export function periodCount(data: AppData, days: number): { count: number; days: number } {
+  let count = 0;
+  let activeDays = 0;
+  const cursor = new Date();
+  for (let i = 0; i < days; i++) {
+    const d = data.daily[todayKey(cursor.getTime())];
+    if (d) {
+      const c = d.cntSelf + d.cntChoice + d.cntTyped;
+      if (c > 0) activeDays++;
+      count += c;
+    }
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return { count, days: activeDays };
+}
+
+export const progressKey = (bookId: string, itemId: string, dir: string) => `${bookId}|${itemId}|${dir}`;
+
+export function getProgress(data: AppData, bookId: string, itemId: string, dir: string): ProgressEntry | undefined {
+  return data.progress[progressKey(bookId, itemId, dir)];
+}
+
+export function setProgress(data: AppData, bookId: string, itemId: string, dir: string, p: ProgressEntry) {
+  data.progress[progressKey(bookId, itemId, dir)] = p;
+}
+
+export function enqueue(data: AppData, ev: AnswerEvent) {
+  data.queue.push(ev);
+  if (data.queue.length > 3000) data.queue.splice(0, data.queue.length - 3000);
+}
+
+export function countWeak(data: AppData, bookId: string, itemIds: string[], dir: string): number {
+  let n = 0;
+  for (const id of itemIds) {
+    const p = getProgress(data, bookId, id, dir);
+    if (p && p.err > 0) n++;
+  }
+  return n;
+}
+
+export function saveSession(data: AppData, s: StoredSession | null) {
+  data.activeSession = s ? { ...s, savedAt: Date.now() } : null;
+}
+
+export function dropStaleSession(data: AppData): boolean {
+  if (!data.activeSession) return false;
+  if (Date.now() - data.activeSession.savedAt > 86_400_000) {
+    data.activeSession = null;
+    return true;
+  }
+  return false;
+}

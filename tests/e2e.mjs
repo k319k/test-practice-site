@@ -1,0 +1,145 @@
+import { chromium } from "playwright";
+
+const BASE = process.env.BASE ?? "http://localhost:8787";
+const shots = process.env.SHOTS ?? "/tmp/opencode/shots";
+let failures = 0;
+const check = (name, cond, extra = "") => {
+  if (cond) console.log(`PASS ${name}`);
+  else {
+    failures++;
+    console.log(`FAIL ${name} ${extra}`);
+  }
+};
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "ja-JP" });
+const page = await ctx.newPage();
+page.on("console", (m) => {
+  if (m.type() === "error" && !m.text().includes("401")) console.log("CONSOLE ERROR:", m.text());
+});
+page.on("pageerror", (e) => {
+  failures++;
+  console.log("PAGE ERROR:", e.message);
+});
+
+async function playSet(maxSteps = 40) {
+  for (let i = 0; i < maxSteps; i++) {
+    if (await page.locator(".score-hero").count()) return true;
+    if (await page.getByRole("button", { name: /結果を見る/ }).count()) {
+      await page.getByRole("button", { name: /結果を見る/ }).first().click();
+      await page.waitForTimeout(200);
+      continue;
+    }
+    if (await page.locator(".verdict").count()) {
+      await page.getByRole("button", { name: /次へ/ }).first().click();
+      await page.waitForTimeout(150);
+      continue;
+    }
+    if (await page.locator(".choice").count()) {
+      await page.locator(".choice").first().click();
+      await page.waitForSelector(".verdict", { timeout: 5000 });
+      continue;
+    }
+    if (await page.locator(".typed-input").count()) {
+      await page.locator(".typed-input").fill("test");
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(250);
+      continue;
+    }
+    if (await page.getByRole("button", { name: /○ 書けた/ }).count()) {
+      await page.getByRole("button", { name: /○ 書けた/ }).first().click();
+      await page.waitForSelector(".verdict", { timeout: 5000 });
+      continue;
+    }
+    await page.waitForTimeout(200);
+  }
+  return (await page.locator(".score-hero").count()) > 0;
+}
+
+await page.goto(BASE, { waitUntil: "networkidle" });
+
+await page.waitForSelector("h1");
+check("home renders app title", (await page.title()).includes("テスト等練習"));
+check("home shows greeting", /おはよう|こんにちは|こんばんは/.test(await page.locator("h1").first().innerText()));
+check("home lists books", (await page.locator(".book-row").count()) >= 5);
+check("home has stat strip", (await page.locator(".stat").count()) === 3);
+await page.screenshot({ path: `${shots}/01-home.png`, fullPage: true });
+
+await page.locator(".book-row").first().click();
+await page.waitForSelector(".range-chip");
+check("setup shows size choices", (await page.locator(".seg button").count()) >= 3);
+await page.screenshot({ path: `${shots}/02-setup.png`, fullPage: true });
+
+await page.getByRole("button", { name: "5問" }).click();
+await page.getByRole("button", { name: "5問をはじめる" }).click();
+await page.waitForSelector(".prompt");
+check("quiz starts", await page.locator(".prompt").isVisible());
+check("quiz has progress cells", (await page.locator(".pcell").count()) >= 5);
+await page.screenshot({ path: `${shots}/03-quiz.png`, fullPage: true });
+
+const choiceCount = await page.locator(".choice").count();
+if (choiceCount > 0) {
+  await page.locator(".choice").first().click();
+  await page.waitForSelector(".verdict");
+  check("choice answer shows verdict", await page.locator(".verdict").isVisible());
+  await page.screenshot({ path: `${shots}/04-verdict.png`, fullPage: true });
+} else {
+  await page.getByRole("button", { name: /○ 書けた/ }).click();
+  await page.waitForSelector(".verdict");
+}
+
+const done = await playSet();
+check("result screen shows score", done);
+await page.screenshot({ path: `${shots}/05-result.png`, fullPage: true });
+
+await page.getByRole("button", { name: "記録" }).first().click();
+await page.waitForSelector(".bar-chart", { timeout: 8000 });
+check("progress shows chart", await page.locator(".bar-chart").isVisible());
+await page.screenshot({ path: `${shots}/06-progress.png`, fullPage: true });
+
+await page.getByRole("button", { name: "ランキング" }).first().click();
+await page.waitForTimeout(800);
+check("ranking page opens", (await page.locator("h1").first().innerText()).includes("ランキング"));
+await page.screenshot({ path: `${shots}/07-ranking.png`, fullPage: true });
+
+await page.getByRole("button", { name: "ログイン" }).first().click();
+await page.waitForSelector(".login-grid");
+await page.locator('input[type="email"]').first().fill("demo.student@example.com");
+// 画面のボタンで1回だけ送り、その応答からデモ用コードを取る
+const codePromise = page.waitForResponse((r) => r.url().includes("/api/auth/email/start") && r.request().method() === "POST");
+await page.locator("#send-code").click();
+const devCode = (await (await codePromise).json()).data.devCode;
+if (!devCode) throw new Error("devCode が返りませんでした（DEMO_EMAILS 設定を確認）");
+await page.waitForSelector(".code-input");
+await page.locator(".code-input").fill(devCode);
+await page.locator("#login-submit").click();
+await page.waitForTimeout(1500);
+check("login through demo code", (await page.locator(".navlink", { hasText: "ログアウト" }).count()) === 1);
+await page.screenshot({ path: `${shots}/08-loggedin.png`, fullPage: true });
+
+await page.getByRole("button", { name: "端末" }).click();
+await page.waitForSelector("h1");
+check("devices page shows current device", (await page.locator(".badge.sync").count()) >= 1 || (await page.getByText("この端末").count()) >= 1);
+await page.screenshot({ path: `${shots}/09-devices.png`, fullPage: true });
+
+await page.getByRole("button", { name: "ホーム" }).first().click();
+await page.waitForSelector(".book-row");
+await page.locator(".book-row", { hasText: "漢字テスト" }).first().click();
+await page.waitForSelector(".range-chip");
+await page.getByRole("button", { name: "5問" }).click();
+await page.getByRole("button", { name: "5問をはじめる" }).click();
+await page.waitForSelector(".prompt");
+check("kanji quiz shows writing pad", (await page.locator("canvas").count()) === 1);
+check("writing has self score buttons", (await page.getByRole("button", { name: /書けた/ }).count()) === 1);
+await page.screenshot({ path: `${shots}/10-writing.png`, fullPage: true });
+
+const m = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "ja-JP", isMobile: true });
+const mp = await m.newPage();
+await mp.goto(BASE, { waitUntil: "networkidle" });
+await mp.screenshot({ path: `${shots}/11-mobile.png`, fullPage: true });
+const overflow = await mp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
+check("mobile has no horizontal overflow", !overflow);
+
+await browser.close();
+console.log(failures === 0 ? "ALL PASS" : `${failures} FAILURES`);
+process.exit(failures === 0 ? 0 : 1);

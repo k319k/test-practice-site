@@ -1,0 +1,852 @@
+import { applyAnswer, clampAnswerMs, computeWeight, emptyState } from "../src/engine/scoring";
+import type { ItemState, QuestionMode } from "../src/engine/types";
+
+export interface Env {
+  DB: D1Database;
+  ASSETS?: Fetcher;
+  APP_ORIGIN?: string;
+  EMAIL_FROM?: string;
+  RESEND_API_KEY?: string;
+  DEMO_EMAILS?: string;
+  GOOGLE_CLIENT_ID?: string;
+  SCHOOL_DOMAIN?: string;
+  GOOGLE_JWKS_URL?: string;
+  ENVIRONMENT?: string;
+}
+
+const MAX_BODY = 256 * 1024;
+const MAX_EVENTS = 50;
+const SESSION_COOKIE = "tps_session";
+const CSRF_COOKIE = "tps_csrf";
+
+// ── 共通 ──────────────────────────────────────────────
+const json = (data: unknown, status = 200, extra: Record<string, string> = {}) =>
+  new Response(JSON.stringify({ ok: status < 400, data }), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+      ...extra,
+    },
+  });
+
+const fail = (code: string, message: string, status = 400, extra: Record<string, string> = {}) =>
+  new Response(JSON.stringify({ ok: false, code, message }), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra },
+  });
+
+const nowISO = () => new Date().toISOString();
+const uuid = () => crypto.randomUUID();
+
+async function sha256(s: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function cookie(req: Request, name: string): string | null {
+  const raw = req.headers.get("cookie");
+  if (!raw) return null;
+  for (const part of raw.split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return decodeURIComponent(v.join("="));
+  }
+  return null;
+}
+
+function isSecure(req: Request): boolean {
+  return new URL(req.url).protocol === "https:";
+}
+
+function setCookie(req: Request, name: string, value: string, opts: { maxAge?: number; httpOnly?: boolean } = {}): string {
+  const bits = [`${name}=${encodeURIComponent(value)}`, "Path=/", "SameSite=Strict"];
+  if (opts.maxAge !== undefined) bits.push(`Max-Age=${opts.maxAge}`);
+  if (opts.httpOnly !== false) bits.push("HttpOnly");
+  if (isSecure(req)) bits.push("Secure");
+  return bits.join("; ");
+}
+
+function clearCookie(req: Request, name: string): string {
+  return setCookie(req, name, "", { maxAge: 0 });
+}
+
+// ── レート制限（D1、固定窓）────────────────────────────
+async function rateLimit(env: Env, bucket: string, limit: number, windowSec: number): Promise<boolean> {
+  const now = Date.now();
+  const row = await env.DB.prepare("SELECT count, window_start FROM rate_limits WHERE bucket = ?").bind(bucket).first<{ count: number; window_start: string }>();
+  const start = row ? Date.parse(row.window_start) : 0;
+  if (!row || now - start > windowSec * 1000) {
+    await env.DB.prepare("INSERT INTO rate_limits (bucket, count, window_start) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=1, window_start=excluded.window_start")
+      .bind(bucket, new Date(now).toISOString())
+      .run();
+    return true;
+  }
+  if (row.count >= limit) return false;
+  await env.DB.prepare("UPDATE rate_limits SET count = count + 1 WHERE bucket = ?").bind(bucket).run();
+  return true;
+}
+
+// ── 認証 ──────────────────────────────────────────────
+interface SessionUser {
+  sessionId: string;
+  csrf: string;
+  user: {
+    id: string;
+    name: string;
+    nickname: string | null;
+    grade: string | null;
+    klass: string | null;
+    role: "student" | "teacher" | "admin" | "guest";
+    status: "active" | "provisional";
+    rankOptIn: boolean;
+    emailMasked: string | null;
+  };
+}
+
+async function currentSession(env: Env, req: Request): Promise<SessionUser | null> {
+  const token = cookie(req, SESSION_COOKIE);
+  if (!token) return null;
+  const hash = await sha256(token);
+  const row = await env.DB.prepare(
+    `SELECT s.id AS sid, s.csrf, s.absolute_expires_at, s.revoked_at,
+            u.id, u.name, u.nickname, u.grade, u.klass, u.role, u.status, u.rank_opt_in,
+            e.email_enc
+       FROM sessions s JOIN users u ON u.id = s.user_id
+       LEFT JOIN email_auth e ON e.user_id = u.id AND e.status = 'verified'
+      WHERE s.token_hash = ?`,
+  )
+    .bind(hash)
+    .first<Record<string, unknown>>();
+  if (!row) return null;
+  if (row.revoked_at) return null;
+  if (Date.parse(String(row.absolute_expires_at)) < Date.now()) return null;
+  await env.DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE id = ?").bind(nowISO(), row.sid).run();
+  const email = row.email_enc ? maskEmail(String(row.email_enc)) : null;
+  return {
+    sessionId: String(row.sid),
+    csrf: String(row.csrf),
+    user: {
+      id: String(row.id),
+      name: String(row.name ?? ""),
+      nickname: (row.nickname as string) ?? null,
+      grade: (row.grade as string) ?? null,
+      klass: (row.klass as string) ?? null,
+      role: String(row.role) as SessionUser["user"]["role"],
+      status: String(row.status) as "active" | "provisional",
+      rankOptIn: Number(row.rank_opt_in) === 1,
+      emailMasked: email,
+    },
+  };
+}
+
+function maskEmail(e: string): string {
+  const [name, domain] = e.split("@");
+  if (!domain) return "***";
+  const head = name.slice(0, 2);
+  return `${head}${"*".repeat(Math.max(1, name.length - 2))}@${domain}`;
+}
+
+async function createSession(env: Env, req: Request, userId: string, deviceName: string): Promise<{ cookie: string; csrf: string }> {
+  const token = uuid() + uuid();
+  const hash = await sha256(token);
+  const csrf = uuid();
+  const now = Date.now();
+  const id = uuid();
+  await env.DB.prepare(
+    `INSERT INTO sessions (id, user_id, token_hash, csrf, device_name, created_at, last_seen_at, absolute_expires_at)
+     VALUES (?,?,?,?,?,?,?,?)`,
+  )
+    .bind(id, userId, hash, csrf, deviceName.slice(0, 80), nowISO(), nowISO(), new Date(now + 90 * 864e5).toISOString())
+    .run();
+  // 5台まで: 古い端末を失効
+  const devices = await env.DB.prepare(
+    "SELECT id FROM sessions WHERE user_id = ? AND revoked_at IS NULL ORDER BY last_seen_at DESC",
+  )
+    .bind(userId)
+    .all<{ id: string }>();
+  const excess = devices.results.slice(5);
+  for (const d of excess) {
+    await env.DB.prepare("UPDATE sessions SET revoked_at = ? WHERE id = ?").bind(nowISO(), d.id).run();
+  }
+  return { cookie: setCookie(req, SESSION_COOKIE, token, { maxAge: 30 * 86400 }), csrf };
+}
+
+// ── CSRF ──────────────────────────────────────────────
+function csrfOk(req: Request, session: SessionUser | null): boolean {
+  const header = req.headers.get("x-csrf");
+  if (!header) return false;
+  if (session) return header === session.csrf;
+  // ゲストは Cookie の値と一致すればよい（二重送信トークン）
+  return header === cookie(req, CSRF_COOKIE);
+}
+
+function originOk(req: Request): boolean {
+  const origin = req.headers.get("origin");
+  if (!origin) return true; // 同一オリジンの fetch は Origin を付けない場合がある
+  return origin === new URL(req.url).origin;
+}
+
+// ── 入力検証 ──────────────────────────────────────────
+type Validation = { ok: true; value: unknown } | { ok: false; message: string };
+
+function validateEvents(body: unknown): Validation {
+  if (!body || typeof body !== "object") return { ok: false, message: "本文が不正です" };
+  const events = (body as { events?: unknown }).events;
+  if (!Array.isArray(events)) return { ok: false, message: "events が配列ではありません" };
+  if (events.length > MAX_EVENTS) return { ok: false, message: `1回の送信は${MAX_EVENTS}件までです` };
+  const out: Array<Record<string, unknown>> = [];
+  const now = Date.now();
+  for (const e of events) {
+    if (!e || typeof e !== "object") return { ok: false, message: "イベントの形が不正です" };
+    const v = e as Record<string, unknown>;
+    if (typeof v.eventId !== "string" || v.eventId.length > 64) return { ok: false, message: "eventId が不正です" };
+    if (typeof v.bookId !== "string" || v.bookId.length > 64) return { ok: false, message: "bookId が不正です" };
+    if (typeof v.itemId !== "string" || v.itemId.length > 64) return { ok: false, message: "itemId が不正です" };
+    if (v.dir !== "fwd" && v.dir !== "rev") return { ok: false, message: "dir が不正です" };
+    if (v.mode !== "choice" && v.mode !== "typed" && v.mode !== "writing") return { ok: false, message: "mode が不正です" };
+    if (typeof v.correct !== "boolean") return { ok: false, message: "correct が不正です" };
+    if (typeof v.retry !== "boolean") return { ok: false, message: "retry が不正です" };
+    if (typeof v.ms !== "number" || !Number.isFinite(v.ms) || v.ms < 0) return { ok: false, message: "ms が不正です" };
+    if (typeof v.clientAt !== "number" || !Number.isFinite(v.clientAt)) return { ok: false, message: "clientAt が不正です" };
+    // 5分を超えて未来ならサーバ時刻、30日より古いものは拒否
+    let clientAt = v.clientAt;
+    if (clientAt > now + 5 * 60_000) clientAt = now;
+    if (clientAt < now - 30 * 864e5) return { ok: false, message: "30日より古い解答は受け付けられません" };
+    out.push({
+      eventId: v.eventId,
+      bookId: v.bookId,
+      itemId: v.itemId,
+      dir: v.dir,
+      mode: v.mode,
+      correct: v.correct,
+      retry: v.retry,
+      ms: Math.min(60_000, v.ms),
+      clientAt,
+    });
+  }
+  return { ok: true, value: out };
+}
+
+// ── 解答イベントの適用 ────────────────────────────────
+interface EventRow {
+  eventId: string;
+  bookId: string;
+  itemId: string;
+  dir: "fwd" | "rev";
+  mode: QuestionMode;
+  correct: boolean;
+  retry: boolean;
+  ms: number;
+  clientAt: number;
+}
+
+interface StateRow {
+  asked: number;
+  correct: number;
+  err: number;
+  last_asked: number | null;
+  last_wrong: number | null;
+  last_ok_day: string | null;
+  ok_days: number;
+  ms_ema: number | null;
+  streak: number;
+  level: number;
+  err_seed: number | null;
+}
+
+function rowToState(r: StateRow | null): ItemState {
+  if (!r) return emptyState();
+  return {
+    asked: r.asked,
+    correct: r.correct,
+    err: r.err,
+    lastAsked: r.last_asked,
+    lastWrong: r.last_wrong,
+    lastOkDay: r.last_ok_day,
+    okDays: r.ok_days,
+    msEma: r.ms_ema,
+    streak: r.streak,
+    level: (Math.min(3, Math.max(0, r.level)) as ItemState["level"]),
+    errSeed: r.err_seed,
+  };
+}
+
+const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+async function applyEvents(env: Env, userId: string, events: EventRow[]): Promise<{ accepted: number; duplicated: number }> {
+  let accepted = 0;
+  let duplicated = 0;
+  for (const raw of events) {
+    const ev = { ...raw, itemId: raw.itemId.includes(":") ? raw.itemId : `${raw.bookId}:${raw.itemId}` };
+    const ins = await env.DB.prepare("INSERT OR IGNORE INTO sync_events (event_id, user_id, received_at) VALUES (?,?,?)")
+      .bind(ev.eventId, userId, nowISO())
+      .run();
+    if (!ins.meta.changes) {
+      duplicated++;
+      continue;
+    }
+    const valid = ev.ms >= 1200 || ev.mode === "writing";
+    const row = await env.DB.prepare("SELECT * FROM item_state WHERE user_id=? AND item_id=? AND dir=?")
+      .bind(userId, ev.itemId, ev.dir)
+      .first<StateRow>();
+    const state = rowToState(row);
+    const ms = clampAnswerMs(ev.ms);
+
+    if (!valid) {
+      // 連打は記録しない（daily_log の discarded のみ）
+    } else if (ev.retry) {
+      state.lastAsked = ev.clientAt;
+    } else if (state.lastAsked !== null && ev.clientAt <= state.lastAsked) {
+      // 古いイベントは回数だけ加算し、状態は巻き戻さない
+      state.asked += 1;
+      if (ev.correct) state.correct += 1;
+    } else {
+      const next = applyAnswer({ state, mode: ev.mode, correct: ev.correct, ms, isRetry: false }, ev.clientAt);
+      Object.assign(state, next);
+      if (!ev.correct) state.errSeed = state.errSeed ?? null;
+    }
+
+    await env.DB.prepare(
+      `INSERT INTO item_state (user_id,item_id,dir,asked,correct,err,last_asked,last_wrong,last_ok_day,ok_days,ms_ema,streak,level,err_seed,client_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       ON CONFLICT(user_id,item_id,dir) DO UPDATE SET
+         asked=excluded.asked, correct=excluded.correct, err=excluded.err,
+         last_asked=excluded.last_asked, last_wrong=excluded.last_wrong, last_ok_day=excluded.last_ok_day,
+         ok_days=excluded.ok_days, ms_ema=excluded.ms_ema, streak=excluded.streak, level=excluded.level,
+         err_seed=excluded.err_seed, client_at=excluded.client_at`,
+    )
+      .bind(
+        userId,
+        ev.itemId,
+        ev.dir,
+        state.asked,
+        state.correct,
+        state.err,
+        state.lastAsked,
+        state.lastWrong,
+        state.lastOkDay,
+        state.okDays,
+        state.msEma,
+        state.streak,
+        state.level,
+        state.errSeed,
+        ev.clientAt,
+      )
+      .run();
+
+    // 日次
+    const date = dayOf(ev.clientAt);
+    const col = !valid ? "discarded" : ev.mode === "writing" ? "cnt_self" : ev.mode === "typed" ? "cnt_typed" : "cnt_choice";
+    const ranked = valid && ev.correct && !ev.retry ? 1 : 0;
+    await env.DB.prepare(
+      `INSERT INTO daily_log (user_id,date,cnt_self,cnt_choice,cnt_typed,cnt_ranked,discarded,sum_ms,study_sec)
+       VALUES (?,?,?,?,?,?,?,?,?)
+       ON CONFLICT(user_id,date) DO UPDATE SET
+         cnt_self=cnt_self+excluded.cnt_self,
+         cnt_choice=cnt_choice+excluded.cnt_choice,
+         cnt_typed=cnt_typed+excluded.cnt_typed,
+         cnt_ranked=cnt_ranked+excluded.cnt_ranked,
+         discarded=discarded+excluded.discarded,
+         sum_ms=sum_ms+excluded.sum_ms,
+         study_sec=study_sec+excluded.study_sec`,
+    )
+      .bind(userId, date, col === "cnt_self" ? 1 : 0, col === "cnt_choice" ? 1 : 0, col === "cnt_typed" ? 1 : 0, ranked, valid ? 0 : 1, valid ? ms : 0, valid ? Math.round(ms / 1000) : 0)
+      .run();
+    accepted++;
+  }
+  return { accepted, duplicated };
+}
+
+/** デモ用アカウントだけ、画面にコードを返す（仮デプロイ用。DEMO_EMAILS に列挙した宛先のみ） */
+function devCodeFor(env: Env, email: string): boolean {
+  if (!env.DEMO_EMAILS) return false;
+  return env.DEMO_EMAILS.split(",").map((s) => s.trim().toLowerCase()).includes(email);
+}
+
+// ── メール送信 ────────────────────────────────────────
+const CODE_TTL_MS = 10 * 60_000;
+
+function sixDigits(): string {
+  const n = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
+  return String(n).padStart(6, "0");
+}
+
+async function sendCodeMail(env: Env, email: string, code: string): Promise<boolean> {
+  if (!env.RESEND_API_KEY) return false;
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      from: env.EMAIL_FROM ?? "テスト等練習 <no-reply@example.com>",
+      to: [email],
+      subject: "ログインコード",
+      text: `ログインコードは ${code} です。10分間・1回だけ有効です。\n心当たりがない場合は破棄してください。`,
+    }),
+  });
+  return res.ok;
+}
+
+// ── Google ID トークン検証 ────────────────────────────
+function b64urlToBytes(s: string): Uint8Array {
+  const pad = s.replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(pad + "=".repeat((4 - (pad.length % 4)) % 4));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+function b64urlDecode(s: string): string {
+  return new TextDecoder().decode(b64urlToBytes(s));
+}
+
+export interface IdTokenClaims {
+  sub: string;
+  email?: string;
+  hd?: string;
+  aud: string;
+  iss: string;
+  exp: number;
+  iat: number;
+  name?: string;
+}
+
+/** RS256 の ID トークンを JWKS で検証する */
+export async function verifyGoogleIdToken(
+  token: string,
+  opts: { clientId: string; jwksUrl: string; allowedDomain?: string; now?: number },
+): Promise<IdTokenClaims> {
+  const parts = token.split(".");
+  if (parts.length !== 3) throw new Error("トークンの形が不正です");
+  const header = JSON.parse(b64urlDecode(parts[0])) as { alg?: string; kid?: string };
+  if (header.alg !== "RS256" || !header.kid) throw new Error("署名方式が不正です");
+  const payload = JSON.parse(b64urlDecode(parts[1])) as IdTokenClaims;
+
+  const jwks = (await (await fetch(opts.jwksUrl)).json()) as { keys: Array<JsonWebKey & { kid: string }> };
+  const jwk = jwks.keys.find((k) => k.kid === header.kid);
+  if (!jwk) throw new Error("署名鍵が見つかりません");
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const ok = await crypto.subtle.verify(
+    "RSASSA-PKCS1-v1_5",
+    key,
+    b64urlToBytes(parts[2]).buffer as ArrayBuffer,
+    new TextEncoder().encode(`${parts[0]}.${parts[1]}`).buffer as ArrayBuffer,
+  );
+  if (!ok) throw new Error("署名が不正です");
+
+  const now = Math.floor((opts.now ?? Date.now()) / 1000);
+  if (payload.exp < now) throw new Error("トークンの期限が切れています");
+  if (payload.iat > now + 300) throw new Error("発行時刻が不正です");
+  if (payload.aud !== opts.clientId) throw new Error("aud が一致しません");
+  if (payload.iss !== "https://accounts.google.com" && payload.iss !== "accounts.google.com") throw new Error("iss が不正です");
+  if (opts.allowedDomain && payload.hd !== opts.allowedDomain) throw new Error("学校ドメイン以外は使えません");
+  if (!payload.sub) throw new Error("sub がありません");
+  return payload;
+}
+
+// ── ルーティング ──────────────────────────────────────
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    const path = url.pathname;
+
+    if (!path.startsWith("/api/")) {
+      return env.ASSETS ? env.ASSETS.fetch(req) : fail("not_found", "not found", 404);
+    }
+
+    try {
+      return await route(req, env, path);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "unknown";
+      return fail("server_error", `サーバーエラー: ${msg}`, 500);
+    }
+  },
+};
+
+async function route(req: Request, env: Env, path: string): Promise<Response> {
+  const method = req.method.toUpperCase();
+  const session = await currentSession(env, req);
+
+  // ── POST /api/bootstrap ──
+  if (path === "/api/bootstrap" && method === "POST") {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    let guestCsrf = cookie(req, CSRF_COOKIE);
+    const headers: Record<string, string> = {};
+    if (!guestCsrf) {
+      guestCsrf = uuid();
+      headers["set-cookie"] = setCookie(req, CSRF_COOKIE, guestCsrf, { httpOnly: false, maxAge: 90 * 86400 });
+    }
+    const books = await env.DB.prepare("SELECT id, subject, title, version, note, item_count FROM books ORDER BY subject, title").all();
+    const notices = await env.DB.prepare("SELECT id, body, author, created_at FROM notices ORDER BY created_at DESC LIMIT 5").all();
+    let progress: Array<{ bookId: string; itemId: string; dir: string; state: unknown }> = [];
+    let devices: unknown[] = [];
+    if (session) {
+      const rows = await env.DB.prepare("SELECT item_id, dir, asked, correct, err, last_asked, last_wrong, last_ok_day, ok_days, ms_ema, streak, level, err_seed FROM item_state WHERE user_id = ?")
+        .bind(session.user.id)
+        .all<Record<string, unknown>>();
+      progress = rows.results.map((r) => ({
+        bookId: String(r.item_id).split(":")[0],
+        itemId: String(r.item_id).split(":")[1] ?? String(r.item_id),
+        dir: String(r.dir),
+        state: {
+          asked: r.asked,
+          correct: r.correct,
+          err: r.err,
+          lastAsked: r.last_asked,
+          lastWrong: r.last_wrong,
+          lastOkDay: r.last_ok_day,
+          okDays: r.ok_days,
+          msEma: r.ms_ema,
+          streak: r.streak,
+          level: r.level,
+          errSeed: r.err_seed,
+        },
+      }));
+      const dev = await env.DB.prepare(
+        "SELECT id, device_name, created_at, last_seen_at FROM sessions WHERE user_id = ? AND revoked_at IS NULL ORDER BY last_seen_at DESC",
+      )
+        .bind(session.user.id)
+        .all<Record<string, unknown>>();
+      devices = dev.results.map((d) => ({
+        id: d.id,
+        deviceName: d.device_name ?? "端末",
+        createdAt: d.created_at,
+        lastSeenAt: d.last_seen_at,
+        current: d.id === session.sessionId,
+      }));
+      await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
+        .bind(uuid(), session.user.id, "bootstrap", session.user.id, nowISO())
+        .run();
+    }
+    return json(
+      {
+        user: session?.user ?? null,
+        settings: { typedEnabledDefault: true },
+        books: books.results.map((b: Record<string, unknown>) => ({
+          id: b.id,
+          subject: b.subject,
+          title: b.title,
+          version: b.version,
+          itemCount: b.item_count,
+          note: b.note ?? undefined,
+        })),
+        notices: notices.results.map((n: Record<string, unknown>) => ({ id: n.id, body: n.body, author: n.author, createdAt: n.created_at })),
+        devices,
+        progress,
+        serverTime: Date.now(),
+        csrf: session?.csrf ?? guestCsrf,
+      },
+      200,
+      headers,
+    );
+  }
+
+  // ── GET /api/books/:id ──
+  if (path.startsWith("/api/books/") && method === "GET") {
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    const id = decodeURIComponent(path.slice("/api/books/".length));
+    const book = await env.DB.prepare("SELECT id, subject, kind, title, version, note FROM books WHERE id = ?").bind(id).first();
+    if (!book) return fail("not_found", "教材が見つかりません", 404);
+    const items = await env.DB.prepare("SELECT no, prompt, answer, distractors, example, gen, reading, sentence FROM items WHERE book_id = ? ORDER BY no").bind(id).all();
+    return json({
+      version: book.version,
+      book: {
+        ...book,
+        items: items.results.map((r: Record<string, unknown>) => ({
+          no: r.no,
+          prompt: r.prompt,
+          answer: r.answer,
+          distractors: r.distractors ? JSON.parse(String(r.distractors)) : undefined,
+          example: r.example ?? undefined,
+          reading: r.reading ?? undefined,
+          sentence: r.sentence ?? undefined,
+        })),
+      },
+    });
+  }
+
+  // ── POST /api/sync ──
+  if (path === "/api/sync" && method === "POST") {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    const len = Number(req.headers.get("content-length") ?? 0);
+    if (len > MAX_BODY) return fail("too_large", "送信が大きすぎます", 413);
+    if (!csrfOk(req, session)) return fail("csrf", "CSRFトークンが一致しません", 403);
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (!(await rateLimit(env, `sync:${session.user.id}`, 30, 60))) return fail("rate_limited", "送信が多すぎます。少し待ってください", 429);
+    const body = await req.json().catch(() => null);
+    const v = validateEvents(body);
+    if (!v.ok) return fail("invalid", v.message, 400);
+    const events = v.value as EventRow[];
+    // 自分の項目か（教材に存在するか）を確認
+    for (const ev of events) {
+      const exists = await env.DB.prepare("SELECT 1 FROM items WHERE book_id = ? AND no = ?").bind(ev.bookId, Number(ev.itemId)).first();
+      if (!exists) return fail("unknown_item", `教材にない項目です: ${ev.bookId}/${ev.itemId}`, 400);
+    }
+    const result = await applyEvents(env, session.user.id, events);
+    return json(result);
+  }
+
+  // ── GET /api/progress ──
+  if (path === "/api/progress" && method === "GET") {
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    const rows = await env.DB.prepare("SELECT item_id, dir, err, level FROM item_state WHERE user_id = ? AND err > 0 ORDER BY err DESC LIMIT 100")
+      .bind(session.user.id)
+      .all<Record<string, unknown>>();
+    return json({
+      entries: [],
+      weak: rows.results.map((r) => ({
+        bookId: String(r.item_id).split(":")[0],
+        itemId: String(r.item_id).split(":")[1] ?? String(r.item_id),
+        dir: r.dir,
+        err: r.err,
+      })),
+    });
+  }
+
+  // ── POST /api/auth/email/start ──
+  if (path === "/api/auth/email/start" && method === "POST") {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    const body = (await req.json().catch(() => null)) as { email?: string; code2?: string } | null;
+    const email = (body?.email ?? "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return fail("invalid_email", "メールアドレスの形が正しくありません", 400);
+    const ip = req.headers.get("cf-connecting-ip") ?? "local";
+    if (!(await rateLimit(env, `mail:ip:${ip}`, 20, 3600))) return fail("rate_limited", "送信が多すぎます。時間をおいてください", 429);
+    if (!(await rateLimit(env, `mail:addr:${email}`, 3, 3600))) return fail("rate_limited", "送信が多すぎます。時間をおいてください", 429);
+
+    const hash = await sha256(email);
+    const auth = await env.DB.prepare("SELECT id, user_id, status FROM email_auth WHERE email_hash = ?").bind(hash).first<{ id: string; user_id: string; status: string }>();
+    const code = sixDigits();
+    // 登録の有無を応答で分けない
+    if (auth) {
+      await env.DB.prepare("UPDATE email_auth SET code_hash=?, expires_at=?, attempts=0, status='verified', last_sent_at=? WHERE id=?")
+        .bind(await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO(), auth.id)
+        .run();
+      await sendCodeMail(env, email, code);
+      return json({ sent: true, message: "コードを送りました", ...(devCodeFor(env, email) ? { devCode: code } : {}) });
+    }
+    // 未登録でも同じ文面。仮ユーザーは作らない（claim 経由のみ）
+    return json({ sent: true, message: "コードを送りました" });
+  }
+
+  // ── POST /api/auth/email/verify ──
+  if (path === "/api/auth/email/verify" && method === "POST") {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    const body = (await req.json().catch(() => null)) as { email?: string; code?: string } | null;
+    const email = (body?.email ?? "").trim().toLowerCase();
+    const code = (body?.code ?? "").trim();
+    if (!/^\d{6}$/.test(code)) return fail("invalid_code", "コードは6桁の数字です", 400);
+    const ip = req.headers.get("cf-connecting-ip") ?? "local";
+    if (!(await rateLimit(env, `verify:ip:${ip}`, 30, 600))) return fail("rate_limited", "試行が多すぎます", 429);
+    const hash = await sha256(email);
+    const auth = await env.DB.prepare("SELECT id, user_id, code_hash, expires_at, attempts FROM email_auth WHERE email_hash = ?").bind(hash).first<Record<string, unknown>>();
+    if (!auth) return fail("invalid_code", "コードが正しくないか、期限が切れています", 400);
+    if (Date.parse(String(auth.expires_at)) < Date.now()) return fail("expired", "コードの期限が切れています", 400);
+    if (Number(auth.attempts) >= 5) return fail("too_many", "試行回数の上限です。コードを取り直してください", 429);
+    const inc = await env.DB.prepare("UPDATE email_auth SET attempts = attempts + 1 WHERE id = ? AND attempts < 5").bind(auth.id).run();
+    if (!inc.meta.changes) return fail("too_many", "試行回数の上限です", 429);
+    if ((await sha256(code)) !== auth.code_hash) return fail("invalid_code", "コードが正しくないか、期限が切れています", 400);
+
+    await env.DB.prepare("UPDATE email_auth SET code_hash=NULL, expires_at=NULL WHERE id=?").bind(auth.id).run();
+    await env.DB.prepare("UPDATE users SET status = 'active' WHERE id = ? AND status = 'provisional'").bind(auth.user_id).run();
+    const u = await env.DB.prepare("SELECT id, name, nickname, grade, klass, role, status, rank_opt_in FROM users WHERE id=?").bind(auth.user_id).first<Record<string, unknown>>();
+    const deviceName = (req.headers.get("user-agent") ?? "端末").slice(0, 60);
+    const { cookie: c, csrf } = await createSession(env, req, String(auth.user_id), deviceName);
+    return json(
+      {
+        user: {
+          id: u!.id,
+          name: u!.name ?? "",
+          nickname: u!.nickname ?? null,
+          grade: u!.grade ?? null,
+          klass: u!.klass ?? null,
+          role: u!.role,
+          status: u!.status,
+          rankOptIn: Number(u!.rank_opt_in) === 1,
+          emailMasked: maskEmail(email),
+        },
+        csrf,
+        isNew: false,
+      },
+      200,
+      { "set-cookie": [c, setCookie(req, CSRF_COOKIE, csrf, { httpOnly: false, maxAge: 90 * 86400 })].join(", ") },
+    );
+  }
+
+  // ── POST /api/auth/claim/start ──
+  if (path === "/api/auth/claim/start" && method === "POST") {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    const body = (await req.json().catch(() => null)) as { grade?: string; klass?: string; familyName?: string; email?: string } | null;
+    const email = (body?.email ?? "").trim().toLowerCase();
+    const grade = (body?.grade ?? "").trim();
+    const klass = (body?.klass ?? "").trim();
+    const familyName = (body?.familyName ?? "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("invalid_email", "メールアドレスの形が正しくありません", 400);
+    if (!familyName || familyName.length > 40) return fail("invalid_name", "姓を入力してください", 400);
+    const ip = req.headers.get("cf-connecting-ip") ?? "local";
+    if (!(await rateLimit(env, `claim:ip:${ip}`, 10, 3600))) return fail("rate_limited", "試行が多すぎます。時間をおいてください", 429);
+    const hash = await sha256(email);
+    const exists = await env.DB.prepare("SELECT 1 FROM email_auth WHERE email_hash=?").bind(hash).first();
+    if (exists) return fail("already_registered", "このメールは登録済みです。「登録済みの方」からログインしてください", 409);
+
+    // 名簿の照合（users に active の行があれば本人確認の手がかりにする）
+    const roster = await env.DB.prepare("SELECT id FROM users WHERE grade=? AND klass=? AND name LIKE ? AND status='active' LIMIT 1")
+      .bind(grade, klass, `${familyName}%`)
+      .first<{ id: string }>();
+    const userId = uuid();
+    const name = familyName;
+    await env.DB.prepare("INSERT INTO users (id, status, grade, klass, name, role, rank_opt_in) VALUES (?,?,?,?,?,?,0)")
+      .bind(userId, roster ? "active" : "provisional", grade, klass, name, "student")
+      .run();
+    const code = sixDigits();
+    await env.DB.prepare("INSERT INTO email_auth (id, user_id, email_enc, email_hash, status, code_hash, expires_at, last_sent_at) VALUES (?,?,?,?,?,?,?,?)")
+      .bind(uuid(), userId, email, hash, "verified", await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO())
+      .run();
+    await sendCodeMail(env, email, code);
+    return json({ sent: true, ...(devCodeFor(env, email) ? { devCode: code } : {}) });
+  }
+
+  // ── POST /api/auth/school ──
+  if (path === "/api/auth/school" && method === "POST") {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    const body = (await req.json().catch(() => null)) as { idToken?: string } | null;
+    if (!body?.idToken) return fail("invalid", "idToken がありません", 400);
+    if (!env.GOOGLE_CLIENT_ID) return fail("not_configured", "学校アカウントの検証が未設定です", 503);
+    let claims: IdTokenClaims;
+    try {
+      claims = await verifyGoogleIdToken(body.idToken, {
+        clientId: env.GOOGLE_CLIENT_ID,
+        jwksUrl: env.GOOGLE_JWKS_URL ?? "https://www.googleapis.com/oauth2/v3/certs",
+        allowedDomain: env.SCHOOL_DOMAIN,
+      });
+    } catch (e) {
+      return fail("invalid_token", (e as Error).message, 401);
+    }
+    const bySub = await env.DB.prepare("SELECT id, name, nickname, grade, klass, role, status, rank_opt_in FROM users WHERE google_sub=?").bind(claims.sub).first<Record<string, unknown>>();
+    let user = bySub;
+    if (!user && claims.email) {
+      const byEmail = await env.DB.prepare("SELECT id FROM users WHERE name IS NOT NULL AND id = (SELECT user_id FROM email_auth WHERE email_hash=?)")
+        .bind(await sha256(claims.email.toLowerCase()))
+        .first<{ id: string }>();
+      if (byEmail) {
+        await env.DB.prepare("UPDATE users SET google_sub=?, status='active' WHERE id=?").bind(claims.sub, byEmail.id).run();
+      }
+      user = await env.DB.prepare("SELECT id, name, nickname, grade, klass, role, status, rank_opt_in FROM users WHERE google_sub=?").bind(claims.sub).first<Record<string, unknown>>();
+    }
+    if (!user) return fail("not_in_roster", "名簿に見つかりません。先生に確認してください", 403);
+    const deviceName = (req.headers.get("user-agent") ?? "Chromebook").slice(0, 60);
+    const { cookie: c, csrf } = await createSession(env, req, String(user.id), deviceName);
+    return json(
+      {
+        user: {
+          id: user.id,
+          name: user.name ?? "",
+          nickname: user.nickname ?? null,
+          grade: user.grade ?? null,
+          klass: user.klass ?? null,
+          role: user.role,
+          status: user.status,
+          rankOptIn: Number(user.rank_opt_in) === 1,
+          emailMasked: null,
+        },
+        csrf,
+      },
+      200,
+      { "set-cookie": c },
+    );
+  }
+
+  // ── POST /api/auth/logout ──
+  if (path === "/api/auth/logout" && method === "POST") {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    if (session) {
+      await env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=?").bind(nowISO(), session.sessionId).run();
+    }
+    return json({ loggedOut: true }, 200, {
+      "set-cookie": [clearCookie(req, SESSION_COOKIE), clearCookie(req, CSRF_COOKIE)].join(", "),
+    });
+  }
+
+  // ── GET /api/notices ──
+  if (path === "/api/notices" && method === "GET") {
+    const rows = await env.DB.prepare("SELECT id, body, author, created_at FROM notices ORDER BY created_at DESC LIMIT 10").all();
+    return json({ notices: rows.results.map((n: Record<string, unknown>) => ({ id: n.id, body: n.body, author: n.author, createdAt: n.created_at })) });
+  }
+
+  // ── GET/DELETE /api/devices ──
+  if (path === "/api/devices" && method === "GET") {
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    const rows = await env.DB.prepare("SELECT id, device_name, created_at, last_seen_at FROM sessions WHERE user_id=? AND revoked_at IS NULL ORDER BY last_seen_at DESC")
+      .bind(session.user.id)
+      .all<Record<string, unknown>>();
+    return json({
+      devices: rows.results.map((d) => ({
+        id: d.id,
+        deviceName: d.device_name ?? "端末",
+        createdAt: d.created_at,
+        lastSeenAt: d.last_seen_at,
+        current: d.id === session.sessionId,
+      })),
+    });
+  }
+  if (path.startsWith("/api/devices/") && method === "DELETE") {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    if (!csrfOk(req, session)) return fail("csrf", "CSRFトークンが一致しません", 403);
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    const id = decodeURIComponent(path.slice("/api/devices/".length));
+    await env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=? AND user_id=?").bind(nowISO(), id, session.user.id).run();
+    return json({ revoked: true });
+  }
+
+  // ── GET /api/ranking ──
+  if (path === "/api/ranking" && method === "GET") {
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    const classes = await env.DB.prepare(
+      `SELECT u.klass AS klass,
+              COUNT(DISTINCT u.id) AS people,
+              SUM(d.cnt_ranked) AS total
+         FROM daily_log d JOIN users u ON u.id = d.user_id
+        WHERE u.status='active' AND u.role='student' AND u.klass IS NOT NULL
+          AND d.date >= date('now','-7 day')
+        GROUP BY u.klass`,
+    ).all<{ klass: string; people: number; total: number }>();
+    const personal = await env.DB.prepare(
+      `SELECT COALESCE(u.nickname, '参加者') AS nickname, SUM(d.cnt_ranked) AS total
+         FROM daily_log d JOIN users u ON u.id = d.user_id
+        WHERE u.rank_opt_in=1 AND u.status='active' AND d.date >= date('now','-7 day')
+        GROUP BY u.id ORDER BY total DESC LIMIT 10`,
+    ).all<{ nickname: string; total: number }>();
+    const mine = await env.DB.prepare("SELECT COALESCE(SUM(cnt_ranked),0) AS total FROM daily_log WHERE user_id=? AND date >= date('now','-7 day')")
+      .bind(session.user.id)
+      .first<{ total: number }>();
+    return json({
+      classRanking: classes.results
+        .filter((c) => Number(c.people) > 0)
+        .map((c) => ({ klass: c.klass, avg: Number(c.total) / Number(c.people) }))
+        .sort((a, b) => b.avg - a.avg),
+      personal: personal.results.map((p) => ({ nickname: p.nickname, count: Number(p.total) })),
+      me: { rank: null, count: Number(mine?.total ?? 0) },
+    });
+  }
+
+  // ── GET /api/analytics/class ──
+  if (path === "/api/analytics/class" && method === "GET") {
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (session.user.role !== "teacher" && session.user.role !== "admin") return fail("forbidden", "教員権限が必要です", 403);
+    await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
+      .bind(uuid(), session.user.id, "class_analytics", null, nowISO())
+      .run();
+    const rows = await env.DB.prepare(
+      `SELECT u.klass AS klass, COUNT(DISTINCT u.id) AS students,
+              COUNT(DISTINCT CASE WHEN d.date >= date('now','-7 day') THEN u.id END) AS activeWeek
+         FROM users u LEFT JOIN daily_log d ON d.user_id = u.id
+        WHERE u.role='student' AND u.klass IS NOT NULL
+        GROUP BY u.klass ORDER BY u.klass`,
+    ).all<{ klass: string; students: number; activeWeek: number }>();
+    return json({
+      classes: rows.results.map((r) => ({ klass: r.klass, students: Number(r.students), activeWeek: Number(r.activeWeek), weakItems: [] })),
+    });
+  }
+
+  return fail("not_found", "エンドポイントがありません", 404);
+}
+
+// テスト用の内部関数エクスポート
+export const __test = { validateEvents, applyEvents, rowToState, computeWeight };

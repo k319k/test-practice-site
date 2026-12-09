@@ -1,0 +1,393 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AppData } from "../lib/types";
+import { QuizState } from "../lib/quizTypes";
+import { buildChoices } from "../engine/session";
+import { normalizeReading, normalizeWord, parseNumberLoose } from "../engine/scoring";
+
+interface Props {
+  quiz: QuizState;
+  data: AppData;
+  sound: boolean;
+  onSubmit: (correct: boolean, ms: number, partial?: boolean) => void;
+  onNext: () => void;
+  onSuspend: () => void;
+  onFinish: () => void;
+  onToggleSound: () => void;
+}
+
+type Phase =
+  | { kind: "answering" }
+  | { kind: "feedback"; correct: boolean; chosen: string | null; expected: string; tooFast: boolean };
+
+export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFinish, onToggleSound }: Props) {
+  const problem = quiz.current;
+  const [phase, setPhase] = useState<Phase>({ kind: "answering" });
+  const [typedValue, setTypedValue] = useState("");
+  const [selfScore, setSelfScore] = useState<"ok" | "triangle" | "ng" | null>(null);
+  const startRef = useRef<number>(Date.now());
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const answeredCount = quiz.records.length;
+
+  useEffect(() => {
+    setPhase({ kind: "answering" });
+    setTypedValue("");
+    setSelfScore(null);
+    startRef.current = Date.now();
+    if (problem?.mode === "typed") {
+      window.setTimeout(() => inputRef.current?.focus(), 60);
+    }
+  }, [problem?.item.id, problem?.index]);
+
+  const subject = quiz.book.subject;
+  const isKanjiReading = subject === "kanji" && quiz.dir === "rev";
+
+  const allAnswers = useMemo(() => {
+    if (!problem) return [];
+    if (quiz.book.items.length <= 400) return quiz.book.items.map((i) => i.answer);
+    return quiz.book.items.slice(0, 200).map((i) => i.answer);
+  }, [problem?.item.id, quiz.book.items.length]);
+
+  const choices = useMemo(() => {
+    if (!problem || problem.mode !== "choice") return [];
+    return buildChoices(
+      { id: problem.item.id, prompt: problem.item.prompt, answer: problem.item.answer, distractors: problem.item.distractors },
+      allAnswers,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [problem?.item.id, problem?.mode]);
+
+  const answered = phase.kind === "feedback";
+
+  // ── 解答処理 ──
+  function judge(raw: string) {
+    if (!problem) return;
+    const ms = Math.min(60_000, Date.now() - startRef.current);
+    const tooFast = ms < 1200;
+    let correct = false;
+    if (problem.mode === "choice") {
+      correct = raw === problem.item.answer;
+    } else if (problem.mode === "typed") {
+      if (subject === "english") correct = normalizeWord(raw) === normalizeWord(problem.item.answer);
+      else if (isKanjiReading) correct = normalizeReading(raw) === normalizeReading(problem.item.answer);
+      else {
+        const a = parseNumberLoose(raw);
+        const b = parseNumberLoose(problem.item.answer);
+        correct = a !== null && b !== null ? Math.abs(a - b) < 1e-9 : raw.trim() === problem.item.answer;
+      }
+    } else {
+      // 書き込み型は自己採点。ここでは入力値は使わない
+      correct = raw === "ok";
+    }
+    if (tooFast && problem.mode !== "writing") {
+      setPhase({ kind: "feedback", correct, chosen: raw, expected: problem.item.answer, tooFast: true });
+      onSubmit(correct, ms);
+      return;
+    }
+    setPhase({ kind: "feedback", correct, chosen: raw, expected: problem.item.answer, tooFast: false });
+    onSubmit(correct, ms);
+  }
+
+  function submitChoice(c: string) {
+    if (answered) return;
+    judge(c);
+  }
+
+  function submitTyped() {
+    if (answered || typedValue.trim() === "") return;
+    judge(typedValue);
+  }
+
+  function submitWriting(v: "ok" | "triangle" | "ng") {
+    if (answered) return;
+    setSelfScore(v);
+    const ms = Math.min(60_000, Date.now() - startRef.current);
+    const correct = v === "ok";
+    // 書き込み型は時間を評価に使わない（設計書 5.8）
+    setPhase({ kind: "feedback", correct, chosen: v, expected: problem!.item.answer, tooFast: false });
+    onSubmit(correct, ms, v === "triangle");
+  }
+
+  // キーボード操作（1〜6、Enter、Space）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!problem) return;
+      const inInput = e.target instanceof HTMLInputElement;
+      if (answered) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onNext();
+        }
+        return;
+      }
+      if (problem.mode === "choice" && !inInput) {
+        const n = Number(e.key);
+        if (n >= 1 && n <= choices.length) {
+          e.preventDefault();
+          submitChoice(choices[n - 1]);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [choices, answered, problem?.item.id]);
+
+  if (!problem) {
+    return (
+      <div className="page page-narrow">
+        <div className="empty">
+          <p>出題できる問題がありませんでした。</p>
+          <button className="btn" onClick={onSuspend}>ホームへ戻る</button>
+        </div>
+      </div>
+    );
+  }
+
+  const progress = quiz.session.progress;
+  const total = Math.max(progress.total, answeredCount + 1);
+  const cells = Array.from({ length: total }, (_, i) => {
+    const rec = quiz.records[i];
+    if (!rec) return i === answeredCount ? "now" : "";
+    if (rec.retry) return rec.correct ? "done" : "retry";
+    return rec.correct ? "done" : "miss";
+  });
+
+  const promptParts = splitPrompt(problem.item.prompt, problem.item.answer);
+  const isLast = quiz.session.servedCount >= total && quiz.session.pendingRetries === 0;
+
+  return (
+    <div className="page quiz-shell">
+      <div className="quiz-top">
+        <button className="btn-link small" onClick={onSuspend}>中断</button>
+        <div className="progress-strip" aria-label={`${answeredCount + 1}問目 / ${total}問`}>
+          {cells.map((c, i) => (
+            <span key={i} className={`pcell ${c}`} />
+          ))}
+        </div>
+        <span className="tiny muted num">{Math.min(answeredCount + 1, total)}/{total}</span>
+        <button className="btn-link small" onClick={onToggleSound} aria-pressed={sound}>
+          音 {sound ? "オン" : "オフ"}
+        </button>
+      </div>
+
+      <div className="prompt-block">
+        <div className="prompt-label">
+          {problem.retry && <span className="chip retry">復習</span>}
+          <span className="chip">
+            {quiz.book.subject === "kanji"
+              ? quiz.dir === "fwd"
+                ? "読み → 書き"
+                : "書き → 読み"
+              : "英単語"}
+          </span>
+          <span>{levelLabel(data, quiz.book.id, problem.item.id, quiz.dir)}</span>
+        </div>
+
+        <h2 className="prompt" aria-live="polite">
+          {problem.mode === "writing" ? (
+            <>
+              {problem.item.sentence && (
+                <span className="prompt-sentence">{problem.item.sentence}</span>
+              )}
+              <span className="blank">{problem.item.reading ?? promptParts.main}</span>
+            </>
+          ) : (
+            promptParts.main
+          )}
+        </h2>
+        {problem.mode === "typed" && <p className="prompt-sub">入力して Enter</p>}
+        {problem.mode === "writing" && <p className="prompt-sub">手書きで書いてから、自分で採点します。</p>}
+      </div>
+
+      {/* ── 選択式 ── */}
+      {problem.mode === "choice" && (
+        <div className="choices" role="group" aria-label="選択肢">
+          {choices.map((c, i) => {
+            const chosen = phase.kind === "feedback" ? phase.chosen : null;
+            const cls =
+              phase.kind === "feedback"
+                ? c === problem.item.answer
+                  ? "correct"
+                  : c === chosen
+                    ? "wrong"
+                    : "dim"
+                : "";
+            return (
+              <button key={c + i} className={`choice ${cls}`} onClick={() => submitChoice(c)} disabled={answered}>
+                <span className="key">{i + 1}</span>
+                <span>{c}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ── 入力式 ── */}
+      {problem.mode === "typed" && (
+        <div className="typed-row">
+          <input
+            ref={inputRef}
+            className="typed-input"
+            value={typedValue}
+            onChange={(e) => setTypedValue(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && submitTyped()}
+            disabled={answered}
+            aria-label="答えを入力"
+            placeholder="答え"
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+          />
+          <button className="btn" onClick={submitTyped} disabled={answered || typedValue.trim() === ""}>
+            答える
+          </button>
+        </div>
+      )}
+
+      {/* ── 書き込み型（自己採点） ── */}
+      {problem.mode === "writing" && (
+        <WritingPad disabled={answered} value={selfScore} onScore={submitWriting} />
+      )}
+
+      {/* ── 判定 ── */}
+      {phase.kind === "feedback" && (
+        <div className={`verdict ${phase.correct ? "ok" : "ng"}`} role="status">
+          <span className="stamp">{phase.correct ? "○" : "×"}</span>
+          <div>
+            <div className="ans">{problem.item.answer}{problem.item.reading && problem.mode === "writing" ? `（${problem.item.reading}）` : ""}</div>
+            {problem.item.sentence && problem.mode !== "writing" && <div className="note">{problem.item.sentence}</div>}
+            <div className="note">
+              {phase.correct
+                ? "正解"
+                : phase.chosen === "triangle"
+                  ? "あやふや（誤答0.5として記録）"
+                  : phase.chosen === "ng"
+                    ? "書けなかった"
+                    : phase.chosen && phase.chosen !== "ok"
+                      ? `あなたの答え: ${phase.chosen}`
+                      : "誤答"}
+              {phase.tooFast && "　※1.2秒未満のため記録しませんでした"}
+              {problem.retry && "　復習の問題でした"}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="quiz-foot">
+        <span className="tiny muted">{quiz.book.title}</span>
+        {phase.kind === "feedback" ? (
+          <button className="btn" onClick={isLast ? onFinish : onNext}>
+            {isLast ? "結果を見る" : "次へ"}{" "}
+            <span className="tiny" style={{ opacity: 0.7 }}>Enter</span>
+          </button>
+        ) : (
+          <span className="tiny muted">
+            {problem.mode === "choice" ? "1〜6キーでも選べます" : problem.mode === "typed" ? "Enter で回答" : "○△× で自己採点"}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function splitPrompt(prompt: string, answer: string): { main: string; sentence: string | null; reading: string | null } {
+  // 漢字データは prompt=読み, sentence=例文（〔　〕入り）
+  if (prompt.includes("〔　〕") || (!prompt.includes("|") && prompt.length < 24)) {
+    return { main: prompt, sentence: null, reading: null };
+  }
+  if (prompt.includes("｜")) {
+    const [reading, sentence] = prompt.split("｜");
+    return { main: reading, sentence, reading };
+  }
+  return { main: prompt, sentence: null, reading: null };
+}
+
+function levelLabel(data: AppData, bookId: string, itemId: string, dir: string): string {
+  const p = data.progress[`${bookId}|${itemId}|${dir}`];
+  if (!p || p.asked === 0) return "はじめて";
+  if (p.level >= 3) return "定着";
+  if (p.level === 2) return "入力式";
+  if (p.err > 0) return "苦手";
+  return "練習中";
+}
+
+function WritingPad({
+  disabled,
+  value,
+  onScore,
+}: {
+  disabled: boolean;
+  value: "ok" | "triangle" | "ng" | null;
+  onScore: (v: "ok" | "triangle" | "ng") => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drawing = useRef(false);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#17242b";
+    ctx.fillStyle = "#fffdf8";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }, []);
+  const pos = (e: React.PointerEvent) => {
+    const c = canvasRef.current!;
+    const r = c.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * c.width, y: ((e.clientY - r.top) / r.height) * c.height };
+  };
+  return (
+    <div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 12, marginTop: 18 }}>
+        <canvas
+          ref={canvasRef}
+          width={640}
+          height={300}
+          style={{
+            width: "100%",
+            maxWidth: 520,
+            aspectRatio: "16 / 7.5",
+            border: "1px solid var(--rule-strong)",
+            borderRadius: 3,
+            background:
+              "linear-gradient(to right, transparent calc(50% - 0.5px), rgba(194,64,42,.25) 50%, transparent calc(50% + 0.5px)), #fffdf8",
+            touchAction: "none",
+            cursor: "crosshair",
+            margin: "0 auto",
+            display: "block",
+          }}
+          onPointerDown={(e) => {
+            if (disabled) return;
+            drawing.current = true;
+            const ctx = canvasRef.current!.getContext("2d")!;
+            const p = pos(e);
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+          }}
+          onPointerMove={(e) => {
+            if (!drawing.current || disabled) return;
+            const ctx = canvasRef.current!.getContext("2d")!;
+            const p = pos(e);
+            ctx.lineTo(p.x, p.y);
+            ctx.stroke();
+          }}
+          onPointerUp={() => (drawing.current = false)}
+          onPointerLeave={() => (drawing.current = false)}
+          aria-label="手書きキャンバス"
+        />
+      </div>
+      <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 16, flexWrap: "wrap" }}>
+        <button className="btn ghost" disabled={disabled} onClick={() => { const c = canvasRef.current!; c.getContext("2d")!.fillStyle = "#fffdf8"; c.getContext("2d")!.fillRect(0, 0, c.width, c.height); }}>消す</button>
+        <button className={`btn ${value === "ok" ? "shu" : "ghost"}`} disabled={disabled} onClick={() => onScore("ok")}>○ 書けた</button>
+        <button className={`btn ${value === "triangle" ? "shu" : "ghost"}`} disabled={disabled} onClick={() => onScore("triangle")}>△ あやふや</button>
+        <button className={`btn ${value === "ng" ? "shu" : "ghost"}`} disabled={disabled} onClick={() => onScore("ng")}>× 書けない</button>
+      </div>
+      {value && (
+        <p className="tiny muted" style={{ textAlign: "center", marginTop: 8 }}>
+          採点しました。次の問題へ進んでください。
+        </p>
+      )}
+    </div>
+  );
+}

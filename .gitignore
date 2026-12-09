@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist_test/
+.wrangler/
+.dev.vars
+*.log
+
+# ローカル確認用の一時スクリプト
+login-debug.mjs

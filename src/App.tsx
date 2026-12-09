@@ -1,0 +1,531 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppData, AnswerEvent, Book, DailyLog, Direction, Notice, ProgressEntry, UserInfo } from "./lib/types";
+import {
+  bumpDaily,
+  enqueue,
+  getProgress,
+  loadData,
+  saveData,
+  saveSession,
+  setProgress,
+  clearLocalData,
+} from "./lib/store";
+import { api, ApiError } from "./lib/api";
+import { loadBooks } from "./lib/books";
+import { useChime, useInterval } from "./lib/hooks";
+import { SetSession } from "./engine/session";
+import { toEngineState } from "./lib/quiz";
+import { QuizState } from "./lib/quizTypes";
+import { HomeView } from "./views/HomeView";
+import { SetupView } from "./views/SetupView";
+import { QuizView } from "./views/QuizView";
+import { ResultView } from "./views/ResultView";
+import { ProgressView } from "./views/ProgressView";
+import { DevicesView } from "./views/DevicesView";
+import { LoginView } from "./views/LoginView";
+import { TeacherView } from "./views/TeacherView";
+import { RankingView } from "./views/RankingView";
+
+export type RouteName =
+  | "home"
+  | "setup"
+  | "quiz"
+  | "result"
+  | "progress"
+  | "devices"
+  | "login"
+  | "teacher"
+  | "ranking";
+
+export interface Route {
+  name: RouteName;
+  bookId?: string;
+}
+
+export function App() {
+  const [route, setRoute] = useState<Route>({ name: "home" });
+  const [books, setBooks] = useState<Book[]>([]);
+  const [data, setData] = useState<AppData>(() => loadData());
+  const [user, setUser] = useState<UserInfo | null>(null);
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const [online, setOnline] = useState(true);
+  const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(null);
+  const [booting, setBooting] = useState(true);
+  const [quiz, setQuiz] = useState<QuizState | null>(null);
+  const [result, setResult] = useState<{ records: QuizState["records"]; bookTitle: string; size: number; bookId: string } | null>(null);
+  const chime = useChime(data.settings.sound);
+
+  const showToast = useCallback((text: string, err = false) => {
+    setToast({ text, err });
+    window.setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  const mutate = useCallback((fn: (d: AppData) => void, immediate = false) => {
+    setData((prev) => {
+      const next: AppData = {
+        ...prev,
+        progress: { ...prev.progress },
+        daily: { ...prev.daily },
+        queue: [...prev.queue],
+        settings: { ...prev.settings },
+      };
+      fn(next);
+      saveData(next, immediate);
+      return next;
+    });
+  }, []);
+
+  const boot = useCallback(async () => {
+    try {
+      const res = await api.bootstrap();
+      setUser(res.user);
+      setNotices(res.notices ?? []);
+      setOnline(true);
+      if (res.progress && res.progress.length > 0) {
+        mutate((d) => {
+          for (const p of res.progress!) {
+            const key = `${p.bookId}|${p.itemId}|${p.dir}`;
+            const cur = d.progress[key];
+            // 複数端末の加算に負けないよう、回数の多い側を採用
+            if (!cur || p.state.asked > cur.asked) d.progress[key] = p.state;
+          }
+        });
+      }
+    } catch {
+      setOnline(false);
+    }
+  }, [mutate]);
+
+  // 起動
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const loaded = await loadBooks();
+        if (!cancelled) setBooks(loaded);
+      } catch (e) {
+        showToast((e as Error).message, true);
+      }
+      if (cancelled) return;
+      const stale = data.activeSession && Date.now() - data.activeSession.savedAt > 86_400_000;
+      if (stale) mutate((d) => (d.activeSession = null), true);
+      setBooting(false);
+      void boot();
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 送信キュー
+  const flushing = useRef(false);
+  const flush = useCallback(async () => {
+    if (flushing.current) return;
+    const events = data.queue;
+    if (events.length === 0) return;
+    flushing.current = true;
+    try {
+      await api.sync(events);
+      const ids = new Set(events.map((e) => e.eventId));
+      mutate((d) => {
+        d.queue = d.queue.filter((e) => !ids.has(e.eventId));
+      }, true);
+      setOnline(true);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) setUser(null);
+      setOnline(false);
+    } finally {
+      flushing.current = false;
+    }
+  }, [data.queue, mutate]);
+
+  useInterval(() => void flush(), 20_000);
+
+  useEffect(() => {
+    const on = () => void flush();
+    window.addEventListener("online", on);
+    const t = window.setInterval(() => setOnline(navigator.onLine), 5000);
+    return () => {
+      window.removeEventListener("online", on);
+      window.clearInterval(t);
+    };
+  }, [flush]);
+
+  // ── セット開始 ──
+  const startSet = useCallback(
+    (bookId: string, size: number, dir: Direction, typedEnabled: boolean) => {
+      const book = books.find((b) => b.id === bookId);
+      if (!book) return;
+      const now = Date.now();
+      const candidates = book.items.map((it) => ({
+        item: {
+          id: String(it.no),
+          prompt: it.prompt,
+          answer: it.answer,
+          distractors: it.distractors,
+          sentence: it.sentence,
+          reading: it.reading,
+        },
+        state: toEngineState(getProgress(data, book.id, String(it.no), dir), String(it.no)),
+      }));
+      const session = new SetSession({ size, candidates, nowMs: now, typedEnabled, subject: book.subject, dir });
+      mutate((d) => {
+        d.lastBookId = book.id;
+        d.settings.dir = dir;
+        d.settings.typedEnabled = typedEnabled;
+      });
+      setQuiz({
+        book,
+        size,
+        dir,
+        typedEnabled,
+        session,
+        current: session.next(),
+        startedAt: now,
+        records: [],
+        servedIds: [],
+      });
+      setResult(null);
+      setRoute({ name: "quiz" });
+    },
+    [books, data, mutate],
+  );
+
+  const resume = useCallback(() => {
+    const s = data.activeSession;
+    if (!s) return;
+    const book = books.find((b) => b.id === s.bookId);
+    if (!book) return;
+    const candidates = book.items.map((it) => ({
+      item: { id: String(it.no), prompt: it.prompt, answer: it.answer, distractors: it.distractors, sentence: it.sentence, reading: it.reading },
+      state: toEngineState(getProgress(data, book.id, String(it.no), s.dir), String(it.no)),
+    }));
+    const session = new SetSession({ size: s.size, candidates, nowMs: Date.now(), typedEnabled: s.typedEnabled, subject: book.subject, dir: s.dir });
+    session.restore({
+      servedIds: s.servedIds,
+      retries: s.retries,
+      retryCount: s.retryCount,
+      extended: s.extended,
+      initialServed: s.records.filter((r) => !r.retry).length,
+    });
+    const current = session.next();
+    if (!current) {
+      mutate((d) => (d.activeSession = null), true);
+      showToast("前回のセットは完了していました");
+      return;
+    }
+    setQuiz({
+      book,
+      size: s.size,
+      dir: s.dir,
+      typedEnabled: s.typedEnabled,
+      session,
+      current,
+      startedAt: Date.now(),
+      records: s.records.map((r) => ({ ...r, no: Number(r.itemId) })),
+      servedIds: s.servedIds,
+    });
+    setRoute({ name: "quiz" });
+  }, [data, books, mutate, showToast]);
+
+  // ── 解答 ──
+  const submitAnswer = useCallback(
+    (correct: boolean, ms: number, partial = false) => {
+      if (!quiz || !quiz.current) return;
+      const problem = quiz.current;
+      const state = toEngineState(getProgress(data, quiz.book.id, problem.item.id, quiz.dir), problem.item.id);
+      const outcome = quiz.session.answer(problem, state, correct, ms, partial);
+      const ev: AnswerEvent = {
+        eventId: crypto.randomUUID(),
+        bookId: quiz.book.id,
+        itemId: problem.item.id,
+        dir: quiz.dir,
+        mode: problem.mode,
+        correct,
+        ms,
+        retry: problem.retry,
+        clientAt: Date.now(),
+      };
+      mutate((d) => {
+        setProgress(d, quiz.book.id, problem.item.id, quiz.dir, outcome.nextState);
+        bumpDaily(d, ev);
+        enqueue(d, ev);
+      });
+      const rec = {
+        itemId: problem.item.id,
+        no: Number(problem.item.id),
+        prompt: problem.item.prompt,
+        answer: problem.item.answer,
+        reading: problem.item.reading,
+        mode: problem.mode,
+        retry: problem.retry,
+        correct,
+        ms,
+      };
+      setQuiz((q) =>
+        q ? { ...q, records: [...q.records, rec], servedIds: [...q.servedIds, problem.item.id] } : q,
+      );
+    },
+    [quiz, data, mutate],
+  );
+
+  const advance = useCallback(() => {
+    setQuiz((q) => {
+      if (!q) return q;
+      const next = q.session.next();
+      return { ...q, current: next, startedAt: Date.now() };
+    });
+  }, []);
+
+  // セット終了
+  useEffect(() => {
+    if (route.name !== "quiz" || !quiz) return;
+    if (quiz.current === null && quiz.records.length > 0) {
+      setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id });
+      setRoute({ name: "result" });
+      mutate((d) => (d.activeSession = null), true);
+      chime("clear");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quiz?.current, route.name]);
+
+  const suspend = useCallback(
+    (quit = false) => {
+      if (!quiz) {
+        setRoute({ name: "home" });
+        return;
+      }
+      if (quit || quiz.records.length === 0) {
+        mutate((d) => (d.activeSession = null), true);
+      } else {
+        const snap = quiz.session.snapshot();
+        mutate(
+          (d) =>
+            (d.activeSession = {
+              bookId: quiz.book.id,
+              size: quiz.size,
+              dir: quiz.dir,
+              typedEnabled: quiz.typedEnabled,
+              savedAt: Date.now(),
+              servedIds: snap.servedIds,
+              retries: snap.retries,
+              retryCount: snap.retryCount,
+              extended: snap.extended,
+              records: quiz.records.map((r) => ({
+                itemId: r.itemId,
+                mode: r.mode,
+                retry: r.retry,
+                correct: r.correct,
+                ms: r.ms,
+                prompt: r.prompt,
+                answer: r.answer,
+              })),
+            }),
+          true,
+        );
+      }
+      setQuiz(null);
+      setRoute({ name: "home" });
+    },
+    [quiz, mutate],
+  );
+
+  const logout = useCallback(async () => {
+    try {
+      await api.logout();
+    } catch {
+      /* オフラインでも端末側は消す */
+    }
+    setUser(null);
+    const fresh = clearLocalData();
+    setData(fresh);
+    saveData(fresh, true);
+    showToast("ログアウトしました");
+    setRoute({ name: "home" });
+  }, [showToast]);
+
+  const navigate = useCallback(
+    (r: Route) => {
+      if (route.name === "quiz" && r.name !== "quiz") {
+        if (!window.confirm("学習中です。中断して移動しますか？（ここまでの解答は保存されます）")) return;
+        suspend();
+      }
+      setRoute(r);
+    },
+    [route.name, suspend],
+  );
+
+  const me = user;
+  const nav = useMemo(
+    () => [
+      { id: "home" as const, label: "ホーム" },
+      { id: "progress" as const, label: "記録" },
+      { id: "ranking" as const, label: "ランキング" },
+      ...(me?.role === "teacher" || me?.role === "admin" ? [{ id: "teacher" as const, label: "教員" }] : []),
+    ],
+    [me],
+  );
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <a
+          className="brand"
+          href="/"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate({ name: "home" });
+          }}
+        >
+          <span className="seal" aria-hidden>
+            練
+          </span>
+          <span>
+            <span className="brand-name">テスト等練習</span>
+            <br />
+            <span className="brand-sub">SHORT DAILY DRILL</span>
+          </span>
+        </a>
+        <nav aria-label="主要メニュー">
+          {nav.map((n) => (
+            <button
+              key={n.id}
+              className="navlink"
+              aria-current={route.name === n.id ? "page" : undefined}
+              onClick={() => navigate({ name: n.id })}
+            >
+              {n.label}
+            </button>
+          ))}
+          <button className="navlink" aria-current={route.name === "devices" ? "page" : undefined} onClick={() => navigate({ name: "devices" })}>
+            端末
+          </button>
+          {me ? (
+            <button className="navlink" onClick={() => void logout()} title={me.name}>
+              ログアウト
+            </button>
+          ) : (
+            <button className="navlink" aria-current={route.name === "login" ? "page" : undefined} onClick={() => navigate({ name: "login" })}>
+              ログイン
+            </button>
+          )}
+        </nav>
+      </header>
+
+      <main>
+        {route.name === "home" && (
+          <HomeView
+            books={books}
+            data={data}
+            user={me}
+            notices={notices}
+            online={online}
+            queueCount={data.queue.length}
+            booting={booting}
+            onOpenBook={(id) => navigate({ name: "setup", bookId: id })}
+            onResume={resume}
+            onNavigate={navigate}
+            onDismissNotices={() => setNotices([])}
+          />
+        )}
+
+        {route.name === "setup" && (
+          <SetupView
+            book={books.find((b) => b.id === route.bookId) ?? null}
+            data={data}
+            onStart={startSet}
+            onBack={() => navigate({ name: "home" })}
+          />
+        )}
+
+        {route.name === "quiz" && quiz && (
+          <QuizView
+            quiz={quiz}
+            data={data}
+            sound={data.settings.sound}
+            onSubmit={submitAnswer}
+            onNext={advance}
+            onSuspend={() => {
+              if (window.confirm("中断してホームへ戻りますか？（続きから再開できます）")) suspend();
+            }}
+            onFinish={() => {
+              setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id });
+              setRoute({ name: "result" });
+              mutate((d) => (d.activeSession = null), true);
+            }}
+            onToggleSound={() => mutate((d) => (d.settings.sound = !d.settings.sound))}
+          />
+        )}
+
+        {route.name === "result" && result && (
+          <ResultView
+            result={result}
+            onHome={() => {
+              setQuiz(null);
+              navigate({ name: "home" });
+            }}
+            onAgain={() => {
+              const size = result.size;
+              const book = books.find((b) => b.id === result.bookId);
+              setQuiz(null);
+              if (book) startSet(book.id, size, data.settings.dir, data.settings.typedEnabled);
+            }}
+            onWeak={() => {
+              setQuiz(null);
+              navigate({ name: "progress" });
+            }}
+          />
+        )}
+
+        {route.name === "progress" && <ProgressView books={books} data={data} onOpenBook={(id) => navigate({ name: "setup", bookId: id })} />}
+
+        {route.name === "devices" && (
+          <DevicesView
+            user={me}
+            data={data}
+            online={online}
+            onClearLocal={() => {
+              if (!window.confirm("この端末に保存した未送信の解答と学習中データを消します。よろしいですか？")) return;
+              mutate((d) => {
+                d.queue = [];
+                d.activeSession = null;
+              }, true);
+              showToast("端末内のデータを消しました");
+            }}
+            onLogout={() => void logout()}
+            onLogin={() => navigate({ name: "login" })}
+          />
+        )}
+
+        {route.name === "login" && (
+          <LoginView
+            onSuccess={(u) => {
+              setUser(u);
+              void boot();
+              setRoute({ name: "home" });
+            }}
+            onGuest={() => setRoute({ name: "home" })}
+          />
+        )}
+
+        {route.name === "teacher" && <TeacherView />}
+
+        {route.name === "ranking" && <RankingView online={online} user={me} localDaily={data.daily} />}
+      </main>
+
+      <footer className="footer">
+        <span>テスト等練習サイト P1（設計書 第7版）</span>
+        <span>{online ? "オンライン" : "オフライン（解答は端末に保存、復帰後に送信）"}</span>
+        {data.queue.length > 0 && <span className="badge local">未送信 {data.queue.length}件</span>}
+        <span style={{ marginLeft: "auto" }}>外部フォント・外部URLなし</span>
+      </footer>
+
+      {toast && (
+        <div className={`toast ${toast.err ? "err" : ""}`} role="status">
+          {toast.text}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,94 @@
+import { QuizRecord } from "../lib/quizTypes";
+
+interface Props {
+  result: { records: QuizRecord[]; bookTitle: string; size: number };
+  onHome: () => void;
+  onAgain: () => void;
+  onWeak: () => void;
+}
+
+export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
+  const initial = result.records.filter((r) => !r.retry);
+  const firstCorrect = initial.filter((r) => r.correct).length;
+  const rate = initial.length > 0 ? Math.round((firstCorrect / initial.length) * 100) : 0;
+  const wrongs = initial.filter((r) => !r.correct);
+  const reviewed = result.records.filter((r) => r.retry && r.correct);
+  // 1.2秒未満は連打として記録対象外（設計書 5.7）。平均にも入れない
+  const timed = initial.filter((r) => r.mode !== "writing" && r.ms >= 1200);
+  const avgMs = timed.length > 0 ? Math.round(timed.reduce((s, r) => s + r.ms, 0) / timed.length) : 0;
+  const discarded = initial.filter((r) => r.mode !== "writing" && r.ms < 1200).length;
+
+  return (
+    <div className="page page-narrow">
+      <div className="kicker">結果</div>
+      <h1>{result.bookTitle}</h1>
+
+      <div className="score-hero">
+        <div>
+          <div className="big num">{firstCorrect}</div>
+          <div className="tiny muted">初回正答</div>
+        </div>
+        <div className="den num">/ {initial.length}</div>
+        <div className="msg">
+          <b style={{ fontSize: 20 }}>{rate}%</b>
+          <br />
+          <span className="small">
+            {timed.length > 0 ? `平均 ${(avgMs / 1000).toFixed(1)} 秒 / 問` : "時間の記録なし"}
+          </span>
+        </div>
+      </div>
+
+      {discarded > 0 && (
+        <p className="small" style={{ marginTop: 10, color: "var(--ink-faint)" }}>
+          {discarded}問は1.2秒未満のため、記録に含めていません。
+        </p>
+      )}
+
+      {reviewed.length > 0 && (
+        <p className="small" style={{ marginTop: 14, color: "var(--matcha)" }}>
+          復習で {reviewed.length} 問 正解しました（初回の成績には含めません）。
+        </p>
+      )}
+
+      <div style={{ marginTop: 26 }}>
+        <div className="rule-head" style={{ marginBottom: 4 }}>
+          <h2>間違えた問題</h2>
+          <span className="tiny muted">{wrongs.length}問</span>
+        </div>
+        {wrongs.length === 0 ? (
+          <div className="empty" style={{ marginTop: 14 }}>
+            全問正解です。次のセットに進みましょう。
+          </div>
+        ) : (
+          <table className="wrong-table">
+            <thead>
+              <tr>
+                <th style={{ width: 64 }}>No.</th>
+                <th>問題</th>
+                <th style={{ width: 120 }}>正解</th>
+              </tr>
+            </thead>
+            <tbody>
+              {wrongs.map((r) => (
+                <tr key={r.itemId}>
+                  <td className="num muted">{r.no}</td>
+                  <td className="q">{r.prompt}</td>
+                  <td className="a">{r.answer}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div style={{ display: "flex", gap: 10, marginTop: 30, flexWrap: "wrap" }}>
+        <button className="btn shu" onClick={onAgain}>もう1セット</button>
+        <button className="btn ghost" onClick={onWeak}>苦手一覧を見る</button>
+        <button className="btn ghost" onClick={onHome}>ホーム</button>
+      </div>
+      <p className="tiny muted" style={{ marginTop: 14 }}>
+        間違えた問題は、次のセットでも優先して出題されます。
+      </p>
+    </div>
+  );
+}
