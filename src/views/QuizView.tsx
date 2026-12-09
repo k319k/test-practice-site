@@ -110,6 +110,24 @@ export function QuizView({ quiz, data, sound, onSubmit, onNext, onSuspend, onFin
     onSubmit(false, ms, false, true);
   }
 
+  // 判定帯が画面下の固定バーに隠れるぶんだけ、最小限スクロールする。
+  // 問題文がヘッダーに隠れない範囲に限る（デザイン監査の高1・高2を両立）
+  useEffect(() => {
+    if (phase.kind !== "feedback") return;
+    const id = window.setTimeout(() => {
+      const v = document.querySelector(".verdict");
+      const f = document.querySelector(".quiz-foot");
+      const p = document.querySelector(".prompt");
+      const head = document.querySelector(".topbar");
+      if (!v || !f || !p) return;
+      const over = v.getBoundingClientRect().bottom - f.getBoundingClientRect().top + 8;
+      if (over <= 0) return;
+      const limit = Math.max(0, p.getBoundingClientRect().top - (head?.getBoundingClientRect().bottom ?? 0) - 4);
+      window.scrollBy(0, Math.min(over, limit));
+    }, 30);
+    return () => window.clearTimeout(id);
+  }, [phase.kind]);
+
   // キーボード操作（1〜6、Enter、Space）
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

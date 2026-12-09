@@ -460,6 +460,12 @@ export function App() {
     [route.name, suspend],
   );
 
+  // 画面を移ったら先頭から見せる。セット設定を下までスクロールしたまま出題に入ると、
+  // 問題文がヘッダーの裏に隠れる（デザイン監査の高1）
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [route.name]);
+
   const me = user;
   const nav = useMemo(
     () => [

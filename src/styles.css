@@ -113,7 +113,7 @@ h3 { font-size: 17px; }
 /* 出題中の小さい操作（中断・音・わからない）は指で押せる高さ44pxを確保する（4.2 / デザイン監査） */
 .btn-link.small { min-height: 44px; display: inline-flex; align-items: center; padding: 0 8px; margin: 0 -8px; }
 /* お知らせの閉じるなど、指で押す小さなリンクは当たり判定を広げる（設計書4章: 押しやすさ） */
-.btn-link.tap { padding: 9px 8px; min-height: 36px; display: inline-flex; align-items: center; }
+.btn-link.tap { padding: 9px 8px; min-height: 44px; display: inline-flex; align-items: center; }
 
 /* ── カード・罫線ブロック ─────────────────── */
 .sheet {
@@ -233,7 +233,9 @@ h3 { font-size: 17px; }
 .choice.correct .key { border-color: var(--matcha); color: var(--matcha); }
 .choice.wrong { border-color: var(--shu); background: var(--shu-soft); }
 .choice.wrong .key { border-color: var(--shu); color: var(--shu); }
-.choice.dim { opacity: 0.55; }
+/* 判定後に選ばなかった選択肢。透明にすると文字が 3:1 台まで落ちるので、
+   文字は --ink-soft（4.9:1）のまま、枠だけ控えめにする（デザイン監査の低4） */
+.choice.dim { color: var(--ink-soft); border-color: var(--rule); }
 .choice:disabled { cursor: default; }
 
 .typed-row { display: flex; gap: 10px; margin-top: 24px; }
@@ -355,6 +357,22 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 }
 
 /* 縦が短い端末（667px など）でも、判定と「次へ」が近くなるように詰める */
+/* 812px や 740px の端末では、判定帯を出すと「次へ」が画面外に出る。
+   画面下に固定し、本文側に逃げ場を作る（デザイン監査の高2）。
+   sticky だと判定帯に重なるため fixed にした。 */
+@media (max-height: 900px) and (max-width: 560px) {
+  .quiz-foot {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: 0; width: min(720px, 100%); z-index: 20;
+    background: var(--paper);
+    padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
+    margin-top: 0;
+    box-shadow: 0 -1px 0 var(--rule);
+  }
+  /* 固定した帯のぶん、本文が隠れないように下を空ける */
+  .quiz-shell { padding-bottom: 84px; }
+}
+
 @media (max-height: 760px) {
   .quiz-shell { padding-bottom: 10px; }
   .prompt-block { padding-top: 10px; padding-bottom: 2px; }
