@@ -34,7 +34,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
 
   if (!book) {
     return (
-      <div className="page page-narrow">
+      <div className="page page-narrow setup-page">
         <p>教材が見つかりません。</p>
         <button className="btn" onClick={onBack}>ホームへ戻る</button>
       </div>
@@ -45,7 +45,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
   const targetCount = selected ? [...selected].reduce((sum, idx) => sum + (groups[idx]?.items.length ?? 0), 0) : book.items.length;
 
   return (
-    <div className="page page-narrow">
+    <div className="page page-narrow setup-page">
       <button className="btn-link small" onClick={onBack}>← ホーム</button>
       <div className="kicker" style={{ marginTop: 14 }}>セット設定</div>
       <h1>{book.title}</h1>
