@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyAnswer, computeWeight, normalizeReading, normalizeWord, parseNumberLoose } from "../src/engine/scoring";
+import { applyAnswer, computeWeight, modeForItem, normalizeReading, normalizeWord, parseNumberLoose } from "../src/engine/scoring";
+import { SetSession } from "../src/engine/session";
 import { emptyState, ItemState } from "../src/engine/types";
 
 const NOW = Date.parse("2026-12-09T00:00:00Z");
@@ -110,5 +111,130 @@ describe("正規化", () => {
   it("分数と小数の同値", () => {
     expect(parseNumberLoose("1/2")).toBe(0.5);
     expect(parseNumberLoose("0.5")).toBe(0.5);
+  });
+});
+
+describe("再出題（設計書 5.4 / 5.8）", () => {
+  function makeSession(size: number, seed = 42) {
+    let s = seed;
+    const rng = () => {
+      s = (s * 1103515245 + 12345) % 2147483648;
+      return s / 2147483648;
+    };
+    const items = Array.from({ length: 30 }, (_, i) => ({
+      item: { id: String(i + 1), prompt: `p${i + 1}`, answer: `a${i + 1}` },
+      state: emptyState(),
+    }));
+    return new SetSession({ size, candidates: items, nowMs: NOW, typedEnabled: false, rng });
+  }
+
+  it("誤答は2〜4問後に再出題される", () => {
+    const s = makeSession(10);
+    const served: Array<{ id: string; retry: boolean }> = [];
+    for (let i = 0; i < 30; i++) {
+      const p = s.next();
+      if (!p) break;
+      s.answer(p, emptyState(), i !== 0, 3000);
+      served.push({ id: p.item.id, retry: p.retry });
+    }
+    const first = served[0].id;
+    const retryIdx = served.findIndex((x, i) => i > 0 && x.retry && x.id === first);
+    expect(retryIdx).toBeGreaterThanOrEqual(2);
+    expect(retryIdx).toBeLessThanOrEqual(4);
+  });
+
+  it("同じ問題は最大2回まで再出題される", () => {
+    const s = makeSession(5);
+    const served: Array<string> = [];
+    let wrongId: string | null = null;
+    for (let i = 0; i < 30; i++) {
+      const p = s.next();
+      if (!p) break;
+      if (!p.retry && wrongId === null) wrongId = p.item.id;
+      s.answer(p, emptyState(), p.item.id !== wrongId, 3000);
+      served.push(p.item.id);
+    }
+    expect(served.filter((id) => id === wrongId).length).toBe(3); // 初回1 + 再2
+  });
+
+  it("△（あやふや）は再出題1回まで", () => {
+    const s = makeSession(5);
+    let target: string | null = null;
+    const served: Array<string> = [];
+    for (let i = 0; i < 30; i++) {
+      const p = s.next();
+      if (!p) break;
+      if (!p.retry && target === null) target = p.item.id;
+      // 対象だけ△（correct=false, partial=true）
+      const isTarget = p.item.id === target;
+      s.answer(p, emptyState(), !isTarget, 3000, isTarget);
+      served.push(p.item.id);
+    }
+    expect(served.filter((id) => id === target).length).toBe(2); // 初回1 + 再1
+  });
+
+  it("誤答が最後の問題でも、セットが最大2問まで延長される", () => {
+    const s = makeSession(5);
+    let count = 0;
+    for (let i = 0; i < 30; i++) {
+      const p = s.next();
+      if (!p) break;
+      count++;
+      s.answer(p, emptyState(), count !== 5, 3000);
+    }
+    expect(count).toBe(6);
+  });
+});
+
+describe("書き込み型（設計書 5.8）", () => {
+  it("○は正解数に加算し、誤答（err）は増やさない", () => {
+    const s = state({ asked: 3, correct: 2, err: 1 });
+    const next = applyAnswer({ state: s, mode: "writing", correct: true, ms: 900, isRetry: false }, NOW);
+    expect(next.asked).toBe(4);
+    expect(next.correct).toBe(3);
+    expect(next.err).toBe(1);
+  });
+
+  it("△は正解数に加算せず、誤答0.5として記録する", () => {
+    const s = state({ asked: 3, correct: 2, err: 0 });
+    const next = applyAnswer({ state: s, mode: "writing", correct: false, ms: 900, isRetry: false, partial: true }, NOW);
+    expect(next.err).toBe(0.5);
+    expect(next.correct).toBe(2);
+    expect(next.asked).toBe(4);
+  });
+
+  it("×は誤答1として記録する", () => {
+    const s = state({ asked: 3, err: 0 });
+    const next = applyAnswer({ state: s, mode: "writing", correct: false, ms: 900, isRetry: false }, NOW);
+    expect(next.err).toBe(1);
+  });
+
+  it("時間は評価に使わない（1.2秒未満でもmsEmaを変えない）", () => {
+    const s = state({ asked: 3, msEma: 2500 });
+    const next = applyAnswer({ state: s, mode: "writing", correct: true, ms: 200, isRetry: false }, NOW);
+    expect(next.msEma).toBe(2500);
+  });
+
+  it("習熟段階を動かさない", () => {
+    const s = state({ asked: 3, level: 1, streak: 1 });
+    const next = applyAnswer({ state: s, mode: "writing", correct: true, ms: 900, isRetry: false }, NOW);
+    expect(next.level).toBe(1);
+    expect(next.streak).toBe(0);
+  });
+});
+
+describe("出題方式（設計書 6.3）", () => {
+  it("漢字の読み→書きは書き込み型", () => {
+    expect(modeForItem("kanji", "fwd", 0, true)).toBe("writing");
+    expect(modeForItem("kanji", "fwd", 3, true)).toBe("writing");
+  });
+  it("漢字の書き→読みは入力式（入力オフなら選択）", () => {
+    expect(modeForItem("kanji", "rev", 0, true)).toBe("typed");
+    expect(modeForItem("kanji", "rev", 0, false)).toBe("choice");
+  });
+  it("英単語は習熟段階で選択→入力", () => {
+    expect(modeForItem("english", "fwd", 1, true)).toBe("choice");
+    expect(modeForItem("english", "fwd", 2, true)).toBe("typed");
+    expect(modeForItem("english", "fwd", 1, false)).toBe("choice");
   });
 });

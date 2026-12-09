@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { execSync } from "node:child_process";
 
 const BASE = process.env.BASE ?? "http://localhost:8787";
 const shots = process.env.SHOTS ?? "/tmp/opencode/shots";
@@ -10,6 +11,19 @@ const check = (name, cond, extra = "") => {
     console.log(`FAIL ${name} ${extra}`);
   }
 };
+
+// ローカルで回すときだけ、メール送信のレート制限（1時間3回）を消す。
+// 本番URLに対しては実行しない（データを触らない）。
+if (BASE.includes("localhost") || BASE.includes("127.0.0.1")) {
+  try {
+    execSync(
+      'npx wrangler d1 execute test-practice-site --local --command="delete from rate_limits;"',
+      { stdio: "ignore", cwd: process.cwd() },
+    );
+  } catch {
+    console.log("NOTE: レート制限のリセットに失敗しました（既に上限ならログインで429になります）");
+  }
+}
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "ja-JP" });

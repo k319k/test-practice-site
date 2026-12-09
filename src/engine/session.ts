@@ -133,9 +133,13 @@ export class SetSession {
     );
 
     let retryScheduled = false;
-    if (!problem.retry && !correct) {
+    // 設計書 5.4: 誤答は2〜4問後に再出題し、同一セット内で最大2回。
+    // 初回だけでなく、再出題でまた誤答したときも次の再出題を予約する。
+    // 5.8: 書き込み型の△（あやふや）は再出題1回まで、×は2回まで。
+    if (!correct) {
       const times = this.retryCount.get(problem.item.id) ?? 0;
-      if (times < 2) {
+      const maxRetries = partial ? 1 : 2;
+      if (times < maxRetries) {
         this.retryCount.set(problem.item.id, times + 1);
         this.retries.push({
           itemId: problem.item.id,
