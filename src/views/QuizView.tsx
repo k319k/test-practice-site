@@ -178,7 +178,7 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
 
   return (
     <div className={`page quiz-shell ${phase.kind === "feedback" ? "has-feedback" : ""}`}>
-      {/* 出題中に出すのは進捗・問題・答える場所の3つだけ（docs/DESIGN.md §6） */}
+      {/* 出題中に出すのは進捗・問題・答える場所の3つだけ（DESIGN.md §6） */}
       <div className="quiz-top">
         <button className="btn-link small" onClick={onSuspend}>中断</button>
         <div className="progress-bar" aria-label={`${counted + 1}問目 / ${total}問`}>

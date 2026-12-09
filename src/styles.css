@@ -1,5 +1,5 @@
 :root {
-  /* 色は docs/DESIGN.md §2 が正。Duolingo の設計を青にしたもの */
+  /* 色は DESIGN.md §2 が正。Duolingo の設計を青にしたもの */
   --paper: #f7fbff;
   --paper-2: #eef8ff;
   --paper-3: #ddf4ff;
