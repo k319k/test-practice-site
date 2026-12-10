@@ -287,7 +287,9 @@ a { color: var(--ai); text-underline-offset: 3px; }
 @media (max-width: 560px) {
   .tabbar { display: flex; }
   .app > main { padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
-  .footer { display: none; }
+  /* 下タブと二重にならないよう、狭い画面ではフッターを出さない。
+     .footer の display:flex は後ろで定義されるので、要素指定で勝たせる */
+  .app > .footer { display: none; }
 }
 
 .page { width: 100%; padding: 20px 20px 40px; }
