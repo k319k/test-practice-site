@@ -82,10 +82,8 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
 
   return (
     <div className="page home-page">
-      <h1 className="home-greeting">
-        {greeting()}{user ? `、${user.nickname ?? user.name}さん` : "。ゲストです"}
-      </h1>
-      {/* 参照のホームと同じ並び。案内 → 開始 → 統計2枚 → 教科タイル */}
+      {/* 参照のホームと同じ並び。案内 → 開始 → 統計2枚 → 教科タイル。
+          見出しはヘッダーの「テスト等練習サイト」1つだけ（h1 を重ねない） */}
       {!online && (
         <div className="notice" style={{ marginTop: 0 }}>
           オフラインです。解答はこの端末に保存され、つながったときにまとめて送信します。
@@ -229,13 +227,6 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
       </div>
     </div>
   );
-}
-
-function greeting() {
-  const h = new Date().getHours();
-  if (h < 11) return "おはよう";
-  if (h < 17) return "こんにちは";
-  return "こんばんは";
 }
 
 function roman(n: number) {

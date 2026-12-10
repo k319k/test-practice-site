@@ -36,6 +36,17 @@ page.on("pageerror", (e) => {
   console.log("PAGE ERROR:", e.message);
 });
 
+/** 参照の導線: 右上の歯車 → 設定シート → 行き先。下タブが出る幅では直接押せる */
+async function openViaSettings(name) {
+  const tab = page.locator(".tab", { hasText: name }).first();
+  if (await tab.isVisible().catch(() => false)) {
+    await tab.click();
+    return;
+  }
+  await page.locator(".icon-btn").last().click();
+  await page.locator(".sheet-link", { hasText: name }).first().click();
+}
+
 async function playSet(maxSteps = 40) {
   for (let i = 0; i < maxSteps; i++) {
     if (await page.locator(".score-hero").count()) return true;
@@ -74,7 +85,8 @@ await page.goto(BASE, { waitUntil: "networkidle" });
 
 await page.waitForSelector("h1");
 check("home renders app title", (await page.title()).includes("テスト等練習"));
-check("home shows greeting", /おはよう|こんにちは|こんばんは/.test(await page.locator("h1").first().innerText()));
+check("header shows site title", (await page.locator("h1.app-title").innerText()).includes("テスト等練習サイト"));
+check("header has trophy and gear", (await page.locator(".icon-btn").count()) === 2);
 check("home lists books", (await page.locator(".book-row").count()) >= 5);
 check("home has stat strip", (await page.locator(".stat-pair .stat").count()) === 2);
 check("home has subject tiles", (await page.locator(".subject-tile").count()) === 4);
@@ -111,14 +123,14 @@ const done = await playSet();
 check("result screen shows score", done);
 await page.screenshot({ path: `${shots}/05-result.png`, fullPage: true });
 
-await page.getByRole("button", { name: "記録" }).first().click();
+await openViaSettings("記録");
 await page.waitForSelector(".bar-chart", { timeout: 8000 });
 check("progress shows chart", await page.locator(".bar-chart").isVisible());
 await page.screenshot({ path: `${shots}/06-progress.png`, fullPage: true });
 
-await page.getByRole("button", { name: "ランキング" }).first().click();
+await page.locator(".icon-trophy").click();
 await page.waitForTimeout(800);
-check("ranking page opens", (await page.locator("h1").first().innerText()).includes("ランキング"));
+check("ranking page opens", (await page.locator("main h1").first().innerText()).includes("ランキング"));
 await page.screenshot({ path: `${shots}/07-ranking.png`, fullPage: true });
 
 await page.getByRole("button", { name: "ログイン" }).first().click();
@@ -133,15 +145,17 @@ await page.waitForSelector(".code-input");
 await page.locator(".code-input").fill(devCode);
 await page.locator("#login-submit").click();
 await page.waitForTimeout(1500);
-check("login through demo code", (await page.locator(".navlink", { hasText: "ログアウト" }).count()) === 1);
+await page.locator(".icon-btn").last().click();
+check("login through demo code", (await page.locator(".sheet-link", { hasText: "ログアウト" }).count()) === 1);
+await page.locator(".sheet-head .icon-btn").click();
 await page.screenshot({ path: `${shots}/08-loggedin.png`, fullPage: true });
 
-await page.getByRole("button", { name: "端末" }).click();
+await openViaSettings("端末");
 await page.waitForSelector("h1");
 check("devices page shows current device", (await page.locator(".badge.sync").count()) >= 1 || (await page.getByText("この端末").count()) >= 1);
 await page.screenshot({ path: `${shots}/09-devices.png`, fullPage: true });
 
-await page.getByRole("button", { name: "ホーム" }).first().click();
+await openViaSettings("ホーム");
 await page.waitForSelector(".book-row");
 await page.locator(".book-row", { hasText: "漢字テスト" }).first().click();
 await page.waitForSelector(".seg");
@@ -153,9 +167,9 @@ check("writing has self score buttons", (await page.getByRole("button", { name: 
 await page.screenshot({ path: `${shots}/10-writing.png`, fullPage: true });
 
 // T1: 教員は監査ログを見られる。生徒は見られない（403）
-await page.getByRole("button", { name: "ログアウト" }).first().click();
+await openViaSettings("ログアウト");
 await page.waitForTimeout(600);
-await page.getByRole("button", { name: "ログイン" }).first().click();
+await page.locator(".topbar-login").click();
 await page.waitForSelector(".login-grid");
 await page.locator('input[type="email"]').first().fill("demo.teacher@example.com");
 const tCodePromise = page.waitForResponse((r) => r.url().includes("/api/auth/email/start") && r.request().method() === "POST");
@@ -166,7 +180,7 @@ await page.waitForSelector(".code-input");
 await page.locator(".code-input").fill(tCode);
 await page.locator("#login-submit").click();
 await page.waitForTimeout(1500);
-await page.getByRole("button", { name: "教員" }).click();
+await openViaSettings("教員");
 await page.waitForSelector("text=閲覧の記録（監査ログ）", { timeout: 8000 });
 await page.waitForTimeout(800);
 const auditRows = await page.locator(".panel", { hasText: "閲覧の記録（監査ログ）" }).locator("tbody tr").count();

@@ -166,45 +166,130 @@ a { color: var(--ai); text-underline-offset: 3px; }
 .app > main { width: 100%; max-width: 600px; margin: 0 auto; flex: 1 0 auto; display: flex; flex-direction: column; }
 
 /* ── ヘッダー ─────────────────────────────── */
+/* 参照のヘッダーは「タイトル＋名前／ログイン」の左、右上にアイコン2つ。
+   タブ行は持たない（行き先はスマホの下タブと設定シート） */
 .topbar {
   position: sticky; top: 0; z-index: 20;
-  display: flex; align-items: center; gap: 14px;
-  padding: 12px 20px;
   background: var(--topbar);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--rule);
+  padding: 10px 20px;
 }
-.brand { display: flex; align-items: center; gap: 10px; min-height: 44px; text-decoration: none; color: var(--ink); }
-.seal {
-  width: 34px; height: 34px; display: grid; place-items: center;
-  background: var(--blue); color: #fff;
-  font-family: var(--sans); font-weight: 700; font-size: 18px; line-height: 1;
-  border-radius: 10px;
+.topbar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.topbar-title { flex: 1; min-width: 0; }
+.app-title {
+  font-size: 17px; font-weight: 700; line-height: 1.35; letter-spacing: 0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.brand-name { font-family: var(--sans); font-weight: 700; font-size: 16px; letter-spacing: 0.01em; }
-.brand-sub { font-size: 10px; color: var(--ink-faint); letter-spacing: 0.14em; white-space: nowrap; }
-.topbar nav { margin-left: auto; display: flex; gap: 2px; align-items: center; flex-wrap: nowrap; justify-content: flex-end; min-width: 0; }
-.navlink {
-  /* 幅も44pxを下回らせない。320 で「記録」30px・「端末」30px だった（監査12回目・高3） */
-  min-height: 44px; min-width: 44px; justify-content: center;
-  display: inline-flex; align-items: center;
-  background: none; border: 0; padding: 7px var(--nav-pad-x, 10px); border-radius: var(--radius);
-  color: var(--ink-faint); font-size: 13.5px; font-weight: 600; white-space: nowrap;
+.topbar-sub { margin-top: 1px; font-size: 11px; font-weight: 700; line-height: 1.5; }
+.topbar-user {
+  color: var(--ink-faint); display: inline-block;
+  max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.navlink:hover { background: var(--paper-2); color: var(--ink); }
-.navlink[aria-current="page"] { color: var(--blue-ink); background: var(--blue-pale); }
-/* テーマ切替は幅を固定する。文字数で折り返し位置が変わると、狭い画面で
-   下の要素の位置がずれて「はじめる」が画面外に出る（実測 320×640 で 8px） */
-.themetoggle { min-width: 44px; justify-content: center; gap: 0; padding: 7px 8px; font-size: 13.5px; line-height: 1; }
+.topbar-login {
+  background: none; border: 0; padding: 0; min-height: 22px;
+  color: var(--blue-ink); font-size: 11px; font-weight: 700; text-decoration: underline;
+}
+.topbar-icons { display: flex; align-items: center; gap: 4px; flex: none; }
+/* 右上のアイコンは 44×44 の当たり判定。見た目は角丸の面 */
+.icon-btn {
+  display: grid; place-items: center;
+  width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--radius);
+  background: none; color: var(--ink-faint);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.icon-btn:hover { background: var(--paper-2); color: var(--ink); }
+.icon-btn[aria-current="page"] { color: var(--blue-ink); background: var(--blue-pale); }
+.icon-trophy { color: var(--amber-ink); }
+.icon-trophy:hover,
+.icon-trophy[aria-current="page"] { background: var(--amber-pale); color: var(--amber-ink); }
 
-
-/* ヘッダーは中央カード幅（最大560px）。ブランド164 + ナビ6項目 で余裕が少ないので、
-   広い画面では英字の副題を省き、ナビの左右余白を8pxに詰める（44pxは保つ） */
-@media (min-width: 585px) {
-  .brand-sub { display: none; }
-  .topbar { gap: 8px; --nav-pad-x: 8px; }
-  .topbar nav { gap: 0; }
+/* ── スマホの下タブ ───────────────────────── */
+/* 参照には無い。ヘッダーからタブを外したので、行き先を指で届く所に置く */
+.tabbar {
+  display: none;
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  background: var(--topbar);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid var(--rule);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+/* hidden 属性で消すとき、display:flex を打ち消す */
+.tabbar[hidden] { display: none !important; }
+.tab {
+  flex: 1 1 0; min-width: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 56px; padding: 6px 2px; border: 0; background: none;
+  color: var(--ink-faint); font-size: 10.5px; font-weight: 700; line-height: 1.2;
+}
+.tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab[aria-current="page"] { color: var(--blue-ink); }
+.tab-trophy[aria-current="page"] { color: var(--amber-ink); }
+
+/* ── 設定シート ───────────────────────────── */
+.sheet-backdrop {
+  position: fixed; inset: 0; z-index: 40;
+  background: rgba(2, 6, 23, 0.55);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.sheet-panel {
+  width: min(600px, 100%);
+  max-height: 86vh;
+  display: flex; flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-bottom: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: 0 -10px 30px -12px rgba(0, 0, 0, 0.5);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  animation: sheet-up 0.18s ease-out;
+}
+@keyframes sheet-up { from { transform: translateY(16px); } to { transform: none; } }
+.sheet-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 14px 12px 20px;
+  border-bottom: 1px solid var(--rule);
+}
+.sheet-head h2 { font-size: 16px; }
+.sheet-body { padding: 16px 20px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
+.sheet-group { display: flex; flex-direction: column; gap: 8px; }
+.sheet-group > .label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: var(--ink-faint); }
+.sheet-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-size: 14px; font-weight: 600; }
+.sheet-links { display: flex; flex-direction: column; gap: 6px; }
+.sheet-link {
+  display: flex; align-items: center; width: 100%; min-height: 46px;
+  padding: 10px 14px; text-align: left;
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--card-face); color: var(--ink); font-size: 14px; font-weight: 600;
+}
+.sheet-link:hover { background: var(--tile-hover); border-color: var(--rule-strong); }
+.sheet-link[aria-current="page"] { border-color: var(--blue); background: var(--blue-pale); color: var(--blue-ink); }
+
+/* 切替スイッチ。参照の ToggleRow と同じ形（つまみが左右に動く） */
+.switch {
+  flex: none; position: relative;
+  width: 52px; height: 30px; padding: 0;
+  border: 1.5px solid var(--rule-strong); border-radius: 999px;
+  background: var(--paper-3);
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.switch .knob {
+  position: absolute; top: 2px; left: 2px;
+  width: 22px; height: 22px; border-radius: 999px;
+  background: var(--card);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  transition: transform 0.16s ease;
+}
+.switch[aria-checked="true"] { background: var(--blue); border-color: var(--blue); }
+.switch[aria-checked="true"] .knob { transform: translateX(22px); background: #fff; }
+
+/* 560px 以下は下タブを出し、その高さぶん本文に余白を足す */
+@media (max-width: 560px) {
+  .tabbar { display: flex; }
+  .app > main { padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
+  .footer { display: none; }
+}
+
 .page { width: 100%; padding: 20px 20px 40px; }
 .page-narrow { width: 100%; }
 
@@ -368,12 +453,8 @@ h3 { font-size: 16px; }
 .choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 18px; }
 @media (max-width: 560px) {
   .choices { grid-template-columns: 1fr; }
-  /* 狭い画面では、ロゴの行とナビの行を分ける（折り返しで崩れないように） */
-  .topbar { flex-wrap: wrap; gap: 4px 10px; padding: 8px 14px; --nav-pad-x: 5px; }
-  .brand-sub { display: none; }
-  .brand-name { font-size: 14px; white-space: nowrap; }
-  .topbar nav { margin-left: 0; width: 100%; justify-content: space-between; gap: 0; }
-  .navlink { font-size: 12.5px; }
+  .topbar { padding: 8px 14px; }
+  .app-title { font-size: 15.5px; }
 }
 
 /* 200% 拡大（390px 端末で CSS 幅195px 相当）では5つが1行に収まらず、
@@ -387,22 +468,14 @@ h3 { font-size: 16px; }
   .stat-strip { grid-template-columns: 1fr; }
 }
 
-/* 320px 級（iPhone SE 第1世代）は6項目を1段に収める。折り返すとヘッダーが
-   44px伸び、設定の「はじめる」の下端が 640 を超える（実測 647.8）。
-   余白と字だけ詰め、押せる幅・高さ44pxは保つ */
-@media (min-width: 320px) and (max-width: 359px) {
-  .topbar { padding: 8px 6px; gap: 4px 8px; --nav-pad-x: 4px; }
-  /* space-between だと切替の位置で配分がずれ、隣と接する（320 で 0.2px）。
-     余りを均等な gap で配る */
-  .topbar nav { justify-content: center; gap: 3px; }
-  .navlink { font-size: 11px; }
-  .navlink.themetoggle { min-width: 44px; padding: 7px 3px; }
-}
-
-/* 320px 未満は6項目×44pxが1段に収まらない（280 で溢れる）。折り返して横溢れを0にする。
-   320 は1段を保つ（折り返すと「はじめる」が画面外に出る） */
-@media (max-width: 319px) {
-  .topbar nav { flex-wrap: wrap; justify-content: flex-start; gap: 0 2px; }
+/* 320px 級（iPhone SE 第1世代）は、ヘッダーの文字と余白を詰めて
+   44px のアイコン2つと1段に収める */
+@media (max-width: 359px) {
+  .topbar { padding: 8px 10px; }
+  .app-title { font-size: 14.5px; }
+  .topbar-icons { gap: 0; }
+  /* 200% 拡大（195px）でも下タブ5つが入るよう、字を詰める（44px は割らない） */
+  .tab { font-size: 9.5px; padding: 6px 0; }
 }
 .choice {
   position: relative; display: flex; align-items: center; gap: 12px;
@@ -486,7 +559,6 @@ h3 { font-size: 16px; }
    案内 → 大きな開始ボタン → 統計2枚 → 教科タイル2×2。
    外側のカード枠は持たない（地の上に直接置く） */
 .home-page { padding-top: 18px; }
-.home-greeting { font-size: clamp(17px, 3.4vw, 20px); font-weight: 700; margin: 0 0 10px; }
 /* 開始ボタンは枠の中に入れない（参照は地の上に直接置く） */
 .home-page .resume { border: 0; background: none; padding: 0; }
 .home-lead {

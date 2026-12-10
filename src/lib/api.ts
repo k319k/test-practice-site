@@ -57,7 +57,7 @@ export interface BootstrapResponse {
   books: Array<{ id: string; subject: string; title: string; version: number; itemCount: number; note?: string }>;
   notices: Notice[];
   devices: DeviceInfo[];
-  progress?: Array<{ bookId: string; itemId: string; dir: string; state: ProgressEntry }>;
+  progress?: Array<{ k: string; v: Array<number | string | null> }>;
   daily?: ServerDaily[];
   serverTime: number;
   csrf: string;

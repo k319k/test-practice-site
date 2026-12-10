@@ -28,6 +28,7 @@ import { DevicesView } from "./views/DevicesView";
 import { LoginView } from "./views/LoginView";
 import { TeacherView } from "./views/TeacherView";
 import { RankingView } from "./views/RankingView";
+import { IconChart, IconDevices, IconHome, IconSettings, IconTrophy, IconUser, IconX } from "./components/Icons";
 
 export type RouteName =
   | "home"
@@ -47,6 +48,7 @@ export interface Route {
 
 export function App() {
   const [route, setRoute] = useState<Route>({ name: "home" });
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [books, setBooks] = useState<Book[]>([]);
   const [data, setData] = useState<AppData>(() => loadData());
   const [user, setUser] = useState<UserInfo | null>(null);
@@ -114,10 +116,23 @@ export function App() {
       if (res.progress && res.progress.length > 0) {
         mutate((d) => {
           for (const p of res.progress!) {
-            const key = `${p.bookId}|${p.itemId}|${p.dir}`;
-            const cur = d.progress[key];
+            const [asked, correct, err, lastAsked, lastWrong, lastOkDay, okDays, msEma, streak, level, errSeed] = p.v;
+            const state: ProgressEntry = {
+              asked: Number(asked),
+              correct: Number(correct),
+              err: Number(err),
+              lastAsked: lastAsked === null ? null : Number(lastAsked),
+              lastWrong: lastWrong === null ? null : Number(lastWrong),
+              lastOkDay: lastOkDay === null ? null : String(lastOkDay),
+              okDays: Number(okDays),
+              msEma: msEma === null ? null : Number(msEma),
+              streak: Number(streak),
+              level: Math.min(3, Math.max(0, Number(level))) as ProgressEntry["level"],
+              errSeed: errSeed === null ? null : Number(errSeed),
+            };
+            const cur = d.progress[p.k];
             // 複数端末の加算に負けないよう、回数の多い側を採用
-            if (!cur || p.state.asked > cur.asked) d.progress[key] = p.state;
+            if (!cur || state.asked > cur.asked) d.progress[p.k] = state;
           }
         });
       }
@@ -228,7 +243,8 @@ export function App() {
           answer: it.answer,
           distractors: it.distractors,
           sentence: it.sentence,
-          reading: it.reading,
+          // reading を省いた教材は、読み（prompt）をそのまま使う
+          reading: it.reading ?? it.prompt,
         },
         state: toEngineState(getProgress(data, book.id, String(it.no), dir), String(it.no)),
       }));
@@ -264,7 +280,7 @@ export function App() {
     const allowedResume = s.itemIds && s.itemIds.length > 0 ? new Set(s.itemIds) : null;
     const poolResume = allowedResume ? book.items.filter((it) => allowedResume.has(String(it.no))) : book.items;
     const candidates = poolResume.map((it) => ({
-      item: { id: String(it.no), prompt: it.prompt, answer: it.answer, distractors: it.distractors, sentence: it.sentence, reading: it.reading },
+      item: { id: String(it.no), prompt: it.prompt, answer: it.answer, distractors: it.distractors, sentence: it.sentence, reading: it.reading ?? it.prompt },
       state: toEngineState(getProgress(data, book.id, String(it.no), s.dir), String(it.no)),
     }));
     const session = new SetSession({ size: s.size, candidates, nowMs: Date.now(), typedEnabled: s.typedEnabled, subject: book.subject, dir: s.dir });
@@ -495,56 +511,42 @@ export function App() {
 
   return (
     <div className="app">
+      {/* ヘッダーは参照と同じ「タイトル＋名前／ログイン」だけ。タブ行は持たない */}
       <header className="topbar">
-        <a
-          className="brand"
-          href="/"
-          onClick={(e) => {
-            e.preventDefault();
-            navigate({ name: "home" });
-          }}
-        >
-          <span className="seal" aria-hidden>
-            練
-          </span>
-          <span>
-            <span className="brand-name">テスト等練習</span>
-            <br />
-            <span className="brand-sub">SHORT DAILY DRILL</span>
-          </span>
-        </a>
-        <nav aria-label="主要メニュー">
-          {nav.map((n) => (
+        <div className="topbar-head">
+          <div className="topbar-title">
+            <h1 className="app-title">テスト等練習サイト</h1>
+            <div className="topbar-sub">
+              {me ? (
+                <span className="topbar-user">{me.name} さん</span>
+              ) : (
+                <button className="topbar-login" onClick={() => navigate({ name: "login" })}>
+                  ログイン
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="topbar-icons">
             <button
-              key={n.id}
-              className="navlink"
-              aria-current={route.name === n.id ? "page" : undefined}
-              onClick={() => navigate({ name: n.id })}
+              className="icon-btn icon-trophy"
+              aria-label="ランキング"
+              aria-current={route.name === "ranking" ? "page" : undefined}
+              title="ランキング"
+              onClick={() => navigate({ name: "ranking" })}
             >
-              {n.label}
+              <IconTrophy />
             </button>
-          ))}
-          <button className="navlink" aria-current={route.name === "devices" ? "page" : undefined} onClick={() => navigate({ name: "devices" })}>
-            端末
-          </button>
-          <button
-            className="navlink themetoggle"
-            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            aria-label={theme === "dark" ? "ライト表示に切り替える" : "ダーク表示に切り替える"}
-            title={theme === "dark" ? "ライト表示に切り替える" : "ダーク表示に切り替える"}
-          >
-            {theme === "dark" ? "ライト" : "ダーク"}
-          </button>
-          {me ? (
-            <button className="navlink" onClick={() => void logout()} title={me.name}>
-              ログアウト
+            <button
+              className="icon-btn"
+              aria-label="設定"
+              aria-current={settingsOpen ? "page" : undefined}
+              title="設定"
+              onClick={() => setSettingsOpen(true)}
+            >
+              <IconSettings />
             </button>
-          ) : (
-            <button className="navlink" aria-current={route.name === "login" ? "page" : undefined} onClick={() => navigate({ name: "login" })}>
-              ログイン
-            </button>
-          )}
-        </nav>
+          </div>
+        </div>
       </header>
 
       <main>
@@ -654,6 +656,126 @@ export function App() {
         {data.queue.length > 0 && <span className="badge local">未送信 {data.queue.length}件</span>}
         <span style={{ marginLeft: "auto" }}>外部フォント・外部URLなし</span>
       </footer>
+
+      {/* スマホだけの下タブ。参照には無いが、ヘッダーからタブを外したぶんの行き先をここに置く。
+          学習中は出さない（判定帯の「次へ」と重なって押せなくなる） */}
+      <nav className="tabbar" aria-label="主要メニュー" hidden={route.name === "quiz"}>
+        <button
+          className="tab"
+          aria-current={route.name === "home" || route.name === "setup" ? "page" : undefined}
+          onClick={() => navigate({ name: "home" })}
+        >
+          <IconHome />
+          <span>ホーム</span>
+        </button>
+        <button className="tab" aria-current={route.name === "progress" ? "page" : undefined} onClick={() => navigate({ name: "progress" })}>
+          <IconChart />
+          <span>記録</span>
+        </button>
+        <button className="tab tab-trophy" aria-current={route.name === "ranking" ? "page" : undefined} onClick={() => navigate({ name: "ranking" })}>
+          <IconTrophy />
+          <span>ランキング</span>
+        </button>
+        <button className="tab" aria-current={route.name === "devices" ? "page" : undefined} onClick={() => navigate({ name: "devices" })}>
+          <IconDevices />
+          <span>端末</span>
+        </button>
+        <button className="tab" aria-current={settingsOpen ? "page" : undefined} onClick={() => setSettingsOpen(true)}>
+          <IconSettings />
+          <span>設定</span>
+        </button>
+      </nav>
+
+      {/* 設定シート。参照は右上の歯車から開くモーダル。ここも同じ形にする */}
+      {settingsOpen && (
+        <div className="sheet-backdrop" onClick={() => setSettingsOpen(false)}>
+          <div
+            className="sheet-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label="設定"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sheet-head">
+              <h2>設定</h2>
+              <button className="icon-btn" aria-label="閉じる" onClick={() => setSettingsOpen(false)}>
+                <IconX />
+              </button>
+            </div>
+            <div className="sheet-body">
+              <div className="sheet-group">
+                <span className="label">画面表示</span>
+                <div className="sheet-row">
+                  <span>ダークモード</span>
+                  <button
+                    className="switch"
+                    role="switch"
+                    aria-checked={theme === "dark"}
+                    aria-label="ダークモード"
+                    onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+                  >
+                    <span className="knob" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="sheet-group">
+                <span className="label">移動</span>
+                <div className="sheet-links">
+                  {nav.map((n) => (
+                    <button
+                      key={n.id}
+                      className="sheet-link"
+                      aria-current={route.name === n.id ? "page" : undefined}
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        navigate({ name: n.id });
+                      }}
+                    >
+                      {n.label}
+                    </button>
+                  ))}
+                  <button
+                    className="sheet-link"
+                    aria-current={route.name === "devices" ? "page" : undefined}
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      navigate({ name: "devices" });
+                    }}
+                  >
+                    端末
+                  </button>
+                </div>
+              </div>
+
+              <div className="sheet-group">
+                <span className="label">アカウント</span>
+                {me ? (
+                  <button
+                    className="sheet-link"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      void logout();
+                    }}
+                  >
+                    ログアウト（{me.name}）
+                  </button>
+                ) : (
+                  <button
+                    className="sheet-link"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      navigate({ name: "login" });
+                    }}
+                  >
+                    ログイン
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div className={`toast ${toast.err ? "err" : ""}`} role="status">

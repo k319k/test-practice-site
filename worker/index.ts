@@ -645,31 +645,37 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         )
         ORDER BY created_at DESC LIMIT 5`,
     ).all();
-    let progress: Array<{ bookId: string; itemId: string; dir: string; state: unknown }> = [];
+    let progress: Array<{ k: string; v: Array<number | string | null> }> = [];
     let daily: Array<Record<string, unknown>> = [];
     let devices: unknown[] = [];
     if (session) {
-      const rows = await env.DB.prepare("SELECT item_id, dir, asked, correct, err, last_asked, last_wrong, last_ok_day, ok_days, ms_ema, streak, level, err_seed FROM item_state WHERE user_id = ?")
+      // 1回の応答は1MB以下にする。全項目×2方向をそのまま返すと最悪0.98MBになるので、
+      // まだ一度も解いていない行（asked=0）は返さない。端末側の既定値と同じなので情報は落ちない。
+      const rows = await env.DB.prepare(
+        "SELECT item_id, dir, asked, correct, err, last_asked, last_wrong, last_ok_day, ok_days, ms_ema, streak, level, err_seed FROM item_state WHERE user_id = ? AND asked > 0",
+      )
         .bind(session.user.id)
         .all<Record<string, unknown>>();
-      progress = rows.results.map((r) => ({
-        bookId: String(r.item_id).split(":")[0],
-        itemId: String(r.item_id).split(":")[1] ?? String(r.item_id),
-        dir: String(r.dir),
-        state: {
-          asked: r.asked,
-          correct: r.correct,
-          err: r.err,
-          lastAsked: r.last_asked,
-          lastWrong: r.last_wrong,
-          lastOkDay: r.last_ok_day,
-          okDays: r.ok_days,
-          msEma: r.ms_ema,
-          streak: r.streak,
-          level: r.level,
-          errSeed: r.err_seed,
-        },
-      }));
+      // キー名を繰り返さず配列で返す（同じ形の行が数千件並ぶので、名前の分だけ膨らむ）
+      progress = rows.results.map((r) => {
+        const [bookId, itemId] = String(r.item_id).split(":");
+        return {
+          k: `${bookId}|${itemId ?? ""}|${String(r.dir)}`,
+          v: [
+            r.asked,
+            r.correct,
+            r.err,
+            r.last_asked,
+            r.last_wrong,
+            r.last_ok_day,
+            r.ok_days,
+            r.ms_ema,
+            r.streak,
+            r.level,
+            r.err_seed,
+          ] as Array<number | string | null>,
+        };
+      });
       // 日次の記録（8.2 R2）。直近60日を返し、端末側の記録と合わせて表示する。
       const dl = await env.DB.prepare(
         "SELECT date, cnt_self, cnt_choice, cnt_typed, cnt_ranked, discarded, sum_ms, study_sec FROM daily_log WHERE user_id = ? AND date >= date('now','-60 day') ORDER BY date",

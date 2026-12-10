@@ -198,7 +198,7 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
         <div className={`verdict ${phase.chosen === "skip" ? "skipped" : phase.correct ? "ok" : "ng"}`} role="status">
           <span className="stamp">{phase.chosen === "skip" ? "—" : phase.correct ? "○" : "×"}</span>
           <div>
-            <div className="ans">{problem.mode === "writing" ? `${problem.answer}${problem.item.reading ? `（${problem.item.reading}）` : ""}` : problem.answer}</div>
+            <div className="ans">{problem.mode === "writing" ? `${problem.answer}${problem.item.reading && problem.item.reading !== problem.answer ? `（${problem.item.reading}）` : ""}` : problem.answer}</div>
             {problem.item.sentence && problem.mode !== "writing" && <div className="note">{problem.item.sentence}</div>}
             <span className="note">
               {phase.chosen === "skip"
