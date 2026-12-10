@@ -15,6 +15,7 @@ import {
 import { api, ApiError } from "./lib/api";
 import { loadBooks } from "./lib/books";
 import { useChime, useInterval } from "./lib/hooks";
+import { applyTheme, loadTheme, saveTheme, type Theme } from "./lib/theme";
 import { SetSession } from "./engine/session";
 import { toEngineState } from "./lib/quiz";
 import { QuizState } from "./lib/quizTypes";
@@ -58,6 +59,12 @@ export function App() {
   const [flushSignal, setFlushSignal] = useState(0);
   const answeredSinceFlush = useRef(0);
   const [result, setResult] = useState<{ records: QuizState["records"]; bookTitle: string; size: number; bookId: string; itemIds?: string[] } | null>(null);
+  // 画面テーマ。既定は参照実装と同じダーク。端末に保存し、切替は即反映
+  const [theme, setTheme] = useState<Theme>(() => loadTheme());
+  useEffect(() => {
+    applyTheme(theme);
+    saveTheme(theme);
+  }, [theme]);
   const chime = useChime(data.settings.sound);
 
   const showToast = useCallback((text: string, err = false) => {
@@ -519,6 +526,14 @@ export function App() {
           ))}
           <button className="navlink" aria-current={route.name === "devices" ? "page" : undefined} onClick={() => navigate({ name: "devices" })}>
             端末
+          </button>
+          <button
+            className="navlink themetoggle"
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            aria-label={theme === "dark" ? "ライト表示に切り替える" : "ダーク表示に切り替える"}
+            title={theme === "dark" ? "ライト表示に切り替える" : "ダーク表示に切り替える"}
+          >
+            {theme === "dark" ? "ライト" : "ダーク"}
           </button>
           {me ? (
             <button className="navlink" onClick={() => void logout()} title={me.name}>

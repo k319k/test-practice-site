@@ -79,4 +79,11 @@ node scripts/migrate-legacy.mjs --in old.csv  # 旧サイトの進捗を項目ID
   紐づけます。名簿に別の sub が付いている行は上書きしません（409）。
 - セッションは HttpOnly Cookie、SameSite=Strict、30日（絶対90日）。端末は5台まで。
 - 動作確認用に `DEMO_EMAILS` に列挙した宛先だけ、応答に `devCode` を返します。
-  公開時は空にしてください。
+  **本番の `wrangler.jsonc` には入れない**（入れると誰でもその宛先でログインできる）。
+  ローカルで E2E を回すときだけ、起動時に渡します。
+
+  ```
+  npx wrangler dev --port 8787 --var DEMO_EMAILS:demo.student@example.com,demo.teacher@example.com
+  ```
+
+  本番は未設定のままなので、応答に `devCode` は出ません。

@@ -13,8 +13,7 @@
   "observability": { "enabled": true },
   "triggers": { "crons": ["17 3 * * *"] },
   "vars": {
-    "ENVIRONMENT": "development",
-    "DEMO_EMAILS": "demo.student@example.com,demo.teacher@example.com"
+    "ENVIRONMENT": "production"
   },
   "d1_databases": [
     {
