@@ -76,7 +76,8 @@ await page.waitForSelector("h1");
 check("home renders app title", (await page.title()).includes("テスト等練習"));
 check("home shows greeting", /おはよう|こんにちは|こんばんは/.test(await page.locator("h1").first().innerText()));
 check("home lists books", (await page.locator(".book-row").count()) >= 5);
-check("home has stat strip", (await page.locator(".stat").count()) === 3);
+check("home has stat strip", (await page.locator(".stat-pair .stat").count()) === 2);
+check("home has subject tiles", (await page.locator(".subject-tile").count()) === 4);
 await page.screenshot({ path: `${shots}/01-home.png`, fullPage: true });
 
 await page.locator(".book-row").first().click();
