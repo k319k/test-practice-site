@@ -55,7 +55,7 @@ export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
       )}
 
       {reviewed.length > 0 && (
-        <p className="small" style={{ marginTop: 14, color: "var(--matcha)" }}>
+        <p className="small" style={{ marginTop: 14, color: "var(--green-ink)" }}>
           復習で {reviewed.length} 問 正解しました（初回の成績には含めません）。
         </p>
       )}
