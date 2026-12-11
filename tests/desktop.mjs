@@ -26,6 +26,7 @@ const contrast = (a, b) => {
 
 /** @type {Array<{w:number,kind:"desk"|"tab"}>} */
 const WIDTHS = [
+  { w: 2560, kind: "desk" },
   { w: 1920, kind: "desk" },
   { w: 1440, kind: "desk" },
   { w: 1280, kind: "desk" },
@@ -70,6 +71,7 @@ for (const { w, kind } of WIDTHS) {
         return t.filter((x) => Math.round(x.getBoundingClientRect().top) === top).length;
       })(),
       mainW: Math.round(rect("main").width),
+      topbarW: Math.round(rect(".topbar").width),
       theme: document.documentElement.dataset.theme,
       themeMode: document.documentElement.dataset.themeMode,
       // 「続けて学習する」は PC でも出す（要件）。文言は状態で変わるので両方見る
@@ -113,6 +115,9 @@ for (const { w, kind } of WIDTHS) {
   });
 
   check(`${w} 横スクロール0`, home.docW <= w, `docW=${home.docW}`);
+  // 横長PCでもヘッダーが中央の1120pxに固まらない（1200px以上は画面幅いっぱい）
+  const expectedTopbar = w >= 1200 ? w : Math.min(w, 1120);
+  check(`${w} ヘッダーは画面幅`, home.topbarW === expectedTopbar, `topbar=${home.topbarW}`);
   check(`${w} 画面外へのはみ出し0`, home.over === 0, `over=${home.over}`);
   check(`${w} 44px未満の押せる要素0`, home.small.length === 0, home.small.join(","));
   // PC は教科を4列、スマホは2列（2×2）。左に詰めて右半分が空くのを避ける

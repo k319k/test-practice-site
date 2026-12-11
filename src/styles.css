@@ -172,6 +172,13 @@ a { color: var(--ai); text-underline-offset: 3px; }
   .app > main { padding-left: 32px; padding-right: 32px; }
 }
 
+/* 横長のPCではヘッダーとフッターの枠を画面幅いっぱいに広げる。
+   1920px でも 1120px の中央に固まっていて「狭い」と言われたため。
+   本文は読み幅を守って 1120px のまま */
+@media (min-width: 1200px) {
+  .app > .topbar, .app > .footer { max-width: none; }
+}
+
 /* ── ヘッダー ─────────────────────────────── */
 /* 1段だけ。左にタイトル、中央に行き先（PC）、右にアカウントと設定。
    参照は2段（タイトル＋タブ行）だが、縦の余白が本文を押し下げるので1段にした */
