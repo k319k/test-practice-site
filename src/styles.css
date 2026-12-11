@@ -162,14 +162,14 @@ a { color: var(--ai); text-underline-offset: 3px; }
   display: flex; flex-direction: column;
   background: transparent;
 }
-.app > .topbar, .app > .footer { width: 100%; max-width: 1040px; margin-left: auto; margin-right: auto; }
-.app > main { width: 100%; max-width: 1040px; margin: 0 auto; flex: 1 0 auto; display: flex; flex-direction: column; }
+.app > .topbar, .app > .footer { width: 100%; max-width: 1120px; margin-left: auto; margin-right: auto; }
+.app > main { width: 100%; max-width: 1120px; margin: 0 auto; flex: 1 0 auto; display: flex; flex-direction: column; }
 
 /* PC だけ広げる。スマホは今までどおり1列（560px 以下は全幅） */
 @media (min-width: 900px) {
-  .app > .topbar { padding-left: 28px; padding-right: 28px; }
-  .app > .footer { padding-left: 28px; padding-right: 28px; }
-  .app > main { padding-left: 28px; padding-right: 28px; }
+  .app > .topbar { padding-left: 32px; padding-right: 32px; }
+  .app > .footer { padding-left: 32px; padding-right: 32px; }
+  .app > main { padding-left: 32px; padding-right: 32px; }
 }
 
 /* ── ヘッダー ─────────────────────────────── */
@@ -180,11 +180,11 @@ a { color: var(--ai); text-underline-offset: 3px; }
   background: var(--topbar);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--rule);
-  padding: 6px 20px;
+  padding: 8px 20px;
 }
 .topbar-head {
-  display: flex; align-items: center; gap: 14px;
-  min-height: 52px;
+  display: flex; align-items: center; gap: 16px;
+  min-height: 56px;
 }
 .topbar-title { flex: 1; min-width: 0; }
 .app-title {
@@ -205,9 +205,12 @@ a { color: var(--ai); text-underline-offset: 3px; }
 .topbar-user:hover { background: var(--paper-2); color: var(--ink); }
 .topbar-user-suffix { color: var(--ink-faint); font-weight: 600; }
 .topbar-login {
-  min-height: 44px; padding: 0 10px; display: inline-flex; align-items: center;
-  font-size: 13px;
+  min-height: 44px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px;
+  border: 0; border-radius: var(--radius); background: none;
+  color: var(--ink-soft); font-size: 13px; font-weight: 700;
+  transition: background 0.12s ease, color 0.12s ease;
 }
+.topbar-login:hover { background: var(--paper-2); color: var(--ink); }
 .topbar-icons { display: flex; align-items: center; gap: 4px; flex: none; }
 /* 右上のアイコンは 44×44 の当たり判定。見た目は角丸の面 */
 .icon-btn {
@@ -218,9 +221,6 @@ a { color: var(--ai); text-underline-offset: 3px; }
 }
 .icon-btn:hover { background: var(--paper-2); color: var(--ink); }
 .icon-btn[aria-current="page"] { color: var(--blue-ink); background: var(--blue-pale); }
-.icon-trophy { color: var(--amber-ink); }
-.icon-trophy:hover,
-.icon-trophy[aria-current="page"] { background: var(--amber-pale); color: var(--amber-ink); }
 
 /* ── スマホの下タブ ───────────────────────── */
 /* 参照には無い。ヘッダーからタブを外したので、行き先を指で届く所に置く */
@@ -242,7 +242,6 @@ a { color: var(--ai); text-underline-offset: 3px; }
 }
 .tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab[aria-current="page"] { color: var(--blue-ink); }
-.tab-trophy[aria-current="page"] { color: var(--amber-ink); }
 
 /* ── PC のナビ ─────────────────────────────── */
 /* スマホは下タブ、タブレット以上はこの行。同じ配列を描く。
@@ -256,15 +255,14 @@ a { color: var(--ai); text-underline-offset: 3px; }
     margin: 0 -8px 2px;
   }
   .desknav-link {
-    min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--radius);
+    display: inline-flex; align-items: center; gap: 7px;
+    min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--radius);
     background: none; color: var(--ink-faint); font-size: 14px; font-weight: 700;
     transition: background 0.12s ease, color 0.12s ease;
   }
+  .desknav-ico { display: inline-flex; }
   .desknav-link:hover { background: var(--paper-2); color: var(--ink); }
   .desknav-link[aria-current="page"] { background: var(--blue-pale); color: var(--blue-ink); }
-  .desknav-trophy { color: var(--amber-ink); }
-  .desknav-trophy:hover,
-  .desknav-trophy[aria-current="page"] { background: var(--amber-pale); color: var(--amber-ink); }
 }
 /* 余裕のある幅では1段に戻す。行き先は右寄せで、本文の幅と揃える */
 @media (min-width: 800px) {
@@ -367,7 +365,10 @@ a { color: var(--ai); text-underline-offset: 3px; }
   .app > .footer { display: none; }
 }
 
-.page { width: 100%; padding: 20px 20px 40px; }
+/* transform を使うと position:fixed の基準がページ全体に変わり、下タブ上の
+   開始ボタンがずれる（実測）。画面遷移は透明度だけで軽く見せる */
+.page { width: 100%; padding: 20px 20px 40px; animation: page-in 0.2s ease-out both; }
+@keyframes page-in { from { opacity: 0; } to { opacity: 1; } }
 /* 読み物・設定・出題は1列のまま。PC で 1040px に伸ばすと1行が長すぎて読みにくい
    （実測 940px。DESIGN.md §6 の実装値は 720〜760px） */
 .page-narrow { width: 100%; max-width: 760px; margin-left: auto; margin-right: auto; }
@@ -410,7 +411,9 @@ h3 { font-size: 16px; }
 /* 無効でも文字は読める濃さにする（監査6回目・低。§9-1） */
 .btn:disabled { opacity: 1; cursor: not-allowed; transform: none; background: var(--paper-2); color: var(--ink-faint); box-shadow: 0 var(--press-h) 0 var(--rule); }
 .btn.prep:disabled { opacity: 1; }
-.btn-link { background: none; border: 0; color: var(--blue-ink); text-decoration: underline; padding: 0; font-weight: 700; }
+/* 青い下線リンクはトップで目立ちすぎるので、色だけで示し、hover で下線を出す */
+.btn-link { background: none; border: 0; color: var(--blue-ink); text-decoration: none; padding: 0; font-weight: 700; }
+.btn-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* 出題中の小さい操作（中断・音・わからない）は指で押せる高さ44pxを確保する（4.2 / デザイン監査） */
 .btn-link.small { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0 8px; margin: 0 -8px; }
 /* お知らせの閉じるなど、指で押す小さなリンクは当たり判定を広げる（設計書4章: 押しやすさ） */
@@ -451,19 +454,39 @@ h3 { font-size: 16px; }
   display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
   padding: 12px 13px; border: 1px solid var(--rule); border-radius: var(--radius-card);
   background: var(--card-face); text-align: left; width: 100%; min-width: 0;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.13s ease;
 }
 .book-row:hover { background: var(--tile-hover); border-color: var(--rule-strong); }
 .book-row:active { transform: scale(0.98); }
 .book-row .name { font-weight: 700; font-size: 14px; line-height: 1.4; word-break: break-word; }
 .book-row .sub { color: var(--ink-faint); font-size: 11.5px; line-height: 1.4; }
-.book-row .go { color: var(--ai); font-size: 12px; font-weight: 700; white-space: nowrap; }
+/* 行末は青い「開く」ではなく山形アイコン。押せることは行全体の面で示す */
+.book-row .row-go { color: var(--ink-faint); flex: none; transition: transform 0.15s ease, color 0.15s ease; }
+.book-row:hover .row-go { color: var(--ink-soft); transform: translateX(2px); }
 .book-mark { width: 28px; height: 28px; background: var(--blue-pale); border-radius: 10px; display: grid; place-items: center; font-family: var(--sans); font-weight: 700; color: var(--blue-ink); font-size: 13px; }
 
-.notice { border: 1px solid var(--amber-line); border-radius: var(--radius); padding: 10px 14px; background: var(--amber-pale); color: var(--amber-ink); font-size: 13.5px; margin-bottom: 8px; }
+.notice { position: relative; border: 1px solid var(--amber-line); border-radius: var(--radius); padding: 10px 14px; background: var(--amber-pale); color: var(--amber-ink); font-size: 13.5px; margin-bottom: 8px; }
+.notice:has(.notice-close) { padding-right: 48px; }
+/* お知らせの「閉じる」は下線リンクではなく×アイコン。当たり判定は44px */
+.notice-close {
+  position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
+  width: 44px; height: 44px; display: grid; place-items: center;
+  border: 0; border-radius: var(--radius); background: none; color: var(--amber-ink);
+}
+.notice-close:hover { background: var(--amber-line); }
+
+/* ページの戻り導線。ランキングなど、行き先から戻れることを画面内でも示す */
+.page-back {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
+  margin-bottom: 6px; padding: 0 10px 0 4px; border: 0; border-radius: var(--radius);
+  background: none; color: var(--ink-soft); font-size: 13px; font-weight: 700;
+}
+.page-back:hover { background: var(--paper-2); color: var(--ink); }
 
 .streak-squares { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px; margin-top: 10px; max-width: 360px; }
 .sq { aspect-ratio: 1 / 1; border: 1px solid var(--sq-off-line); border-radius: 4px; background: var(--sq-off); }
-.sq.on { background: var(--green); border-color: var(--green); }
+.sq.on { background: var(--green); border-color: var(--green); animation: sq-pop 0.26s ease-out both; }
+@keyframes sq-pop { from { transform: scale(0.55); opacity: 0.35; } to { transform: none; opacity: 1; } }
 .sq.today { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--blue-ink); }
 
 /* ── セット設定 ─────────────────────────── */
@@ -733,16 +756,9 @@ h3 { font-size: 16px; }
 .home-page { padding-top: 18px; }
 /* 開始ボタンは枠の中に入れない（参照は地の上に直接置く） */
 .home-page .resume { border: 0; background: none; padding: 0; }
-.home-lead {
-  border: 1px solid var(--blue-pale); background: var(--blue-pale);
-  border-radius: var(--radius-card); padding: 12px 14px; margin-bottom: 12px;
-  font-size: 12.5px; line-height: 1.7; color: var(--blue-ink);
-}
-.home-lead .btn-link { margin-left: 2px; color: var(--blue-ink); font-weight: 700; padding: 0 4px; min-height: 44px; display: inline-flex; align-items: center; }
-/* 右の列に置く週の数字。左の統計カードと重ならないよう、罫線だけで軽く見せる */
-.week-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin: 8px 0 0; }
-.week-facts dt { font-size: 11px; color: var(--ink-faint); font-weight: 700; }
-.week-facts dd { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.2; }
+/* 28日のカードの足元に置く「今週」1行。独立した節にしない */
+.week-line { display: flex; align-items: baseline; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--ink-soft); }
+.week-line b { font-size: 15px; color: var(--ink); }
 
 .home-start {
   justify-content: flex-start; gap: 14px; text-align: left;
@@ -757,37 +773,31 @@ h3 { font-size: 16px; }
 .stat-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .stat-pair .stat { padding: 12px 14px; border-radius: var(--radius-card); }
 
-/* PC は2列。左に「始める・統計・教科」、右に「直近28日・教材一覧」。
-   1列のまま伸ばすと 1280px では上下に延びるだけで、右半分が空く（PC の不満） */
-.home-cols { display: grid; grid-template-columns: 1fr; gap: 16px 24px; align-items: start; margin-top: 16px; }
-.home-subjects { margin-top: 18px; }
-.home-col { min-width: 0; }
-/* 左に統計と教科、右に28日と苦手。教材一覧は下の全幅に置くので、
-   右の列だけが長く伸びることはない */
+/* スマホは 統計 → 教科 → 28日 の縦並び。PC は「統計＋28日」の下に教科を全幅。
+   2カラムで教科を左に詰めると、右半分と教科の下に大きな空白ができる */
+.home-cols { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.home-subjects { margin-top: 10px; }
+.home-weak { margin-top: 22px; }
+.book-list.weak { grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
 @media (min-width: 900px) {
-  .home-cols { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 0 24px; align-items: stretch; }
-  .home-stats { margin-top: 0; }
-  /* 右の列は左の高さに合わせる。中身が短いときに罫線だけ先に終わっていた */
-  .home-col-side { display: flex; flex-direction: column; justify-content: space-between; }
-  .home-subjects .rule-head { margin-bottom: 4px; }
-  .home-col-side { border-left: 1px solid var(--rule); padding-left: 24px; }
-  .home-col-side .rule-head:first-child { margin-top: 0; }
-  /* 右の列の教材は横1行のリストにする。タイル2列のままだと 430px では
-     名前と項目数が重なる（実測で「3年 夏休み明け」が折り返して重なった） */
-  .home-col-side .book-list { grid-template-columns: 1fr; }
-  .home-col-side .book-row {
-    display: grid; grid-template-columns: 28px minmax(0, 1fr) auto;
-    align-items: center; column-gap: 10px; row-gap: 1px; padding: 10px 13px;
+  .home-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    grid-template-areas: "stats activity" "subjects subjects";
+    gap: 16px 20px;
+    align-items: stretch;
   }
-  .home-col-side .book-row .book-mark { grid-row: 1 / 3; }
-  .home-col-side .book-row .name { grid-column: 2; min-width: 0; }
-  .home-col-side .book-row .sub { grid-column: 2; }
-  .home-col-side .book-row .go { grid-column: 3; grid-row: 1 / 3; }
+  .home-stats { grid-area: stats; margin-top: 0; }
+  .home-activity { grid-area: activity; display: flex; flex-direction: column; }
+  .home-activity .week-line { margin-top: auto; }
+  .home-subjects { grid-area: subjects; margin-top: 6px; }
+  .home-subjects .rule-head { margin-bottom: 4px; }
+  .home-subjects .subject-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
-
-/* 右の列の下に置く短い案内 */
-.side-note { margin: 8px 0 0; line-height: 1.7; }
-.book-list.side { grid-template-columns: 1fr; }
+/* 28マスを1行にできるのは、1マスが読める大きさになる幅から */
+@media (min-width: 1100px) {
+  .home-activity .streak-squares { grid-template-columns: repeat(28, minmax(0, 1fr)); max-width: none; }
+}
 
 /* 教材一覧は全幅。1列に積むと縦に長いので、幅に応じて2〜3列に流す */
 .book-shelf { margin-top: 26px; }
@@ -799,7 +809,16 @@ h3 { font-size: 16px; }
 .book-list.shelf .book-mark { grid-row: 1 / 3; }
 .book-list.shelf .name { grid-column: 2; grid-row: 1; min-width: 0; }
 .book-list.shelf .sub { grid-column: 2; grid-row: 2; }
-.book-list.shelf .go { grid-column: 3; grid-row: 1 / 3; }
+.book-list.shelf .row-go { grid-column: 3; grid-row: 1 / 3; }
+/* 教材一覧の「すべて見る」。青リンクではなく、罫線の面ボタンにする */
+.shelf-more {
+  display: block; width: 100%; margin-top: 8px; min-height: 44px;
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--card-face); color: var(--ink-soft);
+  font-size: 13px; font-weight: 700;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.shelf-more:hover { background: var(--tile-hover); border-color: var(--rule-strong); color: var(--ink); }
 
 .subject-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .subject-tile {
@@ -810,6 +829,7 @@ h3 { font-size: 16px; }
   transition: transform 0.12s ease, border-color 0.12s ease;
 }
 .subject-tile:active { transform: scale(0.98); }
+.subject-tile:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--rule-strong); }
 .subject-tile:disabled { opacity: 0.55; cursor: default; }
 .subject-mark { font-family: var(--sans); font-weight: 700; font-size: 24px; line-height: 1.1; }
 .subject-label { font-weight: 700; font-size: 14px; margin-top: 4px; }
@@ -891,12 +911,13 @@ h3 { font-size: 16px; }
   position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
   background: var(--toast-bg); color: var(--toast-ink); padding: 10px 18px; border-radius: 999px; font-size: 13px; z-index: 50; font-weight: 700;
   box-shadow: 0 10px 30px -10px rgba(0,0,0,0.8); max-width: 90vw; text-align: center;
+  animation: toast-in 0.22s ease-out both;
 }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .toast.err { background: var(--red); }
 
 .footer { margin-top: auto; border-top: 1px solid var(--rule); padding: 14px 20px; color: var(--ink-faint); font-size: 11px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .footer-status { display: inline-flex; align-items: center; gap: 8px; }
-.footer-note { margin-left: auto; }
 
 .login-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--rule); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
 .login-grid > section { padding: 20px; }
@@ -1249,7 +1270,6 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
    32px 潜っていた。お知らせと案内の余白・文字だけを詰める（押せる高さは変えない） */
 @media (max-height: 660px) and (max-width: 560px) {
   .notice-announce { padding: 8px 12px; font-size: 12.5px; line-height: 1.6; }
-  .home-lead { padding: 9px 12px; font-size: 12px; margin-bottom: 8px; }
 }
 /* 320×640 は上の詰めだけでは16px残る。開始の帯の上下だけ削る（高さ56pxは確保） */
 @media (max-height: 660px) and (max-width: 340px) {

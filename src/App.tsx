@@ -29,7 +29,6 @@ import { LoginView } from "./views/LoginView";
 import { TeacherView } from "./views/TeacherView";
 import { RankingView } from "./views/RankingView";
 import { IconChart, IconDevices, IconHome, IconSettings, IconTrophy, IconUser, IconX } from "./components/Icons";
-
 export type RouteName =
   | "home"
   | "setup"
@@ -508,12 +507,12 @@ export function App() {
   // 行き先は1つの配列にまとめる。PC はヘッダー下のナビ、スマホは下タブが同じ配列を描く
   const links = useMemo(
     () => [
-      { id: "home" as const, label: "ホーム", icon: <IconHome /> },
-      { id: "progress" as const, label: "記録", icon: <IconChart /> },
-      { id: "ranking" as const, label: "ランキング", icon: <IconTrophy /> },
-      { id: "devices" as const, label: "端末", icon: <IconDevices /> },
+      { id: "home" as const, label: "ホーム", icon: <IconHome size={18} /> },
+      { id: "progress" as const, label: "記録", icon: <IconChart size={18} /> },
+      { id: "ranking" as const, label: "ランキング", icon: <IconTrophy size={18} /> },
+      { id: "devices" as const, label: "端末", icon: <IconDevices size={18} /> },
       ...(me?.role === "teacher" || me?.role === "admin"
-        ? [{ id: "teacher" as const, label: "教員", icon: <IconUser /> }]
+        ? [{ id: "teacher" as const, label: "教員", icon: <IconUser size={18} /> }]
         : []),
     ],
     [me],
@@ -533,11 +532,12 @@ export function App() {
             {links.map((n) => (
               <button
                 key={n.id}
-                className={`desknav-link${n.id === "ranking" ? " desknav-trophy" : ""}`}
+                className="desknav-link"
                 aria-current={route.name === n.id ? "page" : undefined}
                 onClick={() => navigate({ name: n.id })}
               >
-                {n.label}
+                <span className="desknav-ico" aria-hidden>{n.icon}</span>
+                <span>{n.label}</span>
               </button>
             ))}
           </nav>
@@ -552,8 +552,9 @@ export function App() {
                 <span className="topbar-user-suffix"> さん</span>
               </button>
             ) : (
-              <button className="btn-link topbar-login" onClick={() => navigate({ name: "login" })}>
-                ログイン
+              <button className="topbar-login" onClick={() => navigate({ name: "login" })}>
+                <IconUser size={18} />
+                <span>ログイン</span>
               </button>
             )}
             <button
@@ -667,18 +668,18 @@ export function App() {
 
         {route.name === "teacher" && <TeacherView />}
 
-        {route.name === "ranking" && <RankingView online={online} user={me} localDaily={data.daily} />}
+        {route.name === "ranking" && (
+          <RankingView online={online} user={me} localDaily={data.daily} onBack={() => navigate({ name: "home" })} />
+        )}
       </main>
 
-      {/* 端末の状態と未送信の件数は、下タブの「端末」で見られる。
-          フッターは開発者向けの一文だけにして、本文の終わりを邪魔しない */}
+      {/* 端末の状態だけを残す。未送信の件数は「端末」画面で見られるので、
+          フッターには出さない（意味が伝わりにくいとの指摘） */}
       <footer className="footer">
         <span>テスト等練習サイト</span>
         <span className="footer-status">
-          {online ? "オンライン" : "オフライン（解答は端末に保存し、復帰後に送信）"}
-          {data.queue.length > 0 && <span className="badge local">未送信 {data.queue.length}件</span>}
+          {online ? "オンライン" : "オフライン（つながったら自動で送信します）"}
         </span>
-        <span className="footer-note">外部フォント・外部URLなし</span>
       </footer>
 
       {/* スマホだけの下タブ。参照には無いが、ヘッダーからタブを外したぶんの行き先をここに置く。
@@ -687,7 +688,7 @@ export function App() {
         {links.filter((n) => n.id !== "teacher").map((n) => (
           <button
             key={n.id}
-            className={`tab${n.id === "ranking" ? " tab-trophy" : ""}`}
+            className="tab"
             aria-current={isCurrent(n.id) ? "page" : undefined}
             onClick={() => navigate({ name: n.id })}
           >

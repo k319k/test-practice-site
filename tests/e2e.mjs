@@ -93,10 +93,17 @@ check("header shows site title", (await page.locator("h1.app-title").innerText()
 // ヘッダーは「アカウント＋設定」の1段。ランキングは行き先の並びに移した
 check("header has settings", (await page.locator(".icon-btn").count()) === 1);
 check("nav has ranking", (await page.locator(".desknav-link", { hasText: "ランキング" }).count()) === 1);
-check("home lists books", (await page.locator(".book-row").count()) >= 5);
+check("nav has icons", (await page.locator(".desknav-ico svg").count()) >= 4);
+check("home lists books", (await page.locator(".book-row").count()) >= 4);
 check("home has stat strip", (await page.locator(".stat-pair .stat").count()) === 2);
 check("home has subject tiles", (await page.locator(".subject-tile").count()) === 4);
+check("footer has no server note", (await page.locator(".footer").innerText()).includes("外部フォント") === false);
 await page.screenshot({ path: `${shots}/01-home.png`, fullPage: true });
+
+// 教材一覧は4冊から「すべて見る」で開く（トップの情報量を減らす）
+await page.getByRole("button", { name: /すべての教材を見る/ }).click();
+check("home can show all books", (await page.locator(".book-row").count()) > 4);
+await page.getByRole("button", { name: "表示を戻す" }).click();
 
 await page.locator(".book-row").first().click();
 await page.waitForSelector(".seg");
@@ -143,7 +150,10 @@ await page.locator(".desknav-link", { hasText: "ランキング" }).click();
 await page.waitForTimeout(800);
 check("ranking page opens", (await page.locator("main h1").first().innerText()).includes("ランキング"));
 await page.screenshot({ path: `${shots}/07-ranking.png`, fullPage: true });
-
+// ランキングから画面内の導線で戻れること
+await page.locator(".page-back").click();
+await page.waitForTimeout(300);
+check("ranking has a back link", (await page.locator(".home-start").count()) === 1);
 await page.getByRole("button", { name: "ログイン" }).first().click();
 await page.waitForSelector(".login-grid");
 await page.locator('input[type="email"]').first().fill("demo.student@example.com");

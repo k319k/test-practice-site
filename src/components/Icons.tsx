@@ -81,3 +81,12 @@ export function IconUser({ size = 22, className = "" }: P) {
     </svg>
   );
 }
+
+/** 一覧の行末に置く「開く」の代わりの山形。青い文字リンクをやめるためのアイコン */
+export function IconChevron({ size = 18, className = "" }: P) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="m9 18 6-6-6-6" />
+    </svg>
+  );
+}

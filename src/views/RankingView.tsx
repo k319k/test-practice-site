@@ -7,11 +7,12 @@ interface Props {
   online: boolean;
   user: UserInfo | null;
   localDaily: Record<string, DailyLog>;
+  onBack: () => void;
 }
 
 type Period = "week" | "month";
 
-export function RankingView({ online, user, localDaily }: Props) {
+export function RankingView({ online, user, localDaily, onBack }: Props) {
   const [tab, setTab] = useState<"class" | "personal">("class");
   const [period, setPeriod] = useState<Period>("week");
   const [rows, setRows] = useState<Array<{ klass: string; avg: number; people?: number }>>([]);
@@ -48,6 +49,9 @@ export function RankingView({ online, user, localDaily }: Props) {
 
   return (
     <div className="page page-narrow">
+      <button className="page-back" onClick={onBack}>
+        <span aria-hidden>←</span> ホームへ
+      </button>
       <div className="kicker">ランキング</div>
       <h1>学習量ランキング</h1>
       <p className="lede">

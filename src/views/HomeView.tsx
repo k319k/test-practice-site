@@ -1,7 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { AppData, Book, Notice, Subject, UserInfo } from "../lib/types";
 import { bookCount, bookShortTitle, subjectLabel } from "../lib/books";
 import { countWeak, periodCount, streakDays, todayKey } from "../lib/store";
+import { IconChevron, IconX } from "../components/Icons";
 
 interface Props {
   books: Book[];
@@ -26,6 +27,8 @@ const SUBJECTS: Array<{ id: Subject; mark: string; label: string; tone: string }
 ];
 
 export function HomeView({ books, data, user, notices, online, queueCount, booting, onOpenBook, onResume, onNavigate, onDismissNotices }: Props) {
+  // 教材一覧は最初の4冊だけ出し、残りは「すべて見る」で開く（トップの情報量を減らす）
+  const [showAllBooks, setShowAllBooks] = useState(false);
   const streak = streakDays(data);
   const week = periodCount(data, 7);
   const today = data.daily[todayKey()];
@@ -101,21 +104,15 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
         </div>
       )}
 
-      {!user && (
-        <div className="home-lead">
-          {/* ログインはヘッダーにもある。帯の中に同じ導線を置くと、390 で行が伸びて
-              教科タイルが下タブの裏に入るため、ここでは文だけにする */}
-          <b>体験中です（サンプル問題のみ）。</b>
-          ログインすると全範囲と記録が使えます。
-        </div>
-      )}
+      {/* 体験中かどうかは開始ボタンの下の一文に畳む。バナーを重ねると
+          トップの情報量が増えるため、別の帯は置かない */}
 
       {/* お知らせは1件だけ（DESIGN.md §7）。2件目以降は「記録」側で読む */}
       {dedupedNotices.slice(0, 1).map((n) => (
         <div className="notice notice-announce" key={n.id}>
           <b>{n.author}</b>　{n.body}
-          <button className="btn-link small tap" style={{ marginLeft: 10 }} onClick={onDismissNotices}>
-            閉じる
+          <button className="notice-close" aria-label="お知らせを閉じる" title="閉じる" onClick={onDismissNotices}>
+            <IconX size={18} />
           </button>
         </div>
       ))}
@@ -137,15 +134,16 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
                 : session && lastBook
                   ? `${bookShortTitle(lastBook)}　${answered}/${session.size}問まで進んでいます`
                   : lastBook
-                    ? `${subjectLabel(lastBook.subject)}　${bookShortTitle(lastBook)}`
+                    ? `${subjectLabel(lastBook.subject)}　${bookShortTitle(lastBook)}${user ? "" : "　・体験中（サンプル問題）"}`
                     : "教材を読み込んでください"}
             </span>
           </span>
         </button>
       </section>
 
-      <div className="home-cols">
-        <div className="home-col home-col-main">
+      {/* PC は「統計2枚＋学習の記録」を横に並べ、その下に教科と教材を全幅で置く。
+          2カラムのまま教科を左に詰めると、右半分と教科の下に大きな空白ができる */}
+      <div className="home-overview home-cols">
         <div className="stat-pair home-stats">
           <div className="stat">
             <div className="k">今日の目標</div>
@@ -167,6 +165,8 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
           </div>
         </div>
 
+        {/* スマホでは統計 → 教科 → 28日の順。教科タイルを下タブの上に出すため。
+            PC は grid-area で「統計＋28日」の1段目、教科を2段目に置く */}
         <section className="home-subjects" aria-labelledby="subjects-head">
           <div className="rule-head">
             <h2 id="subjects-head">教科から選ぶ</h2>
@@ -202,63 +202,46 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
             })}
           </div>
         </section>
-        </div>
 
-        <div className="home-col home-col-side">
-          <div className="panel">
-            <div className="rule-head" style={{ borderBottom: 0, paddingBottom: 0 }}>
-              <h3>直近28日</h3>
-              <span className="tiny muted">今日 {todayCount}問</span>
-            </div>
-            <div className="streak-squares" aria-hidden style={{ marginTop: 10 }}>
-              {squares.map((s) => (
-                <span key={s.key} className={`sq ${s.on ? "on" : ""} ${s.today ? "today" : ""}`} title={s.key} />
-              ))}
-            </div>
+        <div className="panel home-activity">
+          <div className="rule-head" style={{ borderBottom: 0, paddingBottom: 0 }}>
+            <h3>直近28日</h3>
+            <span className="tiny muted">今日 {todayCount}問</span>
           </div>
-
-          {/* 今日なにをやるかの決め手。苦手が残っている教材だけを上位3件出す */}
-          <div className="rule-head" style={{ marginTop: 18 }}>
-            <h2>苦手が残っている</h2>
-            <span className="tiny muted">
-              {weakBooks.length > 0 ? `${weakBooks.length}冊` : "なし"}
-            </span>
+          <div className="streak-squares" aria-hidden style={{ marginTop: 10 }}>
+            {squares.map((s) => (
+              <span key={s.key} className={`sq ${s.on ? "on" : ""} ${s.today ? "today" : ""}`} title={s.key} />
+            ))}
           </div>
-          {weakBooks.length > 0 ? (
-            <div className="book-list side">
-              {weakBooks.map(({ book, weak }) => (
-                <button className="book-row" key={book.id} onClick={() => onOpenBook(book.id)}>
-                  <span className="book-mark">{bookMark(book.subject)}</span>
-                  <span className="name">{book.title}</span>
-                  <span className="sub">苦手 {weak}項目</span>
-                  <span className="go">開く</span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p className="tiny muted side-note">
-              解いた問題のうち、まちがえたものがここに出ます。まずは1セット。
-            </p>
-          )}
-
-          {/* 右の列が左より先に終わって下が空白になっていた（1440で189px）。
-              週の数字を足して、右の列も最後まで内容が続くようにする */}
-          <div className="rule-head" style={{ marginTop: 18 }}>
-            <h2>今週</h2>
-            <span className="tiny muted">{week.count > 0 ? "記録あり" : "まだ"}</span>
+          {/* 以前は下に独立した「今週」の節を置いていた。同じ数字を2か所に
+              出さないよう、28日のカードの足元に1行だけ添える */}
+          <div className="week-line">
+            <span>今週</span>
+            <b className="num">{week.count}問</b>
+            <span className="tiny muted">{week.days}日学習</span>
           </div>
-          <dl className="week-facts">
-            <div>
-              <dt>解いた問題</dt>
-              <dd className="num">{week.count}問</dd>
-            </div>
-            <div>
-              <dt>学習した日</dt>
-              <dd className="num">{week.days}日</dd>
-            </div>
-          </dl>
         </div>
       </div>
+
+      {/* 苦手があるときだけ出す。無い日に空の見出しを置かない */}
+      {weakBooks.length > 0 && (
+        <section className="home-weak" aria-labelledby="weak-head">
+          <div className="rule-head">
+            <h2 id="weak-head">苦手が残っている</h2>
+            <span className="tiny muted">{weakBooks.length}冊</span>
+          </div>
+          <div className="book-list weak">
+            {weakBooks.map(({ book, weak }) => (
+              <button className="book-row" key={book.id} onClick={() => onOpenBook(book.id)}>
+                <span className="book-mark">{bookMark(book.subject)}</span>
+                <span className="name">{book.title}</span>
+                <span className="sub">苦手 {weak}項目</span>
+                <IconChevron className="row-go" />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 教材一覧は全幅に置く。右の細い列に積むと、PC では右だけが長く伸びて
           左が途中で終わる（実測で確認）。横に並べれば一覧性も上がる */}
@@ -269,7 +252,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
         </div>
 
         <div className="book-list shelf">
-          {recentBooks.map((b, i) => {
+          {(showAllBooks ? recentBooks : recentBooks.slice(0, 4)).map((b, i) => {
             const weak = countWeak(
               data,
               b.id,
@@ -284,12 +267,17 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
                   {subjectLabel(b.subject)}・{bookCount(b)}項目
                   {weak > 0 && `　苦手 ${weak}`}
                 </span>
-                <span className="go">開く</span>
+                <IconChevron className="row-go" />
               </button>
             );
           })}
           {books.length === 0 && !booting && <div className="empty">教材が読み込めませんでした。通信状況を確認してください。</div>}
         </div>
+        {recentBooks.length > 4 && (
+          <button className="shelf-more" onClick={() => setShowAllBooks((v) => !v)} aria-expanded={showAllBooks}>
+            {showAllBooks ? "表示を戻す" : `すべての教材を見る（${recentBooks.length}冊）`}
+          </button>
+        )}
       </section>
     </div>
   );

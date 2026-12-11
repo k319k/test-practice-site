@@ -74,12 +74,14 @@ for (const { w, kind } of WIDTHS) {
   check(`${w} 横スクロール0`, home.docW <= w, `docW=${home.docW}`);
   check(`${w} 画面外へのはみ出し0`, home.over === 0, `over=${home.over}`);
   check(`${w} 44px未満の押せる要素0`, home.small.length === 0, home.small.join(","));
-  check(`${w} タイルは2列`, home.tilesPerRow === 2, `tilesPerRow=${home.tilesPerRow}`);
+  // PC は教科を4列、スマホは2列（2×2）。左に詰めて右半分が空くのを避ける
+  check(`${w} タイルは${w >= 900 ? 4 : 2}列`, home.tilesPerRow === (w >= 900 ? 4 : 2), `tilesPerRow=${home.tilesPerRow}`);
   check(`${w} 初期テーマは自動`, home.themeMode === "auto", `mode=${home.themeMode}`);
   check(`${w} 続けて学習するが出る`, /続けて学習する|続きから始める/.test(home.resume), `resume=${home.resume}`);
 
   if (kind === "desk") {
     check(`${w} PCナビが出る`, home.desknav === true);
+    check(`${w} PCナビにアイコン`, (await page.locator(".desknav-ico svg").count()) >= 4);
     check(`${w} 下タブは出ない`, home.tabbar === false);
     check(`${w} PCナビに記録と端末`, home.navLabels.includes("記録") && home.navLabels.includes("端末"), home.navLabels.join("/"));
     // 2カラムは 900px から。それ未満は1列のまま（読み幅を守る）
