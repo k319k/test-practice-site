@@ -230,6 +230,21 @@ check("mobile setup start is above the tab bar", cta.top >= 0 && cta.bottom <= c
 check("mobile setup start is the top element", cta.hit);
 check("mobile setup has one start button", cta.count === 1);
 
+// 判定カードに「次へ」を入れたので、390×844 で選択式の判定後に12px切れた（でしー14回目・中）。
+// 書き取りの判定後も同じ位置に来るので、主ボタンが画面内かをここで見る
+await mp.getByRole("button", { name: "5問" }).click();
+await mp.getByRole("button", { name: "5問をはじめる" }).click();
+await mp.waitForSelector(".prompt");
+await mp.getByRole("button", { name: "正解を見る" }).click();
+await mp.getByRole("button", { name: /○ 書けた/ }).click();
+await mp.waitForSelector(".verdict");
+const quizNext = await mp.evaluate(() => {
+  const b = [...document.querySelectorAll("button")].find((x) => ["次へ", "結果を見る"].includes(x.textContent.trim()));
+  const r = b.getBoundingClientRect();
+  return { top: r.top, bottom: r.bottom, vh: window.innerHeight };
+});
+check("mobile quiz next is in the viewport", quizNext.top >= 0 && quizNext.bottom <= quizNext.vh + 0.5);
+
 await browser.close();
 console.log(failures === 0 ? "ALL PASS" : `${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

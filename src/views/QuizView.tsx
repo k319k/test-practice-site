@@ -264,7 +264,7 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
       )}
 
       {/* ── 書き込み型（自己採点） ── */}
-      {problem.mode === "writing" && phase.kind === "answering" && (
+      {problem.mode === "writing" && (
         <WritingPad
         disabled={answered}
         value={selfScore}
@@ -381,7 +381,7 @@ function WritingPad({
       <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 12, marginTop: 18 }}>
         <canvas
           ref={canvasRef}
-          className={`write-canvas${value ? " is-scored" : ""}`}
+          className={`write-canvas${value || disabled ? " is-scored" : ""}`}
           width={640}
           height={440}
           style={{
