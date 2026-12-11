@@ -405,8 +405,16 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
   - 保存を消した既定は `auto`、端末がダーク設定なら `dark/auto`
 - 目視スクショ: `/tmp/opencode/pc/new_1920.png`〜`new_320.png`、`f_1280_home.png`、`f_1280_progress.png`、`f_1280_ranking.png`、`f_1280_devices.png`、`f_1280_setup.png`、`f_1280_quiz.png`、`f_1280_sheet_dark.png`、`f_390_home.png`
 
+### 本番（workers.dev）での再測
+
+- 本番 Version `a48d861f-eb69-4b17-bd74-bbfa8edf6187`（コミット `be5653c`）
+- `tests/desktop.mjs` 125項目 ALL PASS（本番 URL に対して）
+- 1440/1280/390/320 × 自動（端末の設定）で: 1440 ライト `main=1040`・PCナビ `flex`、1280 ダーク `main=1040`、390/320 は下タブ `flex`・PCナビ `none`、横溢れ0
+- 設定は PC で中央（600×533、上下の余白 133/134）にダイアログ表示。自動→ダーク→自動が反映
+- 1応答の最大は JS バンドル 301,091 バイト、漢字データ 224,897 バイト。1MB 超え0
+
 ### 未検証・残っていること
 
-- 本番（workers.dev）への反映はこの回の最後にまとめて行う。
 - 実機 Safari/Chrome、読み上げ実読、印刷、教員画面の内部は未検証。
+- 本番の `tests/e2e.mjs` はメールのデモコード（`DEMO_EMAILS`）前提のため、本番ではログイン以降が走らない（本番はデモ経路を塞いである）。ローカル `wrangler dev --var DEMO_EMAILS:…` で 23項目 PASS。
 - 200%拡大（195/188px）の再測は `tests/desktop.mjs` に含めていない（PC 幅の回なので別枠）。
