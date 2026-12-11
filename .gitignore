@@ -19,3 +19,6 @@ backups/
 
 # 画面監査用のスクショ（実物は chat / logs に置く）
 previews/
+
+# 監査用の一時スクリプト（実物は /tmp に置く）
+.audit-*.mjs
