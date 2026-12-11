@@ -103,11 +103,10 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
 
       {!user && (
         <div className="home-lead">
-          <b>ログインなしで体験中です。</b>
-          サンプル問題だけが使えます。ログインすると全範囲・記録の保存・ランキングが使えます。
-          <button className="btn-link" onClick={() => onNavigate({ name: "login" })}>
-            ログイン
-          </button>
+          {/* ログインはヘッダーにもある。帯の中に同じ導線を置くと、390 で行が伸びて
+              教科タイルが下タブの裏に入るため、ここでは文だけにする */}
+          <b>体験中です（サンプル問題のみ）。</b>
+          ログインすると全範囲と記録が使えます。
         </div>
       )}
 

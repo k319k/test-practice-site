@@ -206,6 +206,23 @@ await mp.screenshot({ path: `${shots}/11-mobile.png`, fullPage: true });
 const overflow = await mp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
 check("mobile has no horizontal overflow", !overflow);
 
+// セット設定の開始ボタンが下タブに隠れると、押したつもりで別画面が開く（監査13回目・高）
+await mp.locator(".book-row", { hasText: "漢字" }).first().click();
+await mp.waitForSelector(".setup-page");
+await mp.waitForTimeout(200);
+const cta = await mp.evaluate(() => {
+  const all = [...document.querySelectorAll("button")].filter((x) => /問をはじめる/.test(x.textContent) && x.getBoundingClientRect().height > 0);
+  const b = all[0];
+  const r = b.getBoundingClientRect();
+  const tab = document.querySelector(".tabbar");
+  const tabTop = tab && getComputedStyle(tab).display !== "none" ? tab.getBoundingClientRect().top : window.innerHeight;
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return { count: all.length, top: r.top, bottom: r.bottom, tabTop, hit: hit ? hit.closest("button") === b : false };
+});
+check("mobile setup start is above the tab bar", cta.top >= 0 && cta.bottom <= cta.tabTop + 0.5);
+check("mobile setup start is the top element", cta.hit);
+check("mobile setup has one start button", cta.count === 1);
+
 await browser.close();
 console.log(failures === 0 ? "ALL PASS" : `${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

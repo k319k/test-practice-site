@@ -201,7 +201,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
             <p className="tiny muted setup-card-count">
               候補 {targetCount}項目から出題します
             </p>
-            <div className="setup-foot">
+            <div className="setup-foot setup-foot-inline">
               <button
                 className="btn block big"
                 style={{ marginTop: 0 }}

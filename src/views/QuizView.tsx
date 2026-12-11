@@ -198,7 +198,11 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
         <div className={`verdict ${phase.chosen === "skip" ? "skipped" : phase.correct ? "ok" : "ng"}`} role="status">
           <span className="stamp">{phase.chosen === "skip" ? "—" : phase.correct ? "○" : "×"}</span>
           <div>
-            <div className="ans">{problem.mode === "writing" ? `${problem.answer}${problem.item.reading && problem.item.reading !== problem.answer ? `（${problem.item.reading}）` : ""}` : problem.answer}</div>
+            <div className="ans">
+              {/* 誤答のときは「× 正解語」だけだと「その語が誤り」と読める。正解だと分かる言葉を添える */}
+              {!phase.correct && phase.chosen !== "skip" && <span className="ans-label">正解</span>}
+              {problem.mode === "writing" ? `${problem.answer}${problem.item.reading && problem.item.reading !== problem.answer ? `（${problem.item.reading}）` : ""}` : problem.answer}
+            </div>
             {problem.item.sentence && problem.mode !== "writing" && <div className="note">{problem.item.sentence}</div>}
             <span className="note">
               {phase.chosen === "skip"
@@ -212,7 +216,7 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
                       : phase.chosen && phase.chosen !== "ok"
                         ? `あなたの答え: ${phase.chosen}`
                         : "誤答"}
-              {phase.tooFast && "　※1.2秒未満のため記録しませんでした"}
+              {phase.tooFast && "　※1.2秒未満だったので、記録に残していません"}
               {problem.retry && "　復習の問題でした"}
             </span>
           </div>
