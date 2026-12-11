@@ -560,10 +560,20 @@ h3 { font-size: 16px; }
 /* 出題は読み物ではなく1問に集中する画面。PC でも 720px で止める。
    1040px に伸ばすと問題文が宙に浮き、選択肢が横に間延びする（実測で確認） */
 .quiz-shell { width: 100%; max-width: 720px; margin: 0 auto; padding-top: 8px; }
-.quiz-top { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.quiz-top { display: flex; align-items: center; gap: 10px; }
+/* 参照の出題画面は「戻る＋（向きと枚数）＋細いバー」の2段。文言は日本語のまま */
+.quiz-back {
+  flex: none; display: inline-flex; align-items: center; gap: 3px;
+  min-height: 44px; padding: 0 6px 0 2px; background: none; border: 0;
+  color: var(--ink-soft); font-size: 13px; font-weight: 700;
+}
+.quiz-back:hover { color: var(--blue-ink); }
+.quiz-top-main { flex: 1; min-width: 0; }
+.quiz-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 5px; }
+.quiz-dir { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--ink-soft); }
 /* 進捗は1本の連続した丸バー（DESIGN.md §5。区切りの点にしない）。
    セルは隙間なく並べ、地の色をそのまま見せて1本に見せる */
-.progress-bar { display: flex; gap: 0; flex: 1; height: 6px; background: var(--paper-3); border-radius: 999px; overflow: hidden; }
+.progress-bar { display: flex; gap: 0; flex: 1; height: 9px; background: var(--paper-3); border-radius: 999px; overflow: hidden; }
 .pcell { flex: 1; height: 100%; background: transparent; }
 .pcell.done { background: var(--blue); }
 .pcell.miss { background: var(--red); }
@@ -586,6 +596,9 @@ h3 { font-size: 16px; }
   margin: 4px 0; word-break: break-word; text-align: center;
 }
 .prompt .blank { display: inline-block; min-width: 2.2em; border-bottom: 2px solid var(--ink); text-align: center; }
+.answer-slot { display: flex; align-items: center; justify-content: center; min-height: 52px; margin-top: 8px; }
+.answer-reveal { font-family: var(--serif); font-size: 24px; font-weight: 700; color: var(--blue-ink); text-align: center; line-height: 1.3; }
+.answer-placeholder { font-size: 12px; font-weight: 600; color: var(--ink-faint); }
 .prompt-sentence {
   display: block; font-family: var(--sans); font-weight: 600; font-size: clamp(16px, 2.6vw, 19px);
   color: var(--ink-soft); line-height: 1.9; margin-bottom: 14px; letter-spacing: 0.03em; text-align: center;
@@ -653,7 +666,15 @@ h3 { font-size: 16px; }
 }
 .typed-input:focus { border-color: var(--blue); outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.35); }
 
-.verdict { margin-top: 14px; padding: 12px 15px; border-radius: var(--radius-card); border: 1px solid var(--rule); background: var(--surface); display: flex; gap: 14px; align-items: center; animation: rise 0.18s ease-out; }
+.verdict { margin-top: 14px; padding: 12px 15px; border-radius: var(--radius-card); border: 1px solid var(--rule); background: var(--surface); animation: rise 0.18s ease-out; }
+/* 参照の判定は「見出し＋正解／あなたの答え＋次へ」の1枚。見出しで正誤を言葉にする */
+.verdict-top { display: flex; align-items: center; gap: 12px; }
+.verdict-title { font-size: 15px; font-weight: 700; }
+.verdict.ok .verdict-title { color: var(--green-ink); }
+.verdict.ng .verdict-title { color: var(--red-ink); }
+.verdict-rows { display: grid; gap: 6px; margin-top: 10px; }
+.verdict-row { display: grid; grid-template-columns: 4.6em minmax(0, 1fr); align-items: baseline; gap: 10px; }
+.verdict-row .vlabel { font-size: 11.5px; font-weight: 700; color: var(--ink-faint); }
 .verdict.ok { border-color: var(--ok-line); background: var(--green-pale); }
 .verdict.ng { border-color: var(--ng-line); background: var(--red-pale); }
 .verdict.skipped { border-color: var(--rule); background: var(--blue-pale); }
@@ -665,10 +686,13 @@ h3 { font-size: 16px; }
 .verdict.ok .stamp { color: var(--green-ink); }
 .verdict.ng .stamp { color: var(--red-ink); }
 /* 答えは明朝体で青（DESIGN.md §4・§8-8）。問題は太いゴシック */
-.verdict .ans { font-family: var(--serif); font-size: 22px; font-weight: 700; color: var(--blue-ink); line-height: 1.3; }
+.verdict .ans { font-family: var(--serif); font-size: 24px; font-weight: 700; color: var(--blue-ink); line-height: 1.3; }
+.verdict .your { font-size: 16px; font-weight: 700; color: var(--red-ink); line-height: 1.3; overflow-wrap: anywhere; }
 /* 誤答のときの「正解」ラベル。22px の語の前に小さく置く（色だけに頼らない） */
 .verdict .ans-label { font-family: var(--sans); font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--ink-faint); margin-right: 8px; vertical-align: 2px; }
 .verdict .note { font-size: 12.5px; color: var(--ink-soft); }
+.verdict-note { margin: 8px 0 12px; }
+.verdict .btn.block { margin-top: 0; }
 /* 出現は動かすだけ。opacity を混ぜると、出た瞬間に文字と地の比が一時的に落ちる */
 @keyframes rise { from { transform: translateY(6px); } to { transform: none; } }
 
@@ -827,6 +851,10 @@ h3 { font-size: 16px; }
 .meter > i.low { background: var(--shu-ink); }
 
 /* 手書きの自己採点。390px でも ○△× が1行に並ぶように詰める（デザイン監査の合格ライン7） */
+.write-actions { display: flex; gap: 8px; align-items: stretch; justify-content: center; margin-top: 12px; }
+.write-actions .write-clear { flex: none; }
+.write-actions .write-reveal { flex: 1; }
+.write-actions.is-scoring .write-score { flex: 1; min-width: 0; }
 .write-score { padding: 10px 10px; font-size: 14px; white-space: nowrap; }
 /* 自己採点は ○=正解 / △=注意 / ×=誤答 の意味で色を分ける（DESIGN.md §2・§5）。
     押した後は disabled になるので、.btn:disabled の色に負けないよう color も明示する */
@@ -1094,7 +1122,10 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .result-page .wrong-scroll { max-height: min(34vh, 300px); min-height: 88px; }
 
 @media (max-height: 700px) and (max-width: 560px) {
-  .verdict { margin-top: 6px; padding: 8px 12px; gap: 10px; }
+  .verdict { margin-top: 6px; padding: 6px 10px; }
+  /* 判定カードに「次へ」を入れたぶん、667px では12pxはみ出した。行の間隔だけで詰める */
+  .verdict-rows { margin-top: 6px; gap: 3px; }
+  .verdict-note { margin: 4px 0 6px; }
   .verdict .stamp { width: 44px; height: 44px; font-size: 20px; }
   .verdict .ans { font-size: 17px; line-height: 1.3; }
   .verdict .note { font-size: 12px; line-height: 1.4; }

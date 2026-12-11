@@ -23,6 +23,8 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
   const [phase, setPhase] = useState<Phase>({ kind: "answering" });
   const [typedValue, setTypedValue] = useState("");
   const [selfScore, setSelfScore] = useState<"ok" | "triangle" | "ng" | null>(null);
+  // 書き取りは「正解を見る」を挟んでから自己採点する（参照の出題画面の構成）
+  const [revealed, setRevealed] = useState(false);
   const startRef = useRef<number>(Date.now());
   const inputRef = useRef<HTMLInputElement | null>(null);
   const answeredCount = quiz.records.length;
@@ -31,6 +33,7 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
     setPhase({ kind: "answering" });
     setTypedValue("");
     setSelfScore(null);
+    setRevealed(false);
     startRef.current = Date.now();
     if (problem?.mode === "typed") {
       window.setTimeout(() => inputRef.current?.focus(), 60);
@@ -121,6 +124,11 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
         }
         return;
       }
+      if (problem.mode === "writing" && !revealed && (e.key === "Enter" || e.key === " ")) {
+        e.preventDefault();
+        setRevealed(true);
+        return;
+      }
       if (problem.mode === "choice" && !inInput) {
         const n = Number(e.key);
         if (n >= 1 && n <= choices.length) {
@@ -131,7 +139,7 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [choices, answered, problem?.item.id]);
+  }, [choices, answered, revealed, problem?.item.id]);
 
   if (!problem) {
     return (
@@ -163,21 +171,27 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
     <div className={`page quiz-shell ${phase.kind === "feedback" ? "has-feedback" : ""}`}>
       {/* 出題中に出すのは進捗・問題・答える場所の3つだけ（DESIGN.md §6） */}
       <div className="quiz-top">
-        <button className="btn-link small" onClick={onSuspend}>中断</button>
-        <div className="progress-bar" aria-label={`${counted + 1}問目 / ${total}問`}>
-          {cells.map((c, i) => (
-            <span key={i} className={`pcell ${c}`} />
-          ))}
+        <button className="quiz-back" onClick={onSuspend} aria-label="中断してホームへ戻る">
+          <span aria-hidden>←</span>
+          <span>中断</span>
+        </button>
+        <div className="quiz-top-main">
+          <div className="quiz-meta">
+            <span className="quiz-dir">
+              {dirLabel(subject, quiz.dir)}
+              {problem.retry && <span className="chip retry">復習</span>}
+            </span>
+            <span className="quiz-count num">{Math.min(counted + 1, total)}/{total}</span>
+          </div>
+          <div className="progress-bar" aria-label={`${counted + 1}問目 / ${total}問`}>
+            {cells.map((c, i) => (
+              <span key={i} className={`pcell ${c}`} />
+            ))}
+          </div>
         </div>
-        <span className="quiz-count num">{Math.min(counted + 1, total)}/{total}</span>
       </div>
 
       <div className="prompt-block">
-        <div className="prompt-label">
-          <span className="chip">{dirLabel(subject, quiz.dir)}</span>
-          {problem.retry && <span className="chip retry">復習</span>}
-        </div>
-
         <h2 className="prompt" aria-live="polite">
           {problem.mode === "writing" ? (
             <>
@@ -190,38 +204,19 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
             promptParts.main
           )}
         </h2>
-        {problem.mode === "writing" && <p className="prompt-sub">書いてから、自分で採点します。</p>}
-      </div>
-
-      {/* ── 判定 ── */}
-      {phase.kind === "feedback" && (
-        <div className={`verdict ${phase.chosen === "skip" ? "skipped" : phase.correct ? "ok" : "ng"}`} role="status">
-          <span className="stamp">{phase.chosen === "skip" ? "—" : phase.correct ? "○" : "×"}</span>
-          <div>
-            <div className="ans">
-              {/* 誤答のときは「× 正解語」だけだと「その語が誤り」と読める。正解だと分かる言葉を添える */}
-              {!phase.correct && phase.chosen !== "skip" && <span className="ans-label">正解</span>}
-              {problem.mode === "writing" ? `${problem.answer}${problem.item.reading && problem.item.reading !== problem.answer ? `（${problem.item.reading}）` : ""}` : problem.answer}
-            </div>
-            {problem.item.sentence && problem.mode !== "writing" && <div className="note">{problem.item.sentence}</div>}
-            <span className="note">
-              {phase.chosen === "skip"
-                ? "飛ばしました（誤答として記録。再出題はしません）"
-                : phase.correct
-                  ? "正解"
-                  : phase.chosen === "triangle"
-                    ? "あやふや（誤答0.5として記録）"
-                    : phase.chosen === "ng"
-                      ? "書けなかった"
-                      : phase.chosen && phase.chosen !== "ok"
-                        ? `あなたの答え: ${phase.chosen}`
-                        : "誤答"}
-              {phase.tooFast && "　※1.2秒未満だったので、記録に残していません"}
-              {problem.retry && "　復習の問題でした"}
-            </span>
+        {problem.mode === "writing" && (
+          <div className={`answer-slot${revealed || phase.kind === "feedback" ? " is-open" : ""}`}>
+            {revealed || phase.kind === "feedback" ? (
+              <div className="answer-reveal">
+                {problem.answer}
+                {problem.item.reading && problem.item.reading !== problem.answer ? `（${problem.item.reading}）` : ""}
+              </div>
+            ) : (
+              <div className="answer-placeholder">書けたら「正解を見る」で答え合わせ</div>
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* ── 選択式 ── */}
       {problem.mode === "choice" && (
@@ -269,21 +264,71 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
       )}
 
       {/* ── 書き込み型（自己採点） ── */}
-      {problem.mode === "writing" && (
-        <WritingPad disabled={answered} value={selfScore} onScore={submitWriting} />
+      {problem.mode === "writing" && phase.kind === "answering" && (
+        <WritingPad
+        disabled={answered}
+        value={selfScore}
+        revealed={revealed}
+        onReveal={() => setRevealed(true)}
+        onScore={submitWriting}
+      />
       )}
 
-      <div className={`quiz-foot ${phase.kind === "feedback" ? "is-feedback" : ""}`}>
-        {phase.kind === "feedback" ? (
+      {/* ── 判定 ── */}
+      {phase.kind === "feedback" && (
+        <div className={`verdict ${phase.chosen === "skip" ? "skipped" : phase.correct ? "ok" : "ng"}`} role="status">
+          <div className="verdict-top">
+            <span className="stamp">{phase.chosen === "skip" ? "—" : phase.correct ? "○" : "×"}</span>
+            <b className="verdict-title">
+              {phase.chosen === "skip" ? "答えを確認しましょう" : phase.correct ? "正解！" : "おしい"}
+            </b>
+          </div>
+          <div className="verdict-rows">
+            {problem.mode !== "writing" && (problem.mode !== "choice" || !phase.correct) && (
+              <div className="verdict-row">
+                <span className="vlabel">正解</span>
+                <span className="ans">{problem.answer}</span>
+              </div>
+            )}
+            {problem.mode !== "writing" && !phase.correct && phase.chosen && phase.chosen !== "skip" && (
+              <div className="verdict-row">
+                <span className="vlabel">あなたの答え</span>
+                <span className="your">{phase.chosen}</span>
+              </div>
+            )}
+            {problem.item.sentence && problem.mode !== "writing" && (
+              <div className="verdict-row">
+                <span className="vlabel">例文</span>
+                <span className="note">{problem.item.sentence}</span>
+              </div>
+            )}
+          </div>
+          <p className="note verdict-note">
+            {phase.chosen === "skip"
+              ? "飛ばしました（誤答として記録。再出題はしません）"
+              : phase.correct
+                ? "正解として記録しました"
+                : phase.chosen === "triangle"
+                  ? "あやふや（誤答0.5として記録）"
+                  : phase.chosen === "ng"
+                    ? "書けなかった（誤答として記録）"
+                    : "誤答として記録しました"}
+            {phase.tooFast && "　※1.2秒未満だったので、記録に残していません"}
+            {problem.retry && "　復習の問題でした"}
+          </p>
           <button className="btn primary block" onClick={isLast ? onFinish : onNext}>
             {isLast ? "結果を見る" : "次へ"}
           </button>
-        ) : (
+        </div>
+      )}
+
+      {phase.kind === "answering" && (
+        <div className="quiz-foot">
           <button className="btn-link small" onClick={skip}>
             わからない
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -303,10 +348,14 @@ function splitPrompt(prompt: string): { main: string; sentence: string | null; r
 function WritingPad({
   disabled,
   value,
+  revealed,
+  onReveal,
   onScore,
 }: {
   disabled: boolean;
   value: "ok" | "triangle" | "ng" | null;
+  revealed: boolean;
+  onReveal: () => void;
   onScore: (v: "ok" | "triangle" | "ng") => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -368,16 +417,18 @@ function WritingPad({
           aria-label="手書きキャンバス"
         />
       </div>
-      <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 14, flexWrap: "wrap" }}>
-        <button className="btn ghost write-clear" disabled={disabled} onClick={() => { const c = canvasRef.current!; c.getContext("2d")!.fillStyle = "#fffdf8"; c.getContext("2d")!.fillRect(0, 0, c.width, c.height); }}>消す</button>
-        <button className={`btn write-score ok ${value === "ok" ? "on" : "ghost"}`} disabled={disabled} onClick={() => onScore("ok")} aria-label="○ 書けた">○ 書けた</button>
-        <button className={`btn write-score mid ${value === "triangle" ? "on" : "ghost"}`} disabled={disabled} onClick={() => onScore("triangle")} aria-label="△ あやふや">△ あやふや</button>
-        <button className={`btn write-score ng ${value === "ng" ? "on" : "ghost"}`} disabled={disabled} onClick={() => onScore("ng")} aria-label="× 書けない">× 書けない</button>
-      </div>
-      {value && (
-        <p className="tiny muted" style={{ textAlign: "center", marginTop: 8 }}>
-          採点しました。次の問題へ進んでください。
-        </p>
+      {!revealed ? (
+        <div className="write-actions">
+          <button className="btn ghost write-clear" disabled={disabled} onClick={() => { const c = canvasRef.current!; c.getContext("2d")!.fillStyle = "#fffdf8"; c.getContext("2d")!.fillRect(0, 0, c.width, c.height); }}>消す</button>
+          <button className="btn primary write-reveal" disabled={disabled} onClick={onReveal}>正解を見る</button>
+        </div>
+      ) : disabled ? null : (
+        <div className="write-actions is-scoring">
+          <button className="btn ghost write-clear" disabled={disabled} onClick={() => { const c = canvasRef.current!; c.getContext("2d")!.fillStyle = "#fffdf8"; c.getContext("2d")!.fillRect(0, 0, c.width, c.height); }}>消す</button>
+          <button className={`btn write-score ng ${value === "ng" ? "on" : "ghost"}`} disabled={disabled} onClick={() => onScore("ng")} aria-label="× 書けない">× 書けない</button>
+          <button className={`btn write-score mid ${value === "triangle" ? "on" : "ghost"}`} disabled={disabled} onClick={() => onScore("triangle")} aria-label="△ あやふや">△ あやふや</button>
+          <button className={`btn write-score ok ${value === "ok" ? "on" : "ghost"}`} disabled={disabled} onClick={() => onScore("ok")} aria-label="○ 書けた">○ 書けた</button>
+        </div>
       )}
     </div>
   );
