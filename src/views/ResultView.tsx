@@ -1,4 +1,5 @@
 import { QuizRecord } from "../lib/quizTypes";
+import { Button } from "../components/ui/button";
 
 interface Props {
   result: { records: QuizRecord[]; bookTitle: string; size: number; itemIds?: string[] };
@@ -98,9 +99,9 @@ export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
       </div>
 
       <div className="result-actions">
-        <button className="btn sub" onClick={onAgain}>もう1セット</button>
-        <button className="btn ghost" onClick={onWeak}>苦手一覧を見る</button>
-        <button className="btn ghost" onClick={onHome}>ホーム</button>
+        <Button variant="sub" className="result-action" onClick={onAgain}>もう1セット</Button>
+        <Button variant="ghost" className="result-action" onClick={onWeak}>苦手一覧を見る</Button>
+        <Button variant="ghost" className="result-action" onClick={onHome}>ホーム</Button>
       </div>
       {initial.length > 0 && (
         <p className="tiny muted" style={{ marginTop: 14 }}>

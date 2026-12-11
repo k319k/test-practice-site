@@ -11,7 +11,10 @@
     "skipLibCheck": true,
     "types": ["vite/client", "@cloudflare/workers-types", "void/env"],
     "resolveJsonModule": true,
-    "isolatedModules": true
+    "isolatedModules": true,
+    "paths": {
+      "@/*": ["./src/*"]
+    }
   },
   "include": ["src", "tests", "worker", "pages", "routes", "crons", "middleware"]
 }

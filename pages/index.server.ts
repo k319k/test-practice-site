@@ -2,6 +2,7 @@ import { defineHandler, defineHead } from "void";
 // CSS はビルド後の実ファイル URL を head に入れる。ssr = false（クライアント描画の殻）だと
 // Void はページの import から stylesheet を拾わないため、明示しないと本番で素の HTML になる
 // （実測: 本番 HTML に link が無く、PC 幅でナビが崩れた）。
+import twUrl from "../src/index.css?url";
 import cssUrl from "../src/styles.css?url";
 
 /**
@@ -24,6 +25,11 @@ export const head = defineHead(() => ({
     { name: "theme-color", content: "#020617" },
     { name: "description", content: "短時間でも続けられる、教科共通の学習サイト。漢字・英単語を1セット5〜20問で練習します。" },
   ],
-  link: [{ rel: "stylesheet", href: cssUrl }],
+  // Tailwind（index.css）→ アプリの自前CSS（styles.css）の順。
+  // styles.css はレイヤーの外にあるので、どちらの順でも自前の指定が勝つ
+  link: [
+    { rel: "stylesheet", href: twUrl },
+    { rel: "stylesheet", href: cssUrl },
+  ],
   script: [{ src: "/theme.js" }],
 }));

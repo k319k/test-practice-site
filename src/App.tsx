@@ -19,6 +19,7 @@ import { applyTheme, loadTheme, saveTheme, watchTheme, type ThemeMode } from "./
 import { SetSession } from "./engine/session";
 import { toEngineState } from "./lib/quiz";
 import { QuizState } from "./lib/quizTypes";
+import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import { HomeView } from "./views/HomeView";
 import { SetupView } from "./views/SetupView";
 import { QuizView } from "./views/QuizView";
@@ -712,74 +713,73 @@ export function App() {
         </button>
       </nav>
 
-      {/* 設定シート。参照は右上の歯車から開くモーダル。ここも同じ形にする */}
-      {settingsOpen && (
-        <div className="sheet-backdrop" onClick={() => setSettingsOpen(false)}>
-          <div
-            className="sheet-panel"
-            role="dialog"
-            aria-modal="true"
-            aria-label="設定"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="sheet-head">
-              <h2>設定</h2>
-              <button className="icon-btn" aria-label="閉じる" onClick={() => setSettingsOpen(false)}>
-                <IconX />
-              </button>
+      {/* 設定シート。参照は右上の歯車から開くモーダル。ここも同じ形にする。
+          開閉・Esc・背景クリック・フォーカス戻しは shadcn の Dialog（Radix）に任せる */}
+      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+        <DialogContent
+          className="sheet-panel fixed inset-x-0 bottom-0 z-50 mx-auto min-[561px]:inset-x-auto min-[561px]:bottom-auto min-[561px]:left-1/2 min-[561px]:top-1/2 min-[561px]:-translate-x-1/2 min-[561px]:-translate-y-1/2"
+          overlayClassName="sheet-backdrop"
+          showCloseButton={false}
+          aria-label="設定"
+          aria-describedby={undefined}
+        >
+          <div className="sheet-head">
+            <DialogTitle className="text-base leading-[1.65] font-bold">設定</DialogTitle>
+            <button className="icon-btn" aria-label="閉じる" onClick={() => setSettingsOpen(false)}>
+              <IconX />
+            </button>
+          </div>
+          <div className="sheet-body">
+            <div className="sheet-group">
+              <span className="label">画面表示</span>
+              <div className="theme-choice" role="group" aria-label="画面の明るさ">
+                {(
+                  [
+                    { id: "auto" as const, label: "自動", note: "端末の設定に合わせる" },
+                    { id: "dark" as const, label: "ダーク", note: "暗い背景" },
+                    { id: "light" as const, label: "ライト", note: "明るい背景" },
+                  ] satisfies Array<{ id: ThemeMode; label: string; note: string }>
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    className="theme-opt"
+                    aria-pressed={theme === t.id}
+                    onClick={() => setTheme(t.id)}
+                  >
+                    <span className="theme-opt-label">{t.label}</span>
+                    <span className="theme-opt-note">{t.note}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="sheet-body">
-              <div className="sheet-group">
-                <span className="label">画面表示</span>
-                <div className="theme-choice" role="group" aria-label="画面の明るさ">
-                  {(
-                    [
-                      { id: "auto" as const, label: "自動", note: "端末の設定に合わせる" },
-                      { id: "dark" as const, label: "ダーク", note: "暗い背景" },
-                      { id: "light" as const, label: "ライト", note: "明るい背景" },
-                    ] satisfies Array<{ id: ThemeMode; label: string; note: string }>
-                  ).map((t) => (
-                    <button
-                      key={t.id}
-                      className="theme-opt"
-                      aria-pressed={theme === t.id}
-                      onClick={() => setTheme(t.id)}
-                    >
-                      <span className="theme-opt-label">{t.label}</span>
-                      <span className="theme-opt-note">{t.note}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
 
-              <div className="sheet-group">
-                <span className="label">アカウント</span>
-                {me ? (
-                  <button
-                    className="sheet-link"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      void logout();
-                    }}
-                  >
-                    ログアウト（{me.name}）
-                  </button>
-                ) : (
-                  <button
-                    className="sheet-link"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      navigate({ name: "login" });
-                    }}
-                  >
-                    ログイン
-                  </button>
-                )}
-              </div>
+            <div className="sheet-group">
+              <span className="label">アカウント</span>
+              {me ? (
+                <button
+                  className="sheet-link"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    void logout();
+                  }}
+                >
+                  ログアウト（{me.name}）
+                </button>
+              ) : (
+                <button
+                  className="sheet-link"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    navigate({ name: "login" });
+                  }}
+                >
+                  ログイン
+                </button>
+              )}
             </div>
           </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
       {toast && (
         <div className={`toast ${toast.err ? "err" : ""}`} role="status">

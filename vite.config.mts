@@ -1,9 +1,16 @@
+import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
+import tailwindcss from "@tailwindcss/vite";
 import { voidPlugin } from "void";
 import { voidReact } from "@void/react/plugin";
 
 export default defineConfig({
-  plugins: [voidPlugin(), voidReact()],
+  plugins: [tailwindcss(), voidPlugin(), voidReact()],
+  resolve: {
+    alias: {
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
+    },
+  },
   build: {
     target: "es2020",
     cssCodeSplit: false,

@@ -711,3 +711,31 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - 本番 `desktop.mjs` 224項目 ALL PASS、横溢れ0、44px未満0、JSエラー0
 - ローカル `e2e` 36項目 ALL PASS
 - デプロイ: `void deploy --platform cloudflare` → https://test-practice-site.k319-k319-k319-k319.workers.dev
+
+## 25回目: Tailwind CSS と shadcn/ui の導入（2026-12-12）
+
+依頼: 「shadcn使ってほしい」「shadcn/uiとTailwind CSS」。
+
+対応:
+
+- Tailwind CSS 4.3.5 と `@tailwindcss/vite` を追加し、`src/index.css` を入口にした。色は既存の `:root` トークンを `@theme inline` で shadcn の名前（`--color-primary` など）へ橋渡しし、ライト／ダークの切替にそのまま追従させた。
+- shadcn の `components.json` と `src/components/ui/button.tsx` / `dialog.tsx` を追加（`cn`・`cva`・`lucide-react`・`radix-ui`）。アニメーション用に `tw-animate-css` も読み込む。
+- 設定シートを shadcn の `Dialog`（Radix）へ移行。見た目は既存の `.sheet-panel` のまま、Esc・背景クリック・フォーカス管理・背景スクロール停止を Radix に任せる。
+- 結果画面の3ボタン（もう1セット／苦手一覧／ホーム）を shadcn の `Button` へ移行。variant の色・角丸・下3pxの硬い影は既存 `.btn` と同じ値にし、`result-action` クラスで既存の幅ごとの調整を維持。
+- 既存CSSの `button, input, select, textarea { font: inherit; color: inherit }` を `@layer base` へ移動。レイヤー外のままだと Tailwind の `font-*` / `text-*` に勝ち、Button の太字と色が効かなかった（実測: font-weight 400・色が継承値）。
+- `pages/index.server.ts` の head と `pages/index.tsx` に Tailwind の CSS を追加（pages モードは `main.tsx` ではなくこちらが入口）。
+
+実測（本番）:
+
+| 項目 | 結果 |
+|---|---|
+| 設定シート 1280×900 | 600×287・角丸24px・中央（340,306）。Escで閉じ、背景スクロール停止 |
+| 設定シート 390×844 | 390×301・下辺シート・角丸24/24/0/0（0,543）。Escで閉じる |
+| 結果の主ボタン | 16px/700・padding 12px 22px・高さ50px・角丸12px・下3pxの影。sub は青文字 `#1d4ed8` |
+| 結果の副ボタン | 16px/700・`#475569`・面 `#f1f5f9`・下3pxの影 |
+| 320×640 の結果ボタン | 3つとも91×48・文字のはみ出し0・横溢れ0 |
+| 保有CSS | Tailwind 78.9kB（gzip 15.5kB）＋ 自前 45.2kB（gzip 9.3kB） |
+
+- `tsc` 0エラー、`vitest` 129件 PASS、ローカル `e2e` 36項目 ALL PASS、`desktop.mjs` 224項目 ALL PASS
+- 本番 `desktop.mjs` 224項目 ALL PASS、JSエラー0
+- デプロイ: `void deploy --platform cloudflare` → https://test-practice-site.k319-k319-k319-k319.workers.dev

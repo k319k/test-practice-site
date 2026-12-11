@@ -148,7 +148,11 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-button, input, select, textarea { font: inherit; color: inherit; }
+/* 入力系の継承は base レイヤーに置く。レイヤー外だと Tailwind の
+   text-* / font-* ユーティリティ（shadcn の Button など）に勝ってしまう */
+@layer base {
+  button, input, select, textarea { font: inherit; color: inherit; }
+}
 button { cursor: pointer; }
 a { color: var(--ai); text-underline-offset: 3px; }
 :focus-visible { outline: 2px solid var(--blue-ink); outline-offset: 2px; }
@@ -651,7 +655,7 @@ h3 { font-size: 16px; }
   /* 200% 拡大（195px）では日付が7個だと重なる（最大-15px）。4個に間引く（監査10回目・中） */
   .bar-col:not(:nth-child(4n+1)) .bar-label { visibility: hidden; }
   .choices { grid-template-columns: 1fr; }
-  .result-actions .btn { white-space: normal; }
+  .result-actions .result-action { white-space: normal; }
   .book-list { grid-template-columns: 1fr; }
   .stat-strip { grid-template-columns: 1fr; }
 }
@@ -1150,7 +1154,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .result-page .lede { margin-top: 2px; }
   .result-actions { margin-top: 16px; }
   /* 3つを1行に収める（折り返すと「もう1セット」が画面外に出る） */
-  .result-actions .btn { padding: 11px 13px; font-size: 14px; }
+  .result-actions .result-action { padding: 11px 13px; font-size: 14px; }
   /* 誤答が多い日でも、次の行動（もう1セット）が画面内に残るよう一覧は中でスクロール */
   .result-page .wrong-scroll { max-height: 170px; }
 }
@@ -1159,7 +1163,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .result-actions { display: flex; gap: 10px; margin-top: 22px; flex-wrap: wrap; }
 @media (max-width: 560px) {
   .result-actions { flex-wrap: nowrap; gap: 8px; }
-  .result-actions .btn { flex: 1 1 0; min-width: 0; padding: 11px 8px; font-size: 12.5px; white-space: nowrap; }
+  .result-actions .result-action { flex: 1 1 0; min-width: 0; padding: 11px 8px; font-size: 12.5px; white-space: nowrap; }
 }
 /* 詰めの指定は base より後に置く。前に置くと margin-top:30px に上書きされる（監査7回目・高3） */
 @media (max-height: 700px) {
@@ -1173,7 +1177,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 }
 @media (max-width: 400px) and (max-height: 700px) {
   .result-actions { gap: 7px; margin-top: 14px; }
-  .result-actions .btn { padding: 11px 10px; font-size: 12px; }
+  .result-actions .result-action { padding: 11px 10px; font-size: 12px; }
   .result-page .lede { font-size: 12.5px; line-height: 1.45; }
 }
 /* 背の高い端末でも、誤答が多いと「もう1セット」が遠くなる。一覧は中でスクロールさせる
@@ -1240,7 +1244,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .result-page .score-hero .big { font-size: 34px; }
   .result-page .wrong-scroll { max-height: 132px; }
   .result-page .result-actions { margin-top: 10px; }
-  .result-page .result-actions .btn { padding: 9px 9px; font-size: 12px; }
+  .result-page .result-actions .result-action { padding: 9px 9px; font-size: 12px; }
   .result-page .tiny.muted { margin-top: 6px; }
 }
 
@@ -1260,7 +1264,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 }
 
 @media print {
-  .topbar, .quiz-foot, .footer, .btn { display: none !important; }
+  .topbar, .quiz-foot, .footer, .btn, .result-action { display: none !important; }
 }
 
 /* 読み込み中の画面。テーマの地色に合わせる（index.html） */
