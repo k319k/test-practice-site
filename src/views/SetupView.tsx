@@ -84,109 +84,162 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
 
   return (
     <div className={`page page-narrow setup-page${rangeOpen ? " range-open" : ""}`}>
-      <button className="btn-link small" onClick={onBack}>← ホーム</button>
-      <div className="kicker" style={{ marginTop: 14 }}>セット設定</div>
-      <h1>{book.title}</h1>
-      <p className="lede">
-        {book.items.length}項目から、未習・苦手・忘れかけを優先。
-      </p>
-
-      {/* PC の縦768px級では2列に流して「はじめる」を画面内に収める（監査6回目・中） */}
-      <div className="setup-fields">
-      <div className="field">
-        <span className="label">セットの長さ</span>
-        <div className="seg" role="group" aria-label="セットの長さ">
-          {SIZES.map((s) => (
-            <button key={s} aria-pressed={size === s} onClick={() => setSize(s)}>
-              {s}問
-            </button>
-          ))}
-        </div>
-        <span className="seg-label">標準は10問</span>
-      </div>
-
-      <div className="field">
-        <span className="label">範囲</span>
-        <div className="seg" role="group" aria-label="出題範囲" style={{ marginBottom: 10 }}>
-          <button aria-pressed={mode === "all" && !selected} onClick={() => { setMode("all"); setSelected(null); }}>全体</button>
-          <button aria-pressed={mode === "weak"} onClick={() => { setMode("weak"); setSelected(null); }}>苦手 {weakCount}</button>
-        </div>
-        {/* ボタンは一覧より上に置く。下に置くと、開いた瞬間の2度目のタップが
-            同じ位置のチップに当たって範囲が変わる（監査10回目・参考） */}
-        <div className="range-head">
-          <button
-            className="btn-link small"
-            aria-expanded={rangeOpen}
-            onClick={() => setRangeOpen((v) => !v)}
-          >
-            {rangeOpen ? "範囲を閉じる" : "範囲をえらぶ"}
-          </button>
-          <span className="tiny muted">
-            いまの対象: {mode === "weak" ? `苦手 ${weakCount}項目` : `${targetCount}項目`}
-          </span>
-        </div>
-        {rangeOpen && (
-          <div className={`range-wrap${rangeMore ? " more" : ""}`}>
-          <div className="range-grid" ref={rangeRef} aria-label="出題範囲の区切り一覧" role="group">
-            {groups.map((g, idx) => {
-              // 「全体」なのに一部が外れている、という食い違いを作らない（監査5回目・高2）
-              const active = mode === "weak" ? false : selected ? selected.has(idx) : true;
-              return (
-                <button
-                  key={g.label}
-                  className="range-chip"
-                  aria-pressed={active}
-                  onClick={() => toggleGroup(idx)}
-                >
-                  <span>{g.label}</span>
-                  <span className="c num">{g.items.length}</span>
-                </button>
-              );
-            })}
-          </div>
-          {/* 行の高さは常に確保し、中身だけ切り替える。出し入れすると下の要素が25px動く（監査9回目・低） */}
-          <p className={`tiny muted range-more${rangeMore ? "" : " off"}`} aria-hidden={!rangeMore}>
-            全{groups.length}区切り・一覧はスクロールできます
+      <div className="setup-layout">
+        <div className="setup-main">
+          <button className="btn-link small" onClick={onBack}>← ホーム</button>
+          <div className="kicker" style={{ marginTop: 14 }}>セット設定</div>
+          <h1>{book.title}</h1>
+          <p className="lede">
+            {book.items.length}項目から、未習・苦手・忘れかけを優先。
           </p>
+
+          {/* PC の縦768px級では2列に流して「はじめる」を画面内に収める（監査6回目・中） */}
+          <div className="setup-fields">
+            <div className="field">
+              <span className="label">セットの長さ</span>
+              <div className="seg" role="group" aria-label="セットの長さ">
+                {SIZES.map((s) => (
+                  <button key={s} aria-pressed={size === s} onClick={() => setSize(s)}>
+                    {s}問
+                  </button>
+                ))}
+              </div>
+              <span className="seg-label">標準は10問</span>
+            </div>
+
+            <div className="field">
+              <span className="label">範囲</span>
+              <div className="seg" role="group" aria-label="出題範囲" style={{ marginBottom: 10 }}>
+                <button aria-pressed={mode === "all" && !selected} onClick={() => { setMode("all"); setSelected(null); }}>全体</button>
+                <button aria-pressed={mode === "weak"} onClick={() => { setMode("weak"); setSelected(null); }}>苦手 {weakCount}</button>
+              </div>
+              {/* ボタンは一覧より上に置く。下に置くと、開いた瞬間の2度目のタップが
+                  同じ位置のチップに当たって範囲が変わる（監査10回目・参考） */}
+              <div className="range-head">
+                <button
+                  className="btn-link small"
+                  aria-expanded={rangeOpen}
+                  onClick={() => setRangeOpen((v) => !v)}
+                >
+                  {rangeOpen ? "範囲を閉じる" : "範囲をえらぶ"}
+                </button>
+                <span className="tiny muted">
+                  いまの対象: {mode === "weak" ? `苦手 ${weakCount}項目` : `${targetCount}項目`}
+                </span>
+              </div>
+              {rangeOpen && (
+                <div className={`range-wrap${rangeMore ? " more" : ""}`}>
+                  <div className="range-grid" ref={rangeRef} aria-label="出題範囲の区切り一覧" role="group">
+                    {groups.map((g, idx) => {
+                      // 「全体」なのに一部が外れている、という食い違いを作らない（監査5回目・高2）
+                      const active = mode === "weak" ? false : selected ? selected.has(idx) : true;
+                      return (
+                        <button
+                          key={g.label}
+                          className="range-chip"
+                          aria-pressed={active}
+                          onClick={() => toggleGroup(idx)}
+                        >
+                          <span>{g.label}</span>
+                          <span className="c num">{g.items.length}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {/* 行の高さは常に確保し、中身だけ切り替える。出し入れすると下の要素が25px動く（監査9回目・低） */}
+                  <p className={`tiny muted range-more${rangeMore ? "" : " off"}`} aria-hidden={!rangeMore}>
+                    全{groups.length}区切り・一覧はスクロールできます
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="field">
+              <span className="label">出題の向き</span>
+              <div className="seg" role="group" aria-label="出題の向き">
+                <button aria-pressed={dir === "fwd"} onClick={() => setDir("fwd")}>{dirLabel(book.subject, "fwd")}</button>
+                <button aria-pressed={dir === "rev"} onClick={() => setDir("rev")}>{dirLabel(book.subject, "rev")}</button>
+              </div>
+            </div>
+
+            <div className="field">
+              <span className="label">解答のしかた</span>
+              <div className="seg" role="group" aria-label="解答のしかた">
+                <button aria-pressed={!typed} onClick={() => setTyped(false)}>選択式</button>
+                <button aria-pressed={typed} onClick={() => setTyped(true)}>選択＋入力</button>
+              </div>
+              <p className="tiny muted field-note">
+                習熟すると入力式に進みます（設計書 5.5）。
+              </p>
+            </div>
           </div>
-        )}
-
-      </div>
-
-      <div className="field">
-        <span className="label">出題の向き</span>
-        <div className="seg" role="group" aria-label="出題の向き">
-          <button aria-pressed={dir === "fwd"} onClick={() => setDir("fwd")}>{dirLabel(book.subject, "fwd")}</button>
-          <button aria-pressed={dir === "rev"} onClick={() => setDir("rev")}>{dirLabel(book.subject, "rev")}</button>
         </div>
-      </div>
 
-      <div className="field">
-        <span className="label">解答のしかた</span>
-        <div className="seg" role="group" aria-label="解答のしかた">
-          <button aria-pressed={!typed} onClick={() => setTyped(false)}>選択式</button>
-          <button aria-pressed={typed} onClick={() => setTyped(true)}>選択＋入力</button>
-        </div>
-        <p className="tiny muted field-note">
-          習熟すると入力式に進みます（設計書 5.5）。
-        </p>
-      </div>
-      </div>
+        {/* PC では右に「この設定と、この教材のようす」。押す前に何問・どの向きかが読める */}
+        <aside className="setup-aside" aria-label="この設定ではじめる">
+          <div className="setup-card">
+            <span className="label">この設定で</span>
+            <p className="setup-card-title">{book.title}</p>
+            <dl className="setup-summary">
+              <div>
+                <dt>長さ</dt>
+                <dd className="num">{size}問</dd>
+              </div>
+              <div>
+                <dt>範囲</dt>
+                <dd>{mode === "weak" ? "苦手だけ" : selected ? `${selected.size}区切り` : "全体"}</dd>
+              </div>
+              <div>
+                <dt>向き</dt>
+                <dd>{dirLabel(book.subject, dir)}</dd>
+              </div>
+              <div>
+                <dt>解答</dt>
+                <dd>{typed ? "選択＋入力" : "選択式"}</dd>
+              </div>
+            </dl>
+            <p className="tiny muted setup-card-count">
+              候補 {targetCount}項目から出題します
+            </p>
+            <div className="setup-foot">
+              <button
+                className="btn block big"
+                style={{ marginTop: 0 }}
+                disabled={!canStart}
+                onClick={() => onStart(book.id, size, dir, typed, targetItems.map((i) => String(i.no)))}
+              >
+                {canStart ? `${size}問をはじめる` : "選んだ範囲に問題がありません"}
+              </button>
+            </div>
+            <p className="tiny muted setup-note">
+              起動から2操作以内。途中でやめても、解いた分は記録されます。
+            </p>
+          </div>
 
-      <p className="tiny muted setup-note">
-        起動から2操作以内。途中でやめても、解いた分は記録されます。
-      </p>
-
-      {/* 狭い画面では「はじめる」を画面下に固定する（DESIGN.md §9-3） */}
-      <div className="setup-foot">
-        <button
-          className="btn block big"
-          style={{ marginTop: 0 }}
-          disabled={!canStart}
-          onClick={() => onStart(book.id, size, dir, typed, targetItems.map((i) => String(i.no)))}
-        >
-          {canStart ? `${size}問をはじめる` : "選んだ範囲に問題がありません"}
-        </button>
+          {/* 選ぶ材料。項目数と苦手の数が分かると、範囲を絞る判断がしやすい */}
+          <div className="setup-facts">
+            <div className="rule-head">
+              <h2>この教材</h2>
+            </div>
+            <dl className="setup-facts-list">
+              <div>
+                <dt>項目数</dt>
+                <dd className="num">{book.items.length}</dd>
+              </div>
+              <div>
+                <dt>苦手</dt>
+                <dd className="num">{weakCount}</dd>
+              </div>
+              <div>
+                <dt>区切り</dt>
+                <dd className="num">{groups.length}</dd>
+              </div>
+            </dl>
+            <p className="tiny muted" style={{ margin: "8px 0 0" }}>
+              苦手は、まちがえた回数が残っている項目です。範囲を「苦手」にすると、その項目だけを出します。
+            </p>
+          </div>
+        </aside>
       </div>
     </div>
   );

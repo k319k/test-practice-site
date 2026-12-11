@@ -1,5 +1,5 @@
-seed.sql: 2467 statements
-ELETE FROM item_state;
+DELETE FROM sync_events;
+DELETE FROM item_state;
 DELETE FROM daily_log;
 DELETE FROM sessions;
 DELETE FROM email_auth;

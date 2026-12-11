@@ -4,15 +4,14 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite dev --port 5180",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "db:schema": "wrangler d1 execute test-practice-site --local --file=worker/schema.sql",
-    "db:seed": "node scripts/seed.mjs && wrangler d1 execute test-practice-site --local --file=worker/seed.sql",
-    "worker": "wrangler dev --port 8787",
-    "deploy": "vite build && wrangler deploy"
+    "db:schema": "void db execute --file worker/schema.sql",
+    "db:seed": "node scripts/seed.mjs && void db execute --file worker/seed.sql",
+    "deploy": "void deploy --platform cloudflare"
   },
   "keywords": [],
   "author": "",
@@ -29,11 +28,13 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "@void/react": "1.14.0",
     "drizzle-kit": "^0.31.11",
+    "oxc-transform-react": ">=0.152.0 <0.157.0",
     "playwright": "^1.65.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2",
-    "wrangler": "^4.172.1"
+    "void": "1.14.0"
   }
 }

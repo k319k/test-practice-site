@@ -10,3 +10,12 @@ login-debug.mjs
 
 # バックアップの実物は含めない（手元の backups/ に置く）
 backups/
+.cloudflare
+
+# ローカルの環境値（DEMO_EMAILS など）。本番には置かない
+.env
+.void/
+.void-wrangler.jsonc
+
+# 画面監査用のスクショ（実物は chat / logs に置く）
+previews/

@@ -60,6 +60,13 @@ for (const { w, kind } of WIDTHS) {
       mainW: Math.round(rect("main").width),
       theme: document.documentElement.dataset.theme,
       themeMode: document.documentElement.dataset.themeMode,
+      // 「続けて学習する」は PC でも出す（要件）。文言は状態で変わるので両方見る
+      resume: (() => {
+        const el = document.querySelector(".home-start-title");
+        if (!el) return "";
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 ? el.textContent.trim() : "";
+      })(),
       small,
     };
   });
@@ -69,6 +76,7 @@ for (const { w, kind } of WIDTHS) {
   check(`${w} 44px未満の押せる要素0`, home.small.length === 0, home.small.join(","));
   check(`${w} タイルは2列`, home.tilesPerRow === 2, `tilesPerRow=${home.tilesPerRow}`);
   check(`${w} 初期テーマは自動`, home.themeMode === "auto", `mode=${home.themeMode}`);
+  check(`${w} 続けて学習するが出る`, /続けて学習する|続きから始める/.test(home.resume), `resume=${home.resume}`);
 
   if (kind === "desk") {
     check(`${w} PCナビが出る`, home.desknav === true);
@@ -98,6 +106,8 @@ for (const { w, kind } of WIDTHS) {
     await page.waitForTimeout(200);
     const opts = await page.locator(".theme-opt").allTextContents();
     check(`${w} 設定に自動・ダーク・ライト`, opts.length === 3 && opts[0].startsWith("自動"), opts.join("/"));
+    const groups = await page.locator(".sheet-group .label").allTextContents();
+    check(`${w} 設定に移動が無い`, !groups.some((g) => g.includes("移動")), groups.join("/"));
     await page.locator(".theme-opt", { hasText: "ダーク" }).click();
     await page.waitForTimeout(200);
     const dark = await page.evaluate(() => document.documentElement.dataset.theme);

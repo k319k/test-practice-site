@@ -173,30 +173,39 @@ a { color: var(--ai); text-underline-offset: 3px; }
 }
 
 /* ── ヘッダー ─────────────────────────────── */
-/* 参照のヘッダーは「タイトル＋名前／ログイン」の左、右上にアイコン2つ。
-   タブ行は持たない（行き先はスマホの下タブと設定シート） */
+/* 1段だけ。左にタイトル、中央に行き先（PC）、右にアカウントと設定。
+   参照は2段（タイトル＋タブ行）だが、縦の余白が本文を押し下げるので1段にした */
 .topbar {
   position: sticky; top: 0; z-index: 20;
   background: var(--topbar);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--rule);
-  padding: 10px 20px;
+  padding: 6px 20px;
 }
-.topbar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.topbar-head {
+  display: flex; align-items: center; gap: 14px;
+  min-height: 52px;
+}
 .topbar-title { flex: 1; min-width: 0; }
 .app-title {
-  font-size: 17px; font-weight: 700; line-height: 1.35; letter-spacing: 0.01em;
+  flex: none;
+  font-size: 16px; font-weight: 700; line-height: 1.35; letter-spacing: 0.01em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.topbar-sub { margin-top: 1px; font-size: 11px; font-weight: 700; line-height: 1.5; }
+.topbar-end { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
+/* 名前はアカウント画面（端末）への入口も兼ねる。押せる高さは44px */
 .topbar-user {
-  color: var(--ink-faint); display: inline-block;
-  max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 0;
+  min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--radius);
+  background: none; color: var(--ink-soft);
+  font-size: 12.5px; font-weight: 700;
+  max-width: 168px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
+.topbar-user:hover { background: var(--paper-2); color: var(--ink); }
+.topbar-user-suffix { color: var(--ink-faint); font-weight: 600; }
 .topbar-login {
-  background: none; border: 0; padding: 0 2px; margin: 0; min-height: 44px; min-width: 44px;
-  display: inline-flex; align-items: center;
-  color: var(--blue-ink); font-size: 11px; font-weight: 700; text-decoration: underline;
+  min-height: 44px; padding: 0 10px; display: inline-flex; align-items: center;
+  font-size: 13px;
 }
 .topbar-icons { display: flex; align-items: center; gap: 4px; flex: none; }
 /* 右上のアイコンは 44×44 の当たり判定。見た目は角丸の面 */
@@ -235,13 +244,15 @@ a { color: var(--ai); text-underline-offset: 3px; }
 .tab-trophy[aria-current="page"] { color: var(--amber-ink); }
 
 /* ── PC のナビ ─────────────────────────────── */
-/* スマホは下タブ、PC はヘッダー下のこの行。同じ配列を描く。
+/* スマホは下タブ、タブレット以上はこの行。同じ配列を描く。
+   幅が足りないとき（760px 未満）だけタイトルの下の2段目に回す。
    高さ44px は確保する（DESIGN.md §8-2） */
 .desknav { display: none; }
 @media (min-width: 561px) {
+  .topbar-head { flex-wrap: wrap; }
   .desknav {
-    display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
-    margin: 8px -10px -4px;
+    display: flex; align-items: center; gap: 2px; order: 3; flex: 1 0 100%;
+    margin: 0 -8px 2px;
   }
   .desknav-link {
     min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--radius);
@@ -253,6 +264,12 @@ a { color: var(--ai); text-underline-offset: 3px; }
   .desknav-trophy { color: var(--amber-ink); }
   .desknav-trophy:hover,
   .desknav-trophy[aria-current="page"] { background: var(--amber-pale); color: var(--amber-ink); }
+}
+/* 余裕のある幅では1段に戻す。行き先は右寄せで、本文の幅と揃える */
+@media (min-width: 800px) {
+  .topbar-head { flex-wrap: nowrap; }
+  .desknav { order: 0; flex: 0 1 auto; margin: 0 0 0 auto; }
+  .desknav-link { padding: 0 11px; font-size: 13.5px; }
 }
 
 /* 設定の画面表示は3択（自動・ダーク・ライト） */
@@ -449,6 +466,46 @@ h3 { font-size: 16px; }
 .sq.today { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--blue-ink); }
 
 /* ── セット設定 ─────────────────────────── */
+/* 左に選択、右に「この設定で」のまとめ。PC では押す前に何問かが読め、
+   開始ボタンが本文の流れの末尾に取り残されない */
+.setup-layout { display: grid; grid-template-columns: 1fr; gap: 20px; align-items: start; }
+.setup-main { min-width: 0; }
+.setup-aside { min-width: 0; }
+.setup-card {
+  border: 1px solid var(--rule); border-radius: var(--radius-card);
+  background: var(--card-2); padding: 16px 16px 14px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.setup-card > .label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: var(--ink-faint); }
+.setup-card-title { margin: 2px 0 10px; font-weight: 700; font-size: 15px; line-height: 1.4; }
+.setup-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin: 0 0 12px; }
+.setup-summary > div { min-width: 0; }
+.setup-summary dt { font-size: 11px; color: var(--ink-faint); font-weight: 700; }
+.setup-summary dd { margin: 1px 0 0; font-size: 14px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.setup-card-count { margin: 0 0 12px; }
+/* 右の2枚目。教材の規模を数字で置く（選ぶ前に見当をつけられる） */
+.setup-facts { margin-top: 22px; }
+.setup-facts .rule-head { border-bottom: 1px solid var(--rule); padding-bottom: 8px; }
+.setup-facts h2 { font-size: 14px; }
+.setup-facts-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0 0; }
+.setup-facts-list dt { font-size: 11px; color: var(--ink-faint); font-weight: 700; }
+.setup-facts-list dd { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.25; }
+@media (min-width: 900px) {
+  /* 2列にしたぶんだけ広げる。左の入力列は 600px 前後を保つ */
+  .setup-page { max-width: 1000px; }
+  .setup-layout { grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr); gap: 40px; }
+  .setup-aside { position: sticky; top: 76px; }
+}
+@media (max-width: 899px) {
+  /* 1列のときは右のまとめを「開始の直前」に置くだけにする。枠は外す。
+     教材の規模は PC の判断材料なので、狭い画面では出さない（開始を画面内に保つ） */
+  .setup-aside { order: 2; }
+  .setup-card { border: 0; background: none; padding: 0; }
+  .setup-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .setup-facts { display: none; }
+}
+
+/* ── 設定の入力部品 ─────────────────────── */
 .field { margin: 18px 0; }
 .field > .label { font-size: 12px; font-weight: 700; letter-spacing: 0.03em; color: var(--ink-faint); margin-bottom: 8px; display: block; }
 /* タブは「溝に選択ピルが乗る」形（DESIGN.md §5・参照の bg-slate-900/60） */
@@ -477,7 +534,9 @@ h3 { font-size: 16px; }
 .range-chip[aria-pressed="true"] .c { color: var(--blue-ink); }
 
 /* ── 出題 ─────────────────────────────── */
-.quiz-shell { width: 100%; margin: 0 auto; padding-top: 8px; }
+/* 出題は読み物ではなく1問に集中する画面。PC でも 720px で止める。
+   1040px に伸ばすと問題文が宙に浮き、選択肢が横に間延びする（実測で確認） */
+.quiz-shell { width: 100%; max-width: 720px; margin: 0 auto; padding-top: 8px; }
 .quiz-top { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
 /* 進捗は1本の連続した丸バー（DESIGN.md §5。区切りの点にしない）。
    セルは隙間なく並べ、地の色をそのまま見せて1本に見せる */
@@ -588,7 +647,8 @@ h3 { font-size: 16px; }
 /* 出現は動かすだけ。opacity を混ぜると、出た瞬間に文字と地の比が一時的に落ちる */
 @keyframes rise { from { transform: translateY(6px); } to { transform: none; } }
 
-.quiz-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 18px; }
+/* 出題中は「わからない」だけ。左端に取り残さず、問題の列の右に寄せる */
+.quiz-foot { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 18px; }
 
 /* ── 結果 ─────────────────────────────── */
 .score-hero { display: flex; gap: 22px; align-items: flex-end; padding: 6px 0 16px; border-bottom: 1px solid var(--rule); }
@@ -644,10 +704,15 @@ h3 { font-size: 16px; }
 
 /* PC は2列。左に「始める・統計・教科」、右に「直近28日・教材一覧」。
    1列のまま伸ばすと 1280px では上下に延びるだけで、右半分が空く（PC の不満） */
-.home-cols { display: grid; grid-template-columns: 1fr; gap: 0 24px; align-items: start; }
+.home-cols { display: grid; grid-template-columns: 1fr; gap: 16px 24px; align-items: start; margin-top: 16px; }
 .home-col { min-width: 0; }
+/* 左に統計と教科、右に28日と苦手。教材一覧は下の全幅に置くので、
+   右の列だけが長く伸びることはない */
 @media (min-width: 900px) {
-  .home-cols { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  .home-cols { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 0 24px; }
+  .home-stats { margin-top: 0; }
+  .home-subjects { margin-top: 18px; }
+  .home-subjects .rule-head { margin-bottom: 4px; }
   .home-col-side { border-left: 1px solid var(--rule); padding-left: 24px; }
   .home-col-side .rule-head:first-child { margin-top: 0; }
   /* 右の列の教材は横1行のリストにする。タイル2列のままだと 430px では
@@ -662,6 +727,22 @@ h3 { font-size: 16px; }
   .home-col-side .book-row .sub { grid-column: 2; }
   .home-col-side .book-row .go { grid-column: 3; grid-row: 1 / 3; }
 }
+
+/* 右の列の下に置く短い案内 */
+.side-note { margin: 8px 0 0; line-height: 1.7; }
+.book-list.side { grid-template-columns: 1fr; }
+
+/* 教材一覧は全幅。1列に積むと縦に長いので、幅に応じて2〜3列に流す */
+.book-shelf { margin-top: 26px; }
+.book-list.shelf { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.book-list.shelf .book-row {
+  display: grid; grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center; column-gap: 10px; row-gap: 1px; padding: 11px 13px;
+}
+.book-list.shelf .book-mark { grid-row: 1 / 3; }
+.book-list.shelf .name { grid-column: 2; grid-row: 1; min-width: 0; }
+.book-list.shelf .sub { grid-column: 2; grid-row: 2; }
+.book-list.shelf .go { grid-column: 3; grid-row: 1 / 3; }
 
 .subject-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .subject-tile {
@@ -752,7 +833,9 @@ h3 { font-size: 16px; }
 }
 .toast.err { background: var(--red); }
 
-.footer { margin-top: auto; border-top: 1px solid var(--rule); padding: 12px 20px; color: var(--ink-faint); font-size: 11px; display: flex; gap: 12px; flex-wrap: wrap; }
+.footer { margin-top: auto; border-top: 1px solid var(--rule); padding: 14px 20px; color: var(--ink-faint); font-size: 11px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.footer-status { display: inline-flex; align-items: center; gap: 8px; }
+.footer-note { margin-left: auto; }
 
 .login-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--rule); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
 .login-grid > section { padding: 20px; }
@@ -922,6 +1005,15 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
    縮めないと「わからない」が画面外に出る（監査5回目・中） */
 @media (max-height: 700px) and (max-width: 560px) {
   .quiz-shell .write-canvas { max-width: 288px !important; }
+}
+
+/* 手書きの枠は「書く間」だけ大きく持つ。採点したら縮める。
+   採点後も 480px のままだと「次へ」が画面外（実測: 768 で foot 964px / vh 900） */
+.quiz-shell .write-canvas.is-scored { max-width: 240px !important; }
+/* タブレット以上は枠を少し小さくして、採点ボタンまで1画面に収める。
+   480px（高さ360px）だと 768×900 で採点ボタンが画面外だった */
+@media (min-width: 561px) {
+  .quiz-shell .write-canvas { max-width: 380px !important; }
 }
 
 /* 667px 級では、判定後に6択が全部残ると最後の選択肢が固定バーに潜る。

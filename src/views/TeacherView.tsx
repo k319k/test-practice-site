@@ -62,27 +62,34 @@ export function TeacherView() {
   const [err, setErr] = useState<string | null>(null);
   const [pending, setPending] = useState<Record<string, unknown> | null>(null);
 
-  // 監査ログ（T1）
+  // 監査ログ（T1）。集計を見るとその記録が監査ログに入るので、
+  // 先に集計を取り、そのあとで監査ログを読む（順序を逆にすると自分の操作が一覧に出ない）
   const [audit, setAudit] = useState<Array<{ id: string; action: string; targetId: string | null; actor: string; createdAt: string }>>([]);
   const [auditErr, setAuditErr] = useState<string | null>(null);
 
   useEffect(() => {
-    api
-      .audit(100)
-      .then((r) => setAudit(r.entries ?? []))
-      .catch((e: Error) => setAuditErr(e instanceof ApiError && e.status === 403 ? "監査ログは教員だけが見られます。" : "監査ログを取得できませんでした。"));
-  }, []);
-
-  useEffect(() => {
-    fetch("/api/analytics/class")
-      .then((r) => (r.ok ? (r.json() as Promise<{ ok?: boolean; data?: { classes?: ClassRow[] } }>) : Promise.resolve(null)))
-      .then((j: { ok?: boolean; data?: { classes?: ClassRow[] } } | null) => {
-        if (j && j.ok && Array.isArray(j.data?.classes) && j.data.classes.length > 0) {
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await fetch("/api/analytics/class");
+        const j = r.ok ? ((await r.json()) as { ok?: boolean; data?: { classes?: ClassRow[] } }) : null;
+        if (!cancelled && j?.ok && Array.isArray(j.data?.classes) && j.data.classes.length > 0) {
           setRows(j.data.classes);
           setLive(true);
         }
-      })
-      .catch(() => undefined);
+      } catch {
+        /* オフラインでも下の監査ログは読む */
+      }
+      try {
+        const r = await api.audit(100);
+        if (!cancelled) setAudit(r.entries ?? []);
+      } catch (e) {
+        if (!cancelled) setAuditErr(e instanceof ApiError && e.status === 403 ? "監査ログは教員だけが見られます。" : "監査ログを取得できませんでした。");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   function parse(): Record<string, unknown> | null {

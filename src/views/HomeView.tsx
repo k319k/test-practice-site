@@ -59,6 +59,15 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
     return [...others, ...kanji];
   }, [books]);
 
+  // 右の列に置く「苦手が残っている教材」。全部並べると縦に伸びるだけなので上位3件
+  const weakBooks = useMemo(() => {
+    return books
+      .map((b) => ({ book: b, weak: countWeak(data, b.id, b.items.map((it) => String(it.no)), data.settings.dir) }))
+      .filter((r) => r.weak > 0)
+      .sort((a, b) => b.weak - a.weak)
+      .slice(0, 3);
+  }, [books, data]);
+
   const squares = useMemo(() => {
     const out: Array<{ key: string; on: boolean; today: boolean }> = [];
     const cursor = new Date();
@@ -84,81 +93,86 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
     <div className="page home-page">
       {/* 参照のホームと同じ並び。案内 → 開始 → 統計2枚 → 教科タイル。
           見出しはヘッダーの「テスト等練習サイト」1つだけ（h1 を重ねない）。
-          PC では右に「直近28日」と教材一覧を置く（1列のまま縦に伸ばさない） */}
+          PC では案内と開始を全幅の帯にし、下を2列（左=統計と教科、右=28日と苦手）にする */}
+      {!online && (
+        <div className="notice" style={{ marginTop: 0 }}>
+          オフラインです。解答はこの端末に保存され、つながったときにまとめて送信します。
+          {queueCount > 0 && `（未送信 ${queueCount}件）`}
+        </div>
+      )}
+
+      {!user && (
+        <div className="home-lead">
+          <b>ログインなしで体験中です。</b>
+          サンプル問題だけが使えます。ログインすると全範囲・記録の保存・ランキングが使えます。
+          <button className="btn-link" onClick={() => onNavigate({ name: "login" })}>
+            ログイン
+          </button>
+        </div>
+      )}
+
+      {/* お知らせは1件だけ（DESIGN.md §7）。2件目以降は「記録」側で読む */}
+      {dedupedNotices.slice(0, 1).map((n) => (
+        <div className="notice notice-announce" key={n.id}>
+          <b>{n.author}</b>　{n.body}
+          <button className="btn-link small tap" style={{ marginLeft: 10 }} onClick={onDismissNotices}>
+            閉じる
+          </button>
+        </div>
+      ))}
+
+      <section className="resume" aria-label={session ? "続きから" : "はじめる"}>
+        <button
+          className="btn block big home-start"
+          onClick={() => (session ? onResume() : lastBook && onOpenBook(lastBook.id))}
+          disabled={booting || (!session && !lastBook)}
+        >
+          <span className="home-play" aria-hidden>
+            ▶
+          </span>
+          <span className="home-start-text">
+            <span className="home-start-title">{session ? "続きから始める" : "続けて学習する"}</span>
+            <span className="home-start-sub">
+              {booting
+                ? "読み込み中…"
+                : session && lastBook
+                  ? `${bookShortTitle(lastBook)}　${answered}/${session.size}問まで進んでいます`
+                  : lastBook
+                    ? `${subjectLabel(lastBook.subject)}　${bookShortTitle(lastBook)}`
+                    : "教材を読み込んでください"}
+            </span>
+          </span>
+        </button>
+      </section>
+
       <div className="home-cols">
         <div className="home-col home-col-main">
-          {!online && (
-            <div className="notice" style={{ marginTop: 0 }}>
-              オフラインです。解答はこの端末に保存され、つながったときにまとめて送信します。
-              {queueCount > 0 && `（未送信 ${queueCount}件）`}
+        <div className="stat-pair home-stats">
+          <div className="stat">
+            <div className="k">今日の目標</div>
+            <div className="v num">
+              {Math.min(todayCount, 99)}
+              <span className="u">/ {goal} 問</span>
             </div>
-          )}
-
-          {!user && (
-            <div className="home-lead">
-              <b>ログインなしで体験中です。</b>
-              サンプル問題だけが使えます。ログインすると全範囲・記録の保存・ランキングが使えます。
-              <button className="btn-link" onClick={() => onNavigate({ name: "login" })}>
-                ログイン
-              </button>
-            </div>
-          )}
-
-          {/* お知らせは1件だけ（DESIGN.md §7）。2件目以降は「記録」側で読む */}
-          {dedupedNotices.slice(0, 1).map((n) => (
-            <div className="notice notice-announce" key={n.id}>
-              <b>{n.author}</b>　{n.body}
-              <button className="btn-link small tap" style={{ marginLeft: 10 }} onClick={onDismissNotices}>
-                閉じる
-              </button>
-            </div>
-          ))}
-
-          <section className="resume" aria-label={session ? "続きから" : "はじめる"}>
-            <button
-              className="btn block big home-start"
-              onClick={() => (session ? onResume() : lastBook && onOpenBook(lastBook.id))}
-              disabled={booting || (!session && !lastBook)}
-            >
-              <span className="home-play" aria-hidden>
-                ▶
-              </span>
-              <span className="home-start-text">
-                <span className="home-start-title">{session ? "続きから始める" : "続けて学習する"}</span>
-                <span className="home-start-sub">
-                  {booting
-                    ? "読み込み中…"
-                    : session && lastBook
-                      ? `${bookShortTitle(lastBook)}　${answered}/${session.size}問まで進んでいます`
-                      : lastBook
-                        ? `${subjectLabel(lastBook.subject)}　${bookShortTitle(lastBook)}`
-                        : "教材を読み込んでください"}
-                </span>
-              </span>
-            </button>
-          </section>
-
-          <div className="stat-pair">
-            <div className="stat">
-              <div className="k">今日の目標</div>
-              <div className="v num">
-                {Math.min(todayCount, 99)}
-                <span className="u">/ {goal} 問</span>
-              </div>
-              <div className="meter" style={{ marginTop: 8 }}>
-                <i style={{ width: `${Math.min(100, (todayCount / goal) * 100)}%` }} />
-              </div>
-            </div>
-            <div className="stat">
-              <div className="k">連続学習</div>
-              <div className="v num">
-                {streak}
-                <span className="u">日</span>
-              </div>
-              <div className="tiny muted" style={{ marginTop: 6 }}>週1日の休みはOK</div>
+            <div className="meter" style={{ marginTop: 8 }}>
+              <i style={{ width: `${Math.min(100, (todayCount / goal) * 100)}%` }} />
             </div>
           </div>
+          <div className="stat">
+            <div className="k">連続学習</div>
+            <div className="v num">
+              {streak}
+              <span className="u">日</span>
+            </div>
+            <div className="tiny muted" style={{ marginTop: 6 }}>週1日の休みはOK</div>
+          </div>
+        </div>
 
+        <section className="home-subjects" aria-labelledby="subjects-head">
+          <div className="rule-head">
+            <h2 id="subjects-head">教科から選ぶ</h2>
+            <span className="tiny muted">タップで前回の続きから</span>
+          </div>
           <div className="subject-grid">
             {SUBJECTS.map((s) => {
               const list = bySubject[s.id] ?? [];
@@ -188,6 +202,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
               );
             })}
           </div>
+        </section>
         </div>
 
         <div className="home-col home-col-side">
@@ -203,37 +218,73 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
             </div>
           </div>
 
+          {/* 今日なにをやるかの決め手。苦手が残っている教材だけを上位3件出す */}
           <div className="rule-head" style={{ marginTop: 18 }}>
-            <h2>教材から選ぶ</h2>
-            <span className="tiny muted">{books.length}冊</span>
+            <h2>苦手が残っている</h2>
+            <span className="tiny muted">
+              {weakBooks.length > 0 ? `${weakBooks.length}冊` : "なし"}
+            </span>
           </div>
-
-          <div className="book-list">
-            {recentBooks.map((b, i) => {
-              const weak = countWeak(
-                data,
-                b.id,
-                b.items.map((it) => String(it.no)),
-                data.settings.dir,
-              );
-              return (
-                <button className="book-row" key={b.id} onClick={() => onOpenBook(b.id)}>
-                  <span className="book-mark">{roman(i + 1)}</span>
-                  <span className="name">{b.title}</span>
-                  <span className="sub">
-                    {subjectLabel(b.subject)}・{bookCount(b)}項目
-                    {weak > 0 && `　苦手 ${weak}`}
-                  </span>
+          {weakBooks.length > 0 ? (
+            <div className="book-list side">
+              {weakBooks.map(({ book, weak }) => (
+                <button className="book-row" key={book.id} onClick={() => onOpenBook(book.id)}>
+                  <span className="book-mark">{bookMark(book.subject)}</span>
+                  <span className="name">{book.title}</span>
+                  <span className="sub">苦手 {weak}項目</span>
                   <span className="go">開く</span>
                 </button>
-              );
-            })}
-            {books.length === 0 && !booting && <div className="empty">教材が読み込めませんでした。通信状況を確認してください。</div>}
-          </div>
+              ))}
+            </div>
+          ) : (
+            <p className="tiny muted side-note">
+              解いた問題のうち、まちがえたものがここに出ます。まずは1セット。
+            </p>
+          )}
         </div>
       </div>
+
+      {/* 教材一覧は全幅に置く。右の細い列に積むと、PC では右だけが長く伸びて
+          左が途中で終わる（実測で確認）。横に並べれば一覧性も上がる */}
+      <section className="book-shelf" aria-labelledby="shelf-head">
+        <div className="rule-head">
+          <h2 id="shelf-head">教材から選ぶ</h2>
+          <span className="tiny muted">{books.length}冊</span>
+        </div>
+
+        <div className="book-list shelf">
+          {recentBooks.map((b, i) => {
+            const weak = countWeak(
+              data,
+              b.id,
+              b.items.map((it) => String(it.no)),
+              data.settings.dir,
+            );
+            return (
+              <button className="book-row" key={b.id} onClick={() => onOpenBook(b.id)}>
+                <span className="book-mark">{roman(i + 1)}</span>
+                <span className="name">{b.title}</span>
+                <span className="sub">
+                  {subjectLabel(b.subject)}・{bookCount(b)}項目
+                  {weak > 0 && `　苦手 ${weak}`}
+                </span>
+                <span className="go">開く</span>
+              </button>
+            );
+          })}
+          {books.length === 0 && !booting && <div className="empty">教材が読み込めませんでした。通信状況を確認してください。</div>}
+        </div>
+      </section>
     </div>
   );
+}
+
+/** 教科の印。教材一覧のローマ数字と混ざらないよう、右の列では教科で示す */
+function bookMark(subject: string) {
+  if (subject === "kanji") return "字";
+  if (subject === "english") return "A";
+  if (subject === "math") return "∑";
+  return "✎";
 }
 
 function roman(n: number) {

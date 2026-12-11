@@ -15,11 +15,9 @@ const check = (name, cond, extra = "") => {
 // ローカルで回すときだけ、メール送信のレート制限（1時間3回）を消す。
 // 本番URLに対しては実行しない（データを触らない）。
 if (BASE.includes("localhost") || BASE.includes("127.0.0.1")) {
+  // Void のローカル D1 は .void 配下。wrangler ではなく void で消す
   try {
-    execSync(
-      'npx wrangler d1 execute test-practice-site --local --command="delete from rate_limits;"',
-      { stdio: "ignore", cwd: process.cwd() },
-    );
+    execSync("npx void db execute \"delete from rate_limits\"", { stdio: "ignore", cwd: process.cwd() });
   } catch {
     console.log("NOTE: レート制限のリセットに失敗しました（既に上限ならログインで429になります）");
   }
@@ -92,7 +90,9 @@ await page.goto(BASE, { waitUntil: "networkidle" });
 await page.waitForSelector("h1");
 check("home renders app title", (await page.title()).includes("テスト等練習"));
 check("header shows site title", (await page.locator("h1.app-title").innerText()).includes("テスト等練習サイト"));
-check("header has trophy and gear", (await page.locator(".icon-btn").count()) === 2);
+// ヘッダーは「アカウント＋設定」の1段。ランキングは行き先の並びに移した
+check("header has settings", (await page.locator(".icon-btn").count()) === 1);
+check("nav has ranking", (await page.locator(".desknav-link", { hasText: "ランキング" }).count()) === 1);
 check("home lists books", (await page.locator(".book-row").count()) >= 5);
 check("home has stat strip", (await page.locator(".stat-pair .stat").count()) === 2);
 check("home has subject tiles", (await page.locator(".subject-tile").count()) === 4);
@@ -134,7 +134,7 @@ await page.waitForSelector(".bar-chart", { timeout: 8000 });
 check("progress shows chart", await page.locator(".bar-chart").isVisible());
 await page.screenshot({ path: `${shots}/06-progress.png`, fullPage: true });
 
-await page.locator(".icon-trophy").click();
+await page.locator(".desknav-link", { hasText: "ランキング" }).click();
 await page.waitForTimeout(800);
 check("ranking page opens", (await page.locator("main h1").first().innerText()).includes("ランキング"));
 await page.screenshot({ path: `${shots}/07-ranking.png`, fullPage: true });

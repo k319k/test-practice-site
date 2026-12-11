@@ -418,3 +418,45 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - 実機 Safari/Chrome、読み上げ実読、印刷、教員画面の内部は未検証。
 - 本番の `tests/e2e.mjs` はメールのデモコード（`DEMO_EMAILS`）前提のため、本番ではログイン以降が走らない（本番はデモ経路を塞いである）。ローカル `wrangler dev --var DEMO_EMAILS:…` で 23項目 PASS。
 - 200%拡大（195/188px）の再測は `tests/desktop.mjs` に含めていない（PC 幅の回なので別枠）。
+
+## 14回目: Void（pages モード）へ移植し、本番の CSS 未適用を直す（2026-12-11）
+
+### 変えたもの
+
+| ファイル | 変更 |
+|---|---|
+| `void.config.ts` | 追加。pages モード、本番のみ CSP 等のヘッダ、D1 は既存 database を再利用。既存 Worker の公開設定（`routes: []` / `workers_dev: true` / `preview_urls: true`）を明示 |
+| `pages/index.tsx` | 追加。`ssr = false` の1枚で `<App />` を描く |
+| `pages/index.server.ts` | 追加。head を `defineHead` へ。**CSS を `import cssUrl from "../src/styles.css?url"` で明示**、`htmlAttrs: { lang: "ja" }` と `charset` を追加 |
+| `routes/api/[...path].ts` | 追加。既存 `worker/index.ts` の `apiWorker.fetch` へ委譲（中身は変えない） |
+| `crons/retention.ts` | 追加。既存の定期削除を Void の cron へ |
+| `env.ts` / `vite.config.mts` / `tsconfig.json` / `package.json` | Void 用の環境定義とビルド設定 |
+| `index.html` / `wrangler.jsonc` / `vite.config.ts` / `public/_headers` | 削除（head・ヘッダ・配信設定は Void 側へ移動） |
+| `tests/desktop.mjs` | 「続けて学習するが出る」「設定に移動が無い」を9幅ぶん追加（139項目に） |
+| `.gitignore` | `.env` / `.void/` / `.void-wrangler.jsonc` / `previews/` を除外 |
+
+### 直した不具合（実測で出たもの）
+
+| 症状 | 実測 | 直した内容 |
+|---|---|---|
+| 本番だけ CSS が当たらない | 本番 HTML に `<link rel="stylesheet">` が0本。`ssr = false` だと Void はページの import から stylesheet を拾わない。PC 幅でナビが潰れて見えた主因 | `pages/index.server.ts` で `styles.css?url` を head の `link` に明示。デプロイ後 `/assets/styles-DWIA6LGh.css` が 200 |
+| 本番 HTML に `lang` と `charset` が無い | 旧 `index.html` から消えていた（`<html>` のみ） | `htmlAttrs: { lang: "ja" }` と `{ charset: "utf-8" }` |
+| `void deploy` が「dashboard-managed routes」で停止 | 既存 Worker は Cloudflare 側で workers.dev 公開・プレビュー有効 | `cloudflare.routes: []` / `workers_dev: true` / `preview_urls: true` を設定に明記して再実行 |
+
+### 再測
+
+- `npx tsc --noEmit` エラー0
+- `npx vitest run` 129件 PASS（11ファイル）
+- ローカル（`npx vite dev --port 5180`、`.env` の `DEMO_EMAILS`）: `tests/e2e.mjs` 24項目 ALL PASS
+- 本番（`https://test-practice-site.k319-k319-k319-k319.workers.dev`）:
+  - `tests/desktop.mjs` **139項目 ALL PASS**（9幅。横スクロール0・はみ出し0・44px未満0・タイル2列・PCナビ/下タブの切替・テーマ3択・PC でも「続けて学習する」・設定に「移動」が無い）
+  - セキュリティヘッダ: `content-security-policy` / `strict-transport-security` / `x-content-type-options` / `referrer-policy` / `permissions-policy` が `/` と `/api/*` の両方に付く
+  - 1応答の最大: 教材データ `/api/books/3-winter` 88,683B、JS `pages-client` 265,825B、CSS 39,231B、`/` 1,474B。**1MB 超え0**
+  - XSS: DB に `<img src=x onerror=alert(1)>` の教材タイトルがある状態で本番ホームを開き、`dialog` 0回・`img[src=x]` 0個・文字列はそのまま表示（実行されない）
+  - 本番に `DEMO_EMAILS` は無い: `/api/auth/email/start` の応答に `devCode` が無い（`{"sent":true,"message":"コードを送りました"}`）。Worker のバインディングも `ASSETS` / `DB` / `ENVIRONMENT=production` / `__VOID_VERSION_METADATA` のみ
+
+### 未検証・残っていること
+
+- 実機 Safari/Chrome（iOS）、読み上げ実読、印刷、200%拡大は未検証。
+- 本番の `tests/e2e.mjs` はデモコード前提のため、本番ではログイン以降が走らない（本番はデモ経路を塞いである）。ログインを含む導線はローカル 24項目で確認。
+- 本番 secrets（`RESEND_API_KEY` / `GOOGLE_CLIENT_ID` / `APP_ORIGIN`）は未設定のため、実メール送信と Google ログインは未検証。

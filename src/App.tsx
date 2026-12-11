@@ -522,31 +522,38 @@ export function App() {
 
   return (
     <div className="app">
-      {/* ヘッダーは参照と同じ「タイトル＋名前／ログイン」だけ。タブ行は持たない */}
+      {/* ヘッダーは1段。タイトル・行き先・アカウント・設定を同じ行に置き、
+          2段目のタブ行を作らない（縦の余白を本文に返す）。スマホは下タブが行き先を持つ */}
       <header className="topbar">
         <div className="topbar-head">
-          <div className="topbar-title">
-            <h1 className="app-title">テスト等練習サイト</h1>
-            <div className="topbar-sub">
-              {me ? (
-                <span className="topbar-user">{me.name} さん</span>
-              ) : (
-                <button className="topbar-login" onClick={() => navigate({ name: "login" })}>
-                  ログイン
-                </button>
-              )}
-            </div>
-          </div>
-          <div className="topbar-icons">
-            <button
-              className="icon-btn icon-trophy"
-              aria-label="ランキング"
-              aria-current={route.name === "ranking" ? "page" : undefined}
-              title="ランキング"
-              onClick={() => navigate({ name: "ranking" })}
-            >
-              <IconTrophy />
-            </button>
+          <h1 className="app-title">テスト等練習サイト</h1>
+          <nav className="desknav" aria-label="主要メニュー">
+            {links.map((n) => (
+              <button
+                key={n.id}
+                className={`desknav-link${n.id === "ranking" ? " desknav-trophy" : ""}`}
+                aria-current={route.name === n.id ? "page" : undefined}
+                onClick={() => navigate({ name: n.id })}
+              >
+                {n.label}
+              </button>
+            ))}
+          </nav>
+          <div className="topbar-end">
+            {me ? (
+              <button
+                className="topbar-user"
+                title="アカウントと端末"
+                onClick={() => navigate({ name: "devices" })}
+              >
+                {me.name}
+                <span className="topbar-user-suffix"> さん</span>
+              </button>
+            ) : (
+              <button className="btn-link topbar-login" onClick={() => navigate({ name: "login" })}>
+                ログイン
+              </button>
+            )}
             <button
               className="icon-btn"
               aria-label="設定"
@@ -558,19 +565,6 @@ export function App() {
             </button>
           </div>
         </div>
-        {/* PC では行き先をヘッダーの下に並べる。スマホは下タブが同じ配列を描く */}
-        <nav className="desknav" aria-label="主要メニュー">
-          {links.map((n) => (
-            <button
-              key={n.id}
-              className={`desknav-link${n.id === "ranking" ? " desknav-trophy" : ""}`}
-              aria-current={route.name === n.id ? "page" : undefined}
-              onClick={() => navigate({ name: n.id })}
-            >
-              {n.label}
-            </button>
-          ))}
-        </nav>
       </header>
 
       <main>
@@ -674,11 +668,15 @@ export function App() {
         {route.name === "ranking" && <RankingView online={online} user={me} localDaily={data.daily} />}
       </main>
 
+      {/* 端末の状態と未送信の件数は、下タブの「端末」で見られる。
+          フッターは開発者向けの一文だけにして、本文の終わりを邪魔しない */}
       <footer className="footer">
-        <span>テスト等練習サイト P1（設計書 第7版）</span>
-        <span>{online ? "オンライン" : "オフライン（解答は端末に保存、復帰後に送信）"}</span>
-        {data.queue.length > 0 && <span className="badge local">未送信 {data.queue.length}件</span>}
-        <span style={{ marginLeft: "auto" }}>外部フォント・外部URLなし</span>
+        <span>テスト等練習サイト</span>
+        <span className="footer-status">
+          {online ? "オンライン" : "オフライン（解答は端末に保存し、復帰後に送信）"}
+          {data.queue.length > 0 && <span className="badge local">未送信 {data.queue.length}件</span>}
+        </span>
+        <span className="footer-note">外部フォント・外部URLなし</span>
       </footer>
 
       {/* スマホだけの下タブ。参照には無いが、ヘッダーからタブを外したぶんの行き先をここに置く。
@@ -736,25 +734,6 @@ export function App() {
                     >
                       <span className="theme-opt-label">{t.label}</span>
                       <span className="theme-opt-note">{t.note}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="sheet-group">
-                <span className="label">移動</span>
-                <div className="sheet-links">
-                  {links.map((n) => (
-                    <button
-                      key={n.id}
-                      className="sheet-link"
-                      aria-current={isCurrent(n.id) ? "page" : undefined}
-                      onClick={() => {
-                        setSettingsOpen(false);
-                        navigate({ name: n.id });
-                      }}
-                    >
-                      {n.label}
                     </button>
                   ))}
                 </div>

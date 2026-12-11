@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "source": {
+    "name": "test-practice-site",
+    "routes": [],
+    "workers_dev": true,
+    "preview_urls": true,
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "test-practice-site",
+        "database_id": "5d5b54e4-be57-4b83-8a65-3b03f01903ac"
+      }
+    ],
+    "vars": {
+      "ENVIRONMENT": "production"
+    }
+  },
+  "resolved": {
+    "name": "test-practice-site",
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "test-practice-site",
+        "database_id": "5d5b54e4-be57-4b83-8a65-3b03f01903ac",
+        "migrations_dir": "./db/migrations"
+      }
+    ],
+    "vars": {
+      "ENVIRONMENT": "production"
+    },
+    "account_id": "f61bae03465c837f5338a006f3ed67a1",
+    "routes": [],
+    "workers_dev": true,
+    "preview_urls": true
+  },
+  "text": "{\n  \"name\": \"test-practice-site\",\n  \"d1_databases\": [\n    {\n      \"binding\": \"DB\",\n      \"database_name\": \"test-practice-site\",\n      \"database_id\": \"5d5b54e4-be57-4b83-8a65-3b03f01903ac\",\n      \"migrations_dir\": \"./db/migrations\"\n    }\n  ],\n  \"vars\": {\n    \"ENVIRONMENT\": \"production\"\n  },\n  \"account_id\": \"f61bae03465c837f5338a006f3ed67a1\",\n  \"routes\": [],\n  \"workers_dev\": true,\n  \"preview_urls\": true\n}\n"
+}
