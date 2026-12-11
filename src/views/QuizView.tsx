@@ -393,7 +393,7 @@ function WritingPad({
             background:
               "linear-gradient(to right, transparent calc(50% - 0.5px), rgba(194,64,42,.25) 50%, transparent calc(50% + 0.5px)), #fffdf8",
             touchAction: "none",
-            cursor: "crosshair",
+            cursor: disabled ? "default" : "crosshair",
             margin: "0 auto",
             display: "block",
           }}

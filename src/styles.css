@@ -1070,6 +1070,8 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 
 /* 採点後に枠が急に変わらないよう、縮みは transition で見せる */
 .quiz-shell .write-canvas { transition: max-width .18s ease; }
+/* 採点後は書けない。十字カーソルのままだと「まだ書ける」と見える */
+.quiz-shell .write-canvas.is-scored { pointer-events: none; cursor: default; }
 /* 手書きの枠は「書く間」だけ大きく持つ。採点したら縮める。
    採点後も 480px のままだと「次へ」が画面外（実測: 768 で foot 964px / vh 900） */
 .quiz-shell .write-canvas.is-scored { max-width: 240px !important; }
@@ -1191,7 +1193,9 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 
 /* 実物のカード化（DESIGN.md §5）で縦が伸びる。縦700px以下では問題カードの
    最小高と余白だけを詰め、選択肢の44pxは割らない（合格ライン2・8） */
-@media (max-height: 760px) {
+@media (max-height: 830px) {
+  /* 170px のままでは 780〜812px 級で判定の「次へ」が下に切れる（でしー15回目）。
+     縦が足りないときは問題カードの最小高だけ外す（中身の余白は残す） */
   .prompt-block { min-height: 0; padding-top: 16px; padding-bottom: 14px; }
 }
 @media (max-height: 700px) {
@@ -1254,7 +1258,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 
 /* 200%拡大（CSS幅195px）では「消す＋採点3つ」が1行に収まらず、ボタンが31.7pxまで
    潰れて文字が隣と重なる。狭いときだけ2列に落とす（44pxは確保） */
-@media (max-width: 340px) {
+@media (max-width: 260px) {
   .write-actions.is-scoring { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .write-actions.is-scoring .write-score { white-space: normal; min-height: 44px; }
 }
