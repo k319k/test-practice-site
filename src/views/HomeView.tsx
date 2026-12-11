@@ -83,147 +83,154 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
   return (
     <div className="page home-page">
       {/* 参照のホームと同じ並び。案内 → 開始 → 統計2枚 → 教科タイル。
-          見出しはヘッダーの「テスト等練習サイト」1つだけ（h1 を重ねない） */}
-      {!online && (
-        <div className="notice" style={{ marginTop: 0 }}>
-          オフラインです。解答はこの端末に保存され、つながったときにまとめて送信します。
-          {queueCount > 0 && `（未送信 ${queueCount}件）`}
-        </div>
-      )}
+          見出しはヘッダーの「テスト等練習サイト」1つだけ（h1 を重ねない）。
+          PC では右に「直近28日」と教材一覧を置く（1列のまま縦に伸ばさない） */}
+      <div className="home-cols">
+        <div className="home-col home-col-main">
+          {!online && (
+            <div className="notice" style={{ marginTop: 0 }}>
+              オフラインです。解答はこの端末に保存され、つながったときにまとめて送信します。
+              {queueCount > 0 && `（未送信 ${queueCount}件）`}
+            </div>
+          )}
 
-      {!user && (
-        <div className="home-lead">
-          <b>ログインなしで体験中です。</b>
-          サンプル問題だけが使えます。ログインすると全範囲・記録の保存・ランキングが使えます。
-          <button className="btn-link" onClick={() => onNavigate({ name: "login" })}>
-            ログイン
-          </button>
-        </div>
-      )}
+          {!user && (
+            <div className="home-lead">
+              <b>ログインなしで体験中です。</b>
+              サンプル問題だけが使えます。ログインすると全範囲・記録の保存・ランキングが使えます。
+              <button className="btn-link" onClick={() => onNavigate({ name: "login" })}>
+                ログイン
+              </button>
+            </div>
+          )}
 
-      {/* お知らせは1件だけ（DESIGN.md §7）。2件目以降は「記録」側で読む */}
-      {dedupedNotices.slice(0, 1).map((n) => (
-        <div className="notice notice-announce" key={n.id}>
-          <b>{n.author}</b>　{n.body}
-          <button className="btn-link small tap" style={{ marginLeft: 10 }} onClick={onDismissNotices}>
-            閉じる
-          </button>
-        </div>
-      ))}
-
-      <section className="resume" aria-label={session ? "続きから" : "はじめる"}>
-        <button
-          className="btn block big home-start"
-          onClick={() => (session ? onResume() : lastBook && onOpenBook(lastBook.id))}
-          disabled={booting || (!session && !lastBook)}
-        >
-          <span className="home-play" aria-hidden>
-            ▶
-          </span>
-          <span className="home-start-text">
-            <span className="home-start-title">{session ? "続きから始める" : "続けて学習する"}</span>
-            <span className="home-start-sub">
-              {booting
-                ? "読み込み中…"
-                : session && lastBook
-                  ? `${bookShortTitle(lastBook)}　${answered}/${session.size}問まで進んでいます`
-                  : lastBook
-                    ? `${subjectLabel(lastBook.subject)}　${bookShortTitle(lastBook)}`
-                    : "教材を読み込んでください"}
-            </span>
-          </span>
-        </button>
-      </section>
-
-      <div className="stat-pair">
-        <div className="stat">
-          <div className="k">今日の目標</div>
-          <div className="v num">
-            {Math.min(todayCount, 99)}
-            <span className="u">/ {goal} 問</span>
-          </div>
-          <div className="meter" style={{ marginTop: 8 }}>
-            <i style={{ width: `${Math.min(100, (todayCount / goal) * 100)}%` }} />
-          </div>
-        </div>
-        <div className="stat">
-          <div className="k">連続学習</div>
-          <div className="v num">
-            {streak}
-            <span className="u">日</span>
-          </div>
-          <div className="tiny muted" style={{ marginTop: 6 }}>週1日の休みはOK</div>
-        </div>
-      </div>
-
-      <div className="subject-grid">
-        {SUBJECTS.map((s) => {
-          const list = bySubject[s.id] ?? [];
-          const target = bookFor(s.id);
-          const locked = !target;
-          const sub =
-            s.id === "math"
-              ? "これから"
-              : s.id === "my"
-                ? user
-                  ? "教材を取り込む"
-                  : "ログイン後に使えます"
-                : target
-                  ? `${list.length > 1 ? `${list.length}冊・` : ""}${bookShortTitle(target)}`
-                  : "教材がありません";
-          return (
-            <button
-              key={s.id}
-              className={`subject-tile tone-${s.tone}`}
-              disabled={locked}
-              onClick={() => target && onOpenBook(target.id)}
-            >
-              <span className="subject-mark">{s.mark}</span>
-              <span className="subject-label">{s.label}</span>
-              <span className="subject-sub">{sub}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="panel" style={{ marginTop: 16 }}>
-        <div className="rule-head" style={{ borderBottom: 0, paddingBottom: 0 }}>
-          <h3>直近28日</h3>
-          <span className="tiny muted">今日 {todayCount}問・今週 {week.days}日</span>
-        </div>
-        <div className="streak-squares" aria-hidden style={{ marginTop: 10 }}>
-          {squares.map((s) => (
-            <span key={s.key} className={`sq ${s.on ? "on" : ""} ${s.today ? "today" : ""}`} title={s.key} />
+          {/* お知らせは1件だけ（DESIGN.md §7）。2件目以降は「記録」側で読む */}
+          {dedupedNotices.slice(0, 1).map((n) => (
+            <div className="notice notice-announce" key={n.id}>
+              <b>{n.author}</b>　{n.body}
+              <button className="btn-link small tap" style={{ marginLeft: 10 }} onClick={onDismissNotices}>
+                閉じる
+              </button>
+            </div>
           ))}
-        </div>
-      </div>
 
-      <div className="rule-head" style={{ marginTop: 20 }}>
-        <h2>教材から選ぶ</h2>
-        <span className="tiny muted">{books.length}冊</span>
-      </div>
-
-      <div className="book-list">
-        {recentBooks.map((b, i) => {
-          const weak = countWeak(
-            data,
-            b.id,
-            b.items.map((it) => String(it.no)),
-            data.settings.dir,
-          );
-          return (
-            <button className="book-row" key={b.id} onClick={() => onOpenBook(b.id)}>
-              <span className="book-mark">{roman(i + 1)}</span>
-              <span className="name">{b.title}</span>
-              <span className="sub">
-                {subjectLabel(b.subject)}・{bookCount(b)}項目
-                {weak > 0 && `　苦手 ${weak}`}
+          <section className="resume" aria-label={session ? "続きから" : "はじめる"}>
+            <button
+              className="btn block big home-start"
+              onClick={() => (session ? onResume() : lastBook && onOpenBook(lastBook.id))}
+              disabled={booting || (!session && !lastBook)}
+            >
+              <span className="home-play" aria-hidden>
+                ▶
               </span>
-              <span className="go">開く</span>
+              <span className="home-start-text">
+                <span className="home-start-title">{session ? "続きから始める" : "続けて学習する"}</span>
+                <span className="home-start-sub">
+                  {booting
+                    ? "読み込み中…"
+                    : session && lastBook
+                      ? `${bookShortTitle(lastBook)}　${answered}/${session.size}問まで進んでいます`
+                      : lastBook
+                        ? `${subjectLabel(lastBook.subject)}　${bookShortTitle(lastBook)}`
+                        : "教材を読み込んでください"}
+                </span>
+              </span>
             </button>
-          );
-        })}
-        {books.length === 0 && !booting && <div className="empty">教材が読み込めませんでした。通信状況を確認してください。</div>}
+          </section>
+
+          <div className="stat-pair">
+            <div className="stat">
+              <div className="k">今日の目標</div>
+              <div className="v num">
+                {Math.min(todayCount, 99)}
+                <span className="u">/ {goal} 問</span>
+              </div>
+              <div className="meter" style={{ marginTop: 8 }}>
+                <i style={{ width: `${Math.min(100, (todayCount / goal) * 100)}%` }} />
+              </div>
+            </div>
+            <div className="stat">
+              <div className="k">連続学習</div>
+              <div className="v num">
+                {streak}
+                <span className="u">日</span>
+              </div>
+              <div className="tiny muted" style={{ marginTop: 6 }}>週1日の休みはOK</div>
+            </div>
+          </div>
+
+          <div className="subject-grid">
+            {SUBJECTS.map((s) => {
+              const list = bySubject[s.id] ?? [];
+              const target = bookFor(s.id);
+              const locked = !target;
+              const sub =
+                s.id === "math"
+                  ? "これから"
+                  : s.id === "my"
+                    ? user
+                      ? "教材を取り込む"
+                      : "ログイン後に使えます"
+                    : target
+                      ? `${list.length > 1 ? `${list.length}冊・` : ""}${bookShortTitle(target)}`
+                      : "教材がありません";
+              return (
+                <button
+                  key={s.id}
+                  className={`subject-tile tone-${s.tone}`}
+                  disabled={locked}
+                  onClick={() => target && onOpenBook(target.id)}
+                >
+                  <span className="subject-mark">{s.mark}</span>
+                  <span className="subject-label">{s.label}</span>
+                  <span className="subject-sub">{sub}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="home-col home-col-side">
+          <div className="panel">
+            <div className="rule-head" style={{ borderBottom: 0, paddingBottom: 0 }}>
+              <h3>直近28日</h3>
+              <span className="tiny muted">今日 {todayCount}問・今週 {week.days}日</span>
+            </div>
+            <div className="streak-squares" aria-hidden style={{ marginTop: 10 }}>
+              {squares.map((s) => (
+                <span key={s.key} className={`sq ${s.on ? "on" : ""} ${s.today ? "today" : ""}`} title={s.key} />
+              ))}
+            </div>
+          </div>
+
+          <div className="rule-head" style={{ marginTop: 18 }}>
+            <h2>教材から選ぶ</h2>
+            <span className="tiny muted">{books.length}冊</span>
+          </div>
+
+          <div className="book-list">
+            {recentBooks.map((b, i) => {
+              const weak = countWeak(
+                data,
+                b.id,
+                b.items.map((it) => String(it.no)),
+                data.settings.dir,
+              );
+              return (
+                <button className="book-row" key={b.id} onClick={() => onOpenBook(b.id)}>
+                  <span className="book-mark">{roman(i + 1)}</span>
+                  <span className="name">{b.title}</span>
+                  <span className="sub">
+                    {subjectLabel(b.subject)}・{bookCount(b)}項目
+                    {weak > 0 && `　苦手 ${weak}`}
+                  </span>
+                  <span className="go">開く</span>
+                </button>
+              );
+            })}
+            {books.length === 0 && !booting && <div className="empty">教材が読み込めませんでした。通信状況を確認してください。</div>}
+          </div>
+        </div>
       </div>
     </div>
   );

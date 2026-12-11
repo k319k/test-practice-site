@@ -364,3 +364,49 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - `design2.mjs` は `/tmp/opencode/t/` にあり、リポジトリには入れていない（`--ink-faint` の判定色を `#94a3b8` に更新済み）。
 - 参照実装の「数学」「自作」教科とモーダル、文字サイズ5段階・`zoom`・読み上げは実装していない（DESIGN.md §9-3）。
 - 通知の「閉じる」44px は、ローカルD1に通知が無いため応答を差し替えて確認した（実DBでは未確認）。
+
+---
+
+## 13回目: PC 幅の導線とテーマ3択（2026-12-11）
+
+### 変えたもの
+
+| ファイル | 変更 |
+|---|---|
+| `src/App.tsx` | 行き先を1つの配列 `links` にまとめ、PC はヘッダー下の `.desknav`、スマホは下タブが同じ配列を描く。設定シートの「移動」も同じ配列に。テーマ切替を3択（自動・ダーク・ライト）に |
+| `src/lib/theme.ts` | `ThemeMode = "auto" \| "dark" \| "light"`。既定は自動。`matchMedia("(prefers-color-scheme: dark)")` で解決し、自動のときだけ変更に追随する `watchTheme` を追加。`applyTheme` は `theme-color` も更新 |
+| `public/theme.js` | 最初の描画前の判定を自動対応に。`data-theme-mode` も付ける（CSP のため外部ファイルのまま） |
+| `src/views/HomeView.tsx` | ホームを2カラム化。左=案内・開始・統計2枚・教科タイル、右=直近28日・教材一覧 |
+| `src/styles.css` | 本文幅 600→1040px（900px 以上で左右28px）。`home-cols` の2カラム、右列の教材は横1行リスト。`.page-narrow` は 760px 上限。`.desknav`、`.theme-choice` を追加。ログインリンク・`中断`・`消す` を44pxに |
+| `tests/desktop.mjs` | 新規。9幅×15項目と端末ダーク時の自動を実測 |
+| `tests/e2e.mjs` | `openViaSettings` が PC ナビも見るように |
+| `DESIGN.md` | §6 の画面幅を実測値（1040/760）に、§8-14 をテーマ3択に、§9-4 に PC 幅の表を追加 |
+
+### 直した不具合（実測で出たもの）
+
+| 症状 | 実測 | 直した内容 |
+|---|---|---|
+| PC で記録・端末に届かない | 1280px で `.tabbar` が `display:none`、導線は設定シートだけ | ヘッダー下に `.desknav` を置き、記録・端末・ランキング・教員を直接押せるように |
+| PC が中央600pxに張り付く | 1280/1440/1920 すべて `main=600px`、両脇が空白 | 本文幅を1040pxにし、900px 以上でホームを2カラムに |
+| 右列の教材タイルで文字が重なる | 430px 列でタイル2列にすると「3年 夏休み明け」が折り返して項目数と重なる | 右列は横1行のリスト（`28px / 1fr / auto` のグリッド）に |
+| `中断` が42×44、`消す` が42×48 | 出題画面で幅が44px未満 | `.btn-link.small` に `min-width:44px`、`.write-clear` に `min-width:44px` |
+| ログインのリンクが21〜22px 高 | ヘッダーとホームの案内 | `min-height:44px`・`min-width:44px` |
+
+### 再測（ローカル `wrangler dev` 8787、`--var DEMO_EMAILS:…` で E2E のみ）
+
+- `tsc --noEmit` エラー0
+- 単体 129件 PASS（11ファイル）
+- `tests/e2e.mjs` 23項目 ALL PASS
+- `tests/desktop.mjs` 125項目 ALL PASS
+  - 1920/1440/1280/1024/900/768/560/390/320 の9幅で 横スクロール0・はみ出し0・44px未満0・タイル2列
+  - PC 幅（900以上）で PCナビが出て下タブが消える、ホームが2カラム、PCナビから記録と端末を開ける
+  - 560以下で下タブが出て PCナビが消える、1カラム
+  - 設定に自動・ダーク・ライトの3択、ダーク/ライトに切り替わり、ライトでも横溢れ0
+  - 保存を消した既定は `auto`、端末がダーク設定なら `dark/auto`
+- 目視スクショ: `/tmp/opencode/pc/new_1920.png`〜`new_320.png`、`f_1280_home.png`、`f_1280_progress.png`、`f_1280_ranking.png`、`f_1280_devices.png`、`f_1280_setup.png`、`f_1280_quiz.png`、`f_1280_sheet_dark.png`、`f_390_home.png`
+
+### 未検証・残っていること
+
+- 本番（workers.dev）への反映はこの回の最後にまとめて行う。
+- 実機 Safari/Chrome、読み上げ実読、印刷、教員画面の内部は未検証。
+- 200%拡大（195/188px）の再測は `tests/desktop.mjs` に含めていない（PC 幅の回なので別枠）。

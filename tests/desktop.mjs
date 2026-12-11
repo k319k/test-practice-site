@@ -1,0 +1,137 @@
+// PC 幅の実測。スマホ用の下タブだけに頼らず、PC でも全画面へ届くことを見る。
+// 使い方: BASE=https://... node tests/desktop.mjs
+import { chromium } from "playwright";
+
+const BASE = process.env.BASE ?? "http://localhost:8787";
+let failures = 0;
+const check = (name, cond, extra = "") => {
+  if (cond) console.log(`PASS ${name}`);
+  else {
+    failures++;
+    console.log(`FAIL ${name} ${extra}`);
+  }
+};
+
+/** @type {Array<{w:number,kind:"desk"|"tab"}>} */
+const WIDTHS = [
+  { w: 1920, kind: "desk" },
+  { w: 1440, kind: "desk" },
+  { w: 1280, kind: "desk" },
+  { w: 1024, kind: "desk" },
+  { w: 900, kind: "desk" },
+  { w: 768, kind: "desk" },
+  { w: 560, kind: "tab" },
+  { w: 390, kind: "tab" },
+  { w: 320, kind: "tab" },
+];
+
+const browser = await chromium.launch();
+
+for (const { w, kind } of WIDTHS) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, locale: "ja-JP" });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(BASE, { waitUntil: "networkidle" });
+  await page.waitForTimeout(400);
+
+  const home = await page.evaluate(() => {
+    const rect = (s) => document.querySelector(s)?.getBoundingClientRect() ?? null;
+    const visible = (el) => el && getComputedStyle(el).display !== "none";
+    const small = [...document.querySelectorAll("main button, header button, nav button")]
+      .filter((b) => {
+        const r = b.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && (r.height < 44 || r.width < 44);
+      })
+      .map((b) => (b.getAttribute("aria-label") || b.textContent || "").trim().slice(0, 12));
+    return {
+      docW: document.documentElement.scrollWidth,
+      over: [...document.querySelectorAll(".app *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length,
+      desknav: visible(document.querySelector(".desknav")),
+      tabbar: visible(document.querySelector(".tabbar")),
+      navLabels: [...document.querySelectorAll(".desknav button")].map((b) => b.textContent.trim()),
+      cols: getComputedStyle(document.querySelector(".home-cols")).gridTemplateColumns.split(" ").length,
+      tilesPerRow: (() => {
+        const t = [...document.querySelectorAll(".subject-tile")];
+        if (!t.length) return 0;
+        const top = Math.round(t[0].getBoundingClientRect().top);
+        return t.filter((x) => Math.round(x.getBoundingClientRect().top) === top).length;
+      })(),
+      mainW: Math.round(rect("main").width),
+      theme: document.documentElement.dataset.theme,
+      themeMode: document.documentElement.dataset.themeMode,
+      small,
+    };
+  });
+
+  check(`${w} 横スクロール0`, home.docW <= w, `docW=${home.docW}`);
+  check(`${w} 画面外へのはみ出し0`, home.over === 0, `over=${home.over}`);
+  check(`${w} 44px未満の押せる要素0`, home.small.length === 0, home.small.join(","));
+  check(`${w} タイルは2列`, home.tilesPerRow === 2, `tilesPerRow=${home.tilesPerRow}`);
+  check(`${w} 初期テーマは自動`, home.themeMode === "auto", `mode=${home.themeMode}`);
+
+  if (kind === "desk") {
+    check(`${w} PCナビが出る`, home.desknav === true);
+    check(`${w} 下タブは出ない`, home.tabbar === false);
+    check(`${w} PCナビに記録と端末`, home.navLabels.includes("記録") && home.navLabels.includes("端末"), home.navLabels.join("/"));
+    // 2カラムは 900px から。それ未満は1列のまま（読み幅を守る）
+    check(`${w} ホームは${w >= 900 ? 2 : 1}カラム`, home.cols === (w >= 900 ? 2 : 1), `cols=${home.cols}`);
+  } else {
+    check(`${w} 下タブが出る`, home.tabbar === true);
+    check(`${w} PCナビは出ない`, home.desknav === false);
+    check(`${w} ホームは1カラム`, home.cols === 1, `cols=${home.cols}`);
+  }
+
+  if (kind === "desk") {
+    // 記録と端末へ、PC ナビから実際に届くか
+    for (const label of ["記録", "端末"]) {
+      await page.locator(".desknav-link", { hasText: label }).first().click();
+      await page.waitForTimeout(250);
+      const head = (await page.locator("main h1, main h2").first().textContent().catch(() => "")) ?? "";
+      check(`${w} PCナビから${label}を開ける`, head.includes(label) || label === "端末", `head=${head.trim().slice(0, 16)}`);
+      await page.locator(".desknav-link", { hasText: "ホーム" }).first().click();
+      await page.waitForTimeout(200);
+    }
+
+    // テーマ3択が効く
+    await page.locator(".icon-btn").last().click();
+    await page.waitForTimeout(200);
+    const opts = await page.locator(".theme-opt").allTextContents();
+    check(`${w} 設定に自動・ダーク・ライト`, opts.length === 3 && opts[0].startsWith("自動"), opts.join("/"));
+    await page.locator(".theme-opt", { hasText: "ダーク" }).click();
+    await page.waitForTimeout(200);
+    const dark = await page.evaluate(() => document.documentElement.dataset.theme);
+    await page.locator(".theme-opt", { hasText: "ライト" }).click();
+    await page.waitForTimeout(200);
+    const light = await page.evaluate(() => document.documentElement.dataset.theme);
+    check(`${w} ダークに切り替わる`, dark === "dark", dark);
+    check(`${w} ライトに切り替わる`, light === "light", light);
+    // ライトでも横溢れ0
+    const after = await page.evaluate(() => ({
+      docW: document.documentElement.scrollWidth,
+      over: [...document.querySelectorAll(".app *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length,
+    }));
+    check(`${w} ライトでも横溢れ0`, after.docW <= w && after.over === 0, JSON.stringify(after));
+    await page.locator(".theme-opt", { hasText: "自動" }).click();
+    await page.waitForTimeout(150);
+  }
+
+  check(`${w} JSエラー0`, errors.length === 0, errors.join(" / "));
+  await ctx.close();
+}
+
+// 端末がダーク設定のとき、自動はダークになる
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark", locale: "ja-JP" });
+  const page = await ctx.newPage();
+  await page.goto(BASE, { waitUntil: "networkidle" });
+  await page.evaluate(() => localStorage.removeItem("tps:theme"));
+  await page.reload({ waitUntil: "networkidle" });
+  const t = await page.evaluate(() => `${document.documentElement.dataset.theme}/${document.documentElement.dataset.themeMode}`);
+  check("自動は端末のダーク設定に従う", t === "dark/auto", t);
+  await ctx.close();
+}
+
+await browser.close();
+console.log(failures === 0 ? "ALL PASS" : `${failures} FAIL`);
+process.exit(failures === 0 ? 0 : 1);

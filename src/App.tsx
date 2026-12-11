@@ -15,7 +15,7 @@ import {
 import { api, ApiError } from "./lib/api";
 import { loadBooks } from "./lib/books";
 import { useChime, useInterval } from "./lib/hooks";
-import { applyTheme, loadTheme, saveTheme, type Theme } from "./lib/theme";
+import { applyTheme, loadTheme, saveTheme, watchTheme, type ThemeMode } from "./lib/theme";
 import { SetSession } from "./engine/session";
 import { toEngineState } from "./lib/quiz";
 import { QuizState } from "./lib/quizTypes";
@@ -61,11 +61,15 @@ export function App() {
   const [flushSignal, setFlushSignal] = useState(0);
   const answeredSinceFlush = useRef(0);
   const [result, setResult] = useState<{ records: QuizState["records"]; bookTitle: string; size: number; bookId: string; itemIds?: string[] } | null>(null);
-  // 画面テーマ。既定は参照実装と同じダーク。端末に保存し、切替は即反映
-  const [theme, setTheme] = useState<Theme>(() => loadTheme());
+  // 画面テーマ。自動（端末の設定）／ダーク／ライトの3択。既定は自動。端末に保存し、切替は即反映
+  const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   useEffect(() => {
     applyTheme(theme);
     saveTheme(theme);
+    // 自動のときだけ、端末側のダーク設定が変わったら追従する
+    return watchTheme(theme, () => {
+      applyTheme(theme);
+    });
   }, [theme]);
   const chime = useChime(data.settings.sound);
 
@@ -499,15 +503,22 @@ export function App() {
   }, [route.name]);
 
   const me = user;
-  const nav = useMemo(
+  // 行き先は1つの配列にまとめる。PC はヘッダー下のナビ、スマホは下タブが同じ配列を描く
+  const links = useMemo(
     () => [
-      { id: "home" as const, label: "ホーム" },
-      { id: "progress" as const, label: "記録" },
-      { id: "ranking" as const, label: "ランキング" },
-      ...(me?.role === "teacher" || me?.role === "admin" ? [{ id: "teacher" as const, label: "教員" }] : []),
+      { id: "home" as const, label: "ホーム", icon: <IconHome /> },
+      { id: "progress" as const, label: "記録", icon: <IconChart /> },
+      { id: "ranking" as const, label: "ランキング", icon: <IconTrophy /> },
+      { id: "devices" as const, label: "端末", icon: <IconDevices /> },
+      ...(me?.role === "teacher" || me?.role === "admin"
+        ? [{ id: "teacher" as const, label: "教員", icon: <IconUser /> }]
+        : []),
     ],
     [me],
   );
+  const nav = links.filter((n) => n.id !== "devices");
+  const isCurrent = (id: string) =>
+    route.name === id || (id === "home" && route.name === "setup");
 
   return (
     <div className="app">
@@ -547,6 +558,19 @@ export function App() {
             </button>
           </div>
         </div>
+        {/* PC では行き先をヘッダーの下に並べる。スマホは下タブが同じ配列を描く */}
+        <nav className="desknav" aria-label="主要メニュー">
+          {links.map((n) => (
+            <button
+              key={n.id}
+              className={`desknav-link${n.id === "ranking" ? " desknav-trophy" : ""}`}
+              aria-current={route.name === n.id ? "page" : undefined}
+              onClick={() => navigate({ name: n.id })}
+            >
+              {n.label}
+            </button>
+          ))}
+        </nav>
       </header>
 
       <main>
@@ -660,26 +684,17 @@ export function App() {
       {/* スマホだけの下タブ。参照には無いが、ヘッダーからタブを外したぶんの行き先をここに置く。
           学習中は出さない（判定帯の「次へ」と重なって押せなくなる） */}
       <nav className="tabbar" aria-label="主要メニュー" hidden={route.name === "quiz"}>
-        <button
-          className="tab"
-          aria-current={route.name === "home" || route.name === "setup" ? "page" : undefined}
-          onClick={() => navigate({ name: "home" })}
-        >
-          <IconHome />
-          <span>ホーム</span>
-        </button>
-        <button className="tab" aria-current={route.name === "progress" ? "page" : undefined} onClick={() => navigate({ name: "progress" })}>
-          <IconChart />
-          <span>記録</span>
-        </button>
-        <button className="tab tab-trophy" aria-current={route.name === "ranking" ? "page" : undefined} onClick={() => navigate({ name: "ranking" })}>
-          <IconTrophy />
-          <span>ランキング</span>
-        </button>
-        <button className="tab" aria-current={route.name === "devices" ? "page" : undefined} onClick={() => navigate({ name: "devices" })}>
-          <IconDevices />
-          <span>端末</span>
-        </button>
+        {links.filter((n) => n.id !== "teacher").map((n) => (
+          <button
+            key={n.id}
+            className={`tab${n.id === "ranking" ? " tab-trophy" : ""}`}
+            aria-current={isCurrent(n.id) ? "page" : undefined}
+            onClick={() => navigate({ name: n.id })}
+          >
+            {n.icon}
+            <span>{n.label}</span>
+          </button>
+        ))}
         <button className="tab" aria-current={settingsOpen ? "page" : undefined} onClick={() => setSettingsOpen(true)}>
           <IconSettings />
           <span>設定</span>
@@ -705,28 +720,35 @@ export function App() {
             <div className="sheet-body">
               <div className="sheet-group">
                 <span className="label">画面表示</span>
-                <div className="sheet-row">
-                  <span>ダークモード</span>
-                  <button
-                    className="switch"
-                    role="switch"
-                    aria-checked={theme === "dark"}
-                    aria-label="ダークモード"
-                    onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-                  >
-                    <span className="knob" />
-                  </button>
+                <div className="theme-choice" role="group" aria-label="画面の明るさ">
+                  {(
+                    [
+                      { id: "auto" as const, label: "自動", note: "端末の設定に合わせる" },
+                      { id: "dark" as const, label: "ダーク", note: "暗い背景" },
+                      { id: "light" as const, label: "ライト", note: "明るい背景" },
+                    ] satisfies Array<{ id: ThemeMode; label: string; note: string }>
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      className="theme-opt"
+                      aria-pressed={theme === t.id}
+                      onClick={() => setTheme(t.id)}
+                    >
+                      <span className="theme-opt-label">{t.label}</span>
+                      <span className="theme-opt-note">{t.note}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
 
               <div className="sheet-group">
                 <span className="label">移動</span>
                 <div className="sheet-links">
-                  {nav.map((n) => (
+                  {links.map((n) => (
                     <button
                       key={n.id}
                       className="sheet-link"
-                      aria-current={route.name === n.id ? "page" : undefined}
+                      aria-current={isCurrent(n.id) ? "page" : undefined}
                       onClick={() => {
                         setSettingsOpen(false);
                         navigate({ name: n.id });
@@ -735,16 +757,6 @@ export function App() {
                       {n.label}
                     </button>
                   ))}
-                  <button
-                    className="sheet-link"
-                    aria-current={route.name === "devices" ? "page" : undefined}
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      navigate({ name: "devices" });
-                    }}
-                  >
-                    端末
-                  </button>
                 </div>
               </div>
 

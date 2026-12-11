@@ -43,6 +43,12 @@ async function openViaSettings(name) {
     await tab.click();
     return;
   }
+  // PC はヘッダー下のナビ。ログアウト・教員は設定シートにだけある
+  const desk = page.locator(".desknav-link", { hasText: name }).first();
+  if (await desk.isVisible().catch(() => false)) {
+    await desk.click();
+    return;
+  }
   await page.locator(".icon-btn").last().click();
   await page.locator(".sheet-link", { hasText: name }).first().click();
 }
