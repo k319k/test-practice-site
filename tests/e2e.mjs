@@ -121,8 +121,10 @@ if (choiceCount > 0) {
   check("choice answer shows verdict", await page.locator(".verdict").isVisible());
   await page.screenshot({ path: `${shots}/04-verdict.png`, fullPage: true });
 } else {
+  // 書き取りは「○ 書けた」で自己採点する。ここも判定が出たことを見る（以前は無言で素通りしていた）
   await page.getByRole("button", { name: /○ 書けた/ }).click();
   await page.waitForSelector(".verdict");
+  check("writing self score shows verdict", await page.locator(".verdict").isVisible());
 }
 
 const done = await playSet();

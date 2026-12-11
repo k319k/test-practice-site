@@ -99,9 +99,11 @@ export function App() {
       setUser(res.user);
       setNotices(res.notices ?? []);
       setOnline(true);
-      // 取り込んだ教材（D1にだけある本）は、端末の静的データに無いので取りに行く（M1/M2）
+      // 取り込んだ教材（D1にだけある本）は、端末の静的データに無いので取りに行く（M1/M2）。
+      // ただし教材APIはログイン必須。未ログインで叩くと 401 が冊数ぶん並ぶだけなので、
+      // ログイン済みのときだけ取りに行く（監査で「匿名でも毎ロード10本の401」を指摘）。
       const known = await loadBooks();
-      const extras = (res.books ?? []).filter((b) => !known.some((k) => k.id === b.id));
+      const extras = res.user ? (res.books ?? []).filter((b) => !known.some((k) => k.id === b.id)) : [];
       if (extras.length > 0) {
         const fetched = await Promise.all(
           extras.map((b) => api.book(b.id).then((r) => r.book).catch(() => null)),

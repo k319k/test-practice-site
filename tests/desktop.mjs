@@ -91,12 +91,13 @@ for (const { w, kind } of WIDTHS) {
   }
 
   if (kind === "desk") {
-    // 記録と端末へ、PC ナビから実際に届くか
+    // 記録と端末へ、PC ナビから実際に届くか。端末の見出しは「この端末の記録」。
+    // 以前は `|| label === "端末"` で常に真になり、遷移を見ていなかった（監査指摘）。
     for (const label of ["記録", "端末"]) {
       await page.locator(".desknav-link", { hasText: label }).first().click();
-      await page.waitForTimeout(250);
+      await page.waitForTimeout(300);
       const head = (await page.locator("main h1, main h2").first().textContent().catch(() => "")) ?? "";
-      check(`${w} PCナビから${label}を開ける`, head.includes(label) || label === "端末", `head=${head.trim().slice(0, 16)}`);
+      check(`${w} PCナビから${label}を開ける`, head.includes(label), `head=${head.trim().slice(0, 16)}`);
       await page.locator(".desknav-link", { hasText: "ホーム" }).first().click();
       await page.waitForTimeout(200);
     }

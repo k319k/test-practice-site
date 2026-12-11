@@ -149,7 +149,9 @@ async function currentSession(env: Env, req: Request): Promise<SessionUser | nul
   if (row.revoked_at) return null;
   if (Date.parse(String(row.absolute_expires_at)) < Date.now()) return null;
   await env.DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE id = ?").bind(nowISO(), row.sid).run();
-  const email = row.email_enc ? maskEmail(String(row.email_enc)) : null;
+  // email_enc には最初からマスク済みの値だけを入れる（平文を持たない）。
+  // 古い行が平文のまま残っていても、ここで二重マスクにはなるが全文は出ない。
+  const email = row.email_enc ? (String(row.email_enc).includes("***") ? String(row.email_enc) : maskEmail(String(row.email_enc))) : null;
   return {
     sessionId: String(row.sid),
     csrf: String(row.csrf),
@@ -463,6 +465,17 @@ function devCodeFor(env: Env, email: string): boolean {
   return env.DEMO_EMAILS.split(",").map((s) => s.trim().toLowerCase()).includes(email);
 }
 
+/**
+ * そのアドレスにコードを届けられるか。デモ宛先か、メール送信の設定があるときだけ。
+ * 送れないのに「送りました」と返すと、利用者はコードを待ち続ける（監査指摘）。
+ * 画面のコード入力へ進ませないよう、行を作る前にここで止める。
+ */
+function canDeliverCode(env: Env, email: string): boolean {
+  return Boolean(env.RESEND_API_KEY) || devCodeFor(env, email);
+}
+
+const MAIL_UNAVAILABLE = "いまメールを送れません。先生に連絡してください。";
+
 // ── メール送信 ────────────────────────────────────────
 const CODE_TTL_MS = 10 * 60_000;
 
@@ -607,11 +620,17 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   if (foreign) return fail("forbidden", "他の利用者のIDは指定できません", 403);
 
   // ── GET /api/health （監視用。認証なし・DBの疎通だけ見る。12.4）──
-  if (path === "/api/health" && method === "GET") {
+  // HEAD は Void が GET へ回すため、ここでも受ける（本文は付けない）
+  if (path === "/api/health" && (method === "GET" || method === "HEAD")) {
     const started = Date.now();
     try {
       const row = await env.DB.prepare("SELECT count(*) AS books FROM books").first<{ books: number }>();
-      return json({ ok: true, books: Number(row?.books ?? 0), ms: Date.now() - started });
+      const body = { ok: true, books: Number(row?.books ?? 0), ms: Date.now() - started };
+      // HEAD は本文を返さない（同じヘッダだけ返す）
+      if (method === "HEAD") {
+        return new Response(null, { status: 200, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+      }
+      return json(body);
     } catch (e) {
       return fail("db_error", (e as Error).message, 503);
     }
@@ -836,6 +855,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const ip = req.headers.get("cf-connecting-ip") ?? "local";
     if (!(await rateLimit(env, `mail:ip:${ip}`, 20, 3600))) return fail("rate_limited", "送信が多すぎます。時間をおいてください", 429);
     if (!(await rateLimit(env, `mail:addr:${email}`, 3, 3600))) return fail("rate_limited", "送信が多すぎます。時間をおいてください", 429);
+    if (!canDeliverCode(env, email)) return fail("mail_unavailable", MAIL_UNAVAILABLE, 503);
 
     const hash = await sha256(email);
     const auth = await env.DB.prepare("SELECT id, user_id, status FROM email_auth WHERE email_hash = ?").bind(hash).first<{ id: string; user_id: string; status: string }>();
@@ -845,8 +865,12 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       await env.DB.prepare("UPDATE email_auth SET code_hash=?, expires_at=?, attempts=0, status='verified', last_sent_at=? WHERE id=?")
         .bind(await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO(), auth.id)
         .run();
-      await sendCodeMail(env, email, code);
-      return json({ sent: true, message: "コードを送りました", ...(devCodeFor(env, email) ? { devCode: code } : {}) });
+      // デモ用（開発のみ）はコードを返す。本番はメールを送れないなら「送った」と言わない
+      if (devCodeFor(env, email)) return json({ sent: true, message: "コードを送りました", devCode: code });
+      if (!(await sendCodeMail(env, email, code))) {
+        return fail("mail_unavailable", MAIL_UNAVAILABLE, 503);
+      }
+      return json({ sent: true, message: "コードを送りました" });
     }
     // 未登録でも同じ文面。仮ユーザーは作らない（claim 経由のみ）
     return json({ sent: true, message: "コードを送りました" });
@@ -909,6 +933,9 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     if (!familyName || familyName.length > 40) return fail("invalid_name", "姓を入力してください", 400);
     const ip = req.headers.get("cf-connecting-ip") ?? "local";
     if (!(await rateLimit(env, `claim:ip:${ip}`, 10, 3600))) return fail("rate_limited", "試行が多すぎます。時間をおいてください", 429);
+    // 送れないメールで仮ユーザーを作ると、コードが来ないまま「登録済み」だけ残る。
+    // 行を作る前に止める（監査指摘）。
+    if (!canDeliverCode(env, email)) return fail("mail_unavailable", MAIL_UNAVAILABLE, 503);
     const hash = await sha256(email);
     const exists = await env.DB.prepare("SELECT 1 FROM email_auth WHERE email_hash=?").bind(hash).first();
     if (exists) return fail("already_registered", "このメールは登録済みです。「登録済みの方」からログインしてください", 409);
@@ -926,7 +953,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     void roster;
     const code = sixDigits();
     await env.DB.prepare("INSERT INTO email_auth (id, user_id, email_enc, email_hash, status, code_hash, expires_at, last_sent_at) VALUES (?,?,?,?,?,?,?,?)")
-      .bind(uuid(), userId, email, hash, "verified", await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO())
+      .bind(uuid(), userId, maskEmail(email), hash, "verified", await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO())
       .run();
     await sendCodeMail(env, email, code);
     return json({ sent: true, ...(devCodeFor(env, email) ? { devCode: code } : {}) });
@@ -1021,6 +1048,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const email2 = (body?.email2 ?? "").trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("invalid_email", "メールアドレスの形が正しくありません", 400);
     if (email !== email2) return fail("mismatch", "メールアドレスが一致しません", 400);
+    if (!canDeliverCode(env, email)) return fail("mail_unavailable", MAIL_UNAVAILABLE, 503);
     const hash = await sha256(email);
     const used = await env.DB.prepare("SELECT user_id FROM email_auth WHERE email_hash=?").bind(hash).first<{ user_id: string }>();
     if (used && used.user_id !== session.user.id) return fail("already_registered", "このメールは別のアカウントで使われています", 409);
@@ -1029,11 +1057,11 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const existing = await env.DB.prepare("SELECT id FROM email_auth WHERE user_id=?").bind(session.user.id).first<{ id: string }>();
     if (existing) {
       await env.DB.prepare("UPDATE email_auth SET email_enc=?, email_hash=?, code_hash=?, expires_at=?, attempts=0, last_sent_at=? WHERE id=?")
-        .bind(email, hash, await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO(), existing.id)
+        .bind(maskEmail(email), hash, await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO(), existing.id)
         .run();
     } else {
       await env.DB.prepare("INSERT INTO email_auth (id, user_id, email_enc, email_hash, status, code_hash, expires_at, last_sent_at) VALUES (?,?,?,?,?,?,?,?)")
-        .bind(uuid(), session.user.id, email, hash, "pending", await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO())
+        .bind(uuid(), session.user.id, maskEmail(email), hash, "pending", await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO())
         .run();
     }
     await sendCodeMail(env, email, code);
@@ -1066,7 +1094,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
           grade: r.grade,
           klass: r.klass,
           name: r.name,
-          emailMasked: maskEmail(String(r.email_enc ?? "")),
+          emailMasked: String(r.email_enc ?? "").includes("***") ? String(r.email_enc) : maskEmail(String(r.email_enc ?? "")),
         })),
     });
   }

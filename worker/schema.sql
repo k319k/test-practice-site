@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS email_auth (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  email_enc TEXT NOT NULL,
+  email_enc TEXT NOT NULL,                    -- 表示用のマスク済みアドレス（平文は保存しない）
   email_hash TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL DEFAULT 'pending',     -- pending | verified
   code_hash TEXT,

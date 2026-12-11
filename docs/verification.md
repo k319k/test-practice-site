@@ -460,3 +460,33 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - 実機 Safari/Chrome（iOS）、読み上げ実読、印刷、200%拡大は未検証。
 - 本番の `tests/e2e.mjs` はデモコード前提のため、本番ではログイン以降が走らない（本番はデモ経路を塞いである）。ログインを含む導線はローカル 24項目で確認。
 - 本番 secrets（`RESEND_API_KEY` / `GOOGLE_CLIENT_ID` / `APP_ORIGIN`）は未設定のため、実メール送信と Google ログインは未検証。
+
+## 15回目: 独立監査（コード・セキュリティ）の指摘対応（2026-12-11）
+
+### 指摘と対応
+
+| 指摘（監査） | 実測・根拠 | 対応 |
+|---|---|---|
+| `tests/desktop.mjs` の「PCナビから端末を開ける」が `\|\| label === "端末"` で常に真 | 遷移していなくても PASS が出る | 条件を外し、遷移後の見出しに「端末」が含まれることを見る（`head.includes(label)`）。本番で 139項目 ALL PASS を再取得 |
+| `tests/e2e.mjs` は選択式のときだけ判定を検証し、書き取り経路は無言スキップ | 書き取りで判定が出なくても PASS | `writing self score shows verdict` を追加（24→25項目） |
+| 匿名でも毎ロードで `/api/books/:id` を10本叩き 401 | `/api/books/*` はログイン必須 | ログイン済みのときだけ追加教材を取りに行く。本番の匿名ホームの API 呼び出しは `/api/bootstrap` 1本（200）だけになった |
+| メール送信が未設定でも「コードを送りました」と返す | 本番 `RESEND_API_KEY` 未設定・`DEMO_EMAILS` 無し。利用者はコードを待ち続ける | `canDeliverCode()` を追加し、届けられないときは `mail_unavailable` 503 を返す。claim/start・link/register は**行を作る前**に止める（コードが来ないのに「登録済み」だけ残るのを防ぐ）。デモ宛先（ローカル）は従来どおり `devCode` |
+| `email_auth.email_enc` にメール平文 | 本番 16行が平文 | 保存するのは `maskEmail()` の結果だけにした（表示にしか使っていない）。本番・ローカルの既存行も `de***@example.com` 形式へ更新。`email_enc` の列コメントと `seed.sql` も合わせた |
+| `HEAD /api/health` が 404 | Void は HEAD を GET へ回すが、worker 側が GET だけ受けていた | HEAD も受けて 200・本文なしを返す |
+| 本番 D1 にテスト残骸（XSS 2冊・受入テスト・RG 4冊・通知5件） | 全員のホームに出ていた | 10冊と item 20件、item_state 1件、監査が作った仮ユーザー1件、該当通知5件を削除。削除前の行は `logs/d1-cleanup-2026-12-11/backup.json` に保存。本番の教材は 11冊（漢字10＋英単語サンプル） |
+
+### 再測（本番）
+
+- `npx tsc --noEmit` 0エラー、`npx vitest run` 129件 PASS
+- ローカル `tests/e2e.mjs` 25項目 ALL PASS（`DEMO_EMAILS` はローカル `.env` のみ）
+- 本番 `tests/desktop.mjs` 139項目 ALL PASS
+- 本番 `/api/auth/email/start`（未登録アドレス）→ `mail_unavailable` 503。デモ宛先は本番に無いため `devCode` は返らない
+- 本番 `HEAD /api/health` → 200・0バイト
+- 本番匿名ホームの API 応答 → `/api/bootstrap` 200 のみ（401 の並びが消えた）
+
+### 未対応・残っていること
+
+- `devCodeFor` と `devCode` の分岐はバンドルに残る（`DEMO_EMAILS` を入れなければ到達しない）。本番 Secret に足さない運用が前提。
+- `void.lock.json` の `migrations_dir` は `./db/migrations` を指すが、そのディレクトリは無く、スキーマは既存 D1 と `worker/schema.sql` が正。Void のマイグレーション機能は未使用（`void db status` は「No migration files found」）。
+- 教員の「仮アカウント一覧」でマスク表示を実画面では未確認（保存値がマスク済みであることは DB で確認、表示は保存値をそのまま使う実装）。
+- 実機 Safari/Chrome、読み上げ実読、印刷、200%拡大は未検証。

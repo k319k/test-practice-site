@@ -2359,8 +2359,8 @@ INSERT INTO users (id, school_no, status, grade, klass, name, nickname, role, ra
 INSERT INTO users (id, school_no, status, grade, klass, name, nickname, role, rank_opt_in) VALUES ('demo-3-2-6','D14','active','3','3-2','デモ生徒14',NULL,'student',0);
 INSERT INTO users (id, school_no, status, grade, klass, name, nickname, role, rank_opt_in) VALUES ('demo-3-2-7','D15','active','3','3-2','デモ生徒15',NULL,'student',1);
 INSERT INTO users (id, school_no, status, grade, klass, name, nickname, role, rank_opt_in) VALUES ('demo-teacher','T1','active','3','1','デモ教員',NULL,'teacher',0);
-INSERT INTO email_auth (id, user_id, email_enc, email_hash, status) VALUES ('ea-demo-3-1-1','demo-3-1-1','demo.student@example.com','a4b6d4dc23a974e090839a717d0addb6bf9f4bc9cccffaa56129763eac39df87','verified');
-INSERT INTO email_auth (id, user_id, email_enc, email_hash, status) VALUES ('ea-demo-teacher','demo-teacher','demo.teacher@example.com','8c21edf422f788d77dc619f3f362239ec04cbf73ed12f59ecbd8f63793814002','verified');
+INSERT INTO email_auth (id, user_id, email_enc, email_hash, status) VALUES ('ea-demo-3-1-1','demo-3-1-1','de**********@example.com','a4b6d4dc23a974e090839a717d0addb6bf9f4bc9cccffaa56129763eac39df87','verified');
+INSERT INTO email_auth (id, user_id, email_enc, email_hash, status) VALUES ('ea-demo-teacher','demo-teacher','de**********@example.com','8c21edf422f788d77dc619f3f362239ec04cbf73ed12f59ecbd8f63793814002','verified');
 INSERT INTO daily_log (user_id,date,cnt_self,cnt_choice,cnt_typed,cnt_ranked,discarded,sum_ms,study_sec) VALUES ('demo-3-1-1','2026-12-09',0,5,0,3,1,15000,15);
 INSERT INTO daily_log (user_id,date,cnt_self,cnt_choice,cnt_typed,cnt_ranked,discarded,sum_ms,study_sec) VALUES ('demo-3-1-2','2026-12-09',0,14,0,9,1,42000,42);
 INSERT INTO daily_log (user_id,date,cnt_self,cnt_choice,cnt_typed,cnt_ranked,discarded,sum_ms,study_sec) VALUES ('demo-3-1-4','2026-12-09',0,8,0,5,1,24000,24);
