@@ -208,7 +208,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
           <div className="panel">
             <div className="rule-head" style={{ borderBottom: 0, paddingBottom: 0 }}>
               <h3>直近28日</h3>
-              <span className="tiny muted">今日 {todayCount}問・今週 {week.days}日</span>
+              <span className="tiny muted">今日 {todayCount}問</span>
             </div>
             <div className="streak-squares" aria-hidden style={{ marginTop: 10 }}>
               {squares.map((s) => (
