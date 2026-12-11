@@ -154,6 +154,12 @@ await page.screenshot({ path: `${shots}/07-ranking.png`, fullPage: true });
 await page.locator(".page-back").click();
 await page.waitForTimeout(300);
 check("ranking has a back link", (await page.locator(".home-start").count()) === 1);
+// スマホの戻る操作（ブラウザの戻る）1回でもホームへ戻れること
+await page.locator(".desknav-link", { hasText: "ランキング" }).click();
+await page.waitForTimeout(400);
+await page.goBack();
+await page.waitForTimeout(400);
+check("browser back returns home", (await page.locator(".home-start").count()) === 1);
 await page.getByRole("button", { name: "ログイン" }).first().click();
 await page.waitForSelector(".login-grid");
 await page.locator('input[type="email"]').first().fill("demo.student@example.com");

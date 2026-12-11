@@ -503,6 +503,16 @@ export function App() {
     window.scrollTo(0, 0);
   }, [route.name]);
 
+  // ランキングは画面内の「戻る」に加えて、ブラウザ／スマホの戻る操作でもホームへ。
+  // 画面は state だけで切り替わるので、履歴に1つ積んで popstate を拾う
+  useEffect(() => {
+    if (route.name !== "ranking") return;
+    window.history.pushState({ appRoute: "ranking" }, "");
+    const onPop = () => setRoute({ name: "home" });
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [route.name]);
+
   const me = user;
   // 行き先は1つの配列にまとめる。PC はヘッダー下のナビ、スマホは下タブが同じ配列を描く
   const links = useMemo(

@@ -49,7 +49,7 @@
   --ng-line: rgba(252, 165, 165, 0.4);
   --card-face: var(--surface); /* 統計・教材タイル・続きの面 */
   --sq-off: var(--card);
-  --sq-off-line: var(--rule);
+  --sq-off-line: #64748b;   /* slate-500。空きマスの境界を面に対して3:1以上に */
   --amber-line: rgba(251, 191, 36, 0.45);
   --seg-sel: #334155;
   --seg-sel-ink: #93c5fd;
@@ -125,7 +125,7 @@
   /* 参照は統計・教材タイルを slate-50 に沈める（選択肢・入力は白のまま） */
   --card-face: #f8fafc;
   --sq-off: #e2e8f0;
-  --sq-off-line: #cbd5e1;
+  --sq-off-line: #64748b;
   --amber-line: #fcd34d;   /* amber-300 */
   /* 選択中のピルは参照どおり白＋薄い影（bg-white text-blue-700 shadow-sm） */
   --seg-sel: #ffffff;
@@ -653,8 +653,11 @@ h3 { font-size: 16px; }
    44px のアイコン2つと1段に収める */
 @media (max-width: 359px) {
   .topbar { padding: 8px 10px; }
-  .app-title { font-size: 14.5px; }
+  /* 320 で「テスト等練習サイト」が省略記号まで届いていた（監査16回目）。
+     14.5px だと実測 136px で余地が無いので、1段下げて余白を作る */
+  .app-title { font-size: 13.5px; }
   .topbar-icons { gap: 0; }
+  .topbar-login { padding: 0 8px; gap: 4px; }
   /* 200% 拡大（195px）でも下タブ5つが入るよう、字を詰める（44px は割らない） */
   .tab { font-size: 9.5px; padding: 6px 0; }
 }
@@ -772,6 +775,14 @@ h3 { font-size: 16px; }
 
 .stat-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .stat-pair .stat { padding: 12px 14px; border-radius: var(--radius-card); }
+.stat-foot { margin-top: 6px; }
+.meter.stat-foot { margin-top: 8px; }
+/* PC は28日カードの高さに統計カードが引き伸ばされる。足元（進捗バー・補足）を
+   下に寄せて、カードの下に空白が溜まらないようにする（監査16回目） */
+@media (min-width: 900px) {
+  .home-stats .stat { display: flex; flex-direction: column; }
+  .home-stats .stat-foot { margin-top: auto; }
+}
 
 /* スマホは 統計 → 教科 → 28日 の縦並び。PC は「統計＋28日」の下に教科を全幅。
    2カラムで教科を左に詰めると、右半分と教科の下に大きな空白ができる */
@@ -794,14 +805,23 @@ h3 { font-size: 16px; }
   .home-subjects .rule-head { margin-bottom: 4px; }
   .home-subjects .subject-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
-/* 28マスを1行にできるのは、1マスが読める大きさになる幅から */
-@media (min-width: 1100px) {
+/* 28マスは PC 幅から1行に。1024 で2段にすると統計カードとの高さが合わず、
+   片方だけ背が余る（監査16回目）。900 でも1マス約12pxで判別できる */
+@media (min-width: 900px) {
   .home-activity .streak-squares { grid-template-columns: repeat(28, minmax(0, 1fr)); max-width: none; }
 }
 
-/* 教材一覧は全幅。1列に積むと縦に長いので、幅に応じて2〜3列に流す */
+/* 教材一覧は全幅。1列に積むと縦に長いので、幅に応じて流す */
 .book-shelf { margin-top: 26px; }
 .book-list.shelf { grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); }
+/* 900–999 は 2×2、1000 以上は4冊を1行に。auto-fill のままだと
+   1024 で4冊目だけ2段目に半分幅で残る（監査16回目） */
+@media (min-width: 900px) and (max-width: 999px) {
+  .book-list.shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1000px) {
+  .book-list.shelf { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 .book-list.shelf .book-row {
   display: grid; grid-template-columns: 28px minmax(0, 1fr) auto;
   align-items: center; column-gap: 10px; row-gap: 1px; padding: 11px 13px;
@@ -830,7 +850,12 @@ h3 { font-size: 16px; }
 }
 .subject-tile:active { transform: scale(0.98); }
 .subject-tile:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--rule-strong); }
-.subject-tile:disabled { opacity: 0.55; cursor: default; }
+.subject-tile:disabled { cursor: default; }
+/* 無効でも説明文は読めるようにする。タイル全体を薄くすると
+   「ログイン後に使えます」が 2.3:1 まで落ちた（監査16回目）。
+   記号と名前だけ薄くして、説明文のコントラストは保つ */
+.subject-tile:disabled .subject-mark,
+.subject-tile:disabled .subject-label { opacity: 0.55; }
 .subject-mark { font-family: var(--sans); font-weight: 700; font-size: 24px; line-height: 1.1; }
 .subject-label { font-weight: 700; font-size: 14px; margin-top: 4px; }
 .subject-sub { font-size: 11px; color: var(--ink-faint); line-height: 1.4;

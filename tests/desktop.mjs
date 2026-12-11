@@ -12,6 +12,18 @@ const check = (name, cond, extra = "") => {
   }
 };
 
+const lum = (rgb) => {
+  const [r, g, b] = rgb.match(/\d+(\.\d+)?/g).slice(0, 3).map((v) => {
+    const c = Number(v) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => {
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
 /** @type {Array<{w:number,kind:"desk"|"tab"}>} */
 const WIDTHS = [
   { w: 1920, kind: "desk" },
@@ -67,6 +79,35 @@ for (const { w, kind } of WIDTHS) {
         const r = el.getBoundingClientRect();
         return r.width > 0 && r.height > 0 ? el.textContent.trim() : "";
       })(),
+      // 統計カードの足元（進捗バー・補足）からカード下端までの空白
+      statsGap: (() => {
+        const cards = [...document.querySelectorAll(".home-stats .stat")];
+        if (!cards.length) return 999;
+        return Math.max(...cards.map((c) => {
+          const cb = c.getBoundingClientRect();
+          const kids = [...c.children].map((k) => k.getBoundingClientRect());
+          return Math.round(cb.bottom - Math.max(...kids.map((k) => k.bottom)));
+        }));
+      })(),
+      // 320 でもサイト名が省略されないこと
+      titleFits: (() => {
+        const t = document.querySelector(".app-title");
+        return t ? t.scrollWidth <= t.clientWidth + 1 : false;
+      })(),
+      // 教材の棚が何段か（4冊が1行か2×2か）
+      shelfRows: (() => {
+        const rows = [...document.querySelectorAll(".book-list.shelf .book-row")];
+        return new Set(rows.map((r) => Math.round(r.getBoundingClientRect().top))).size;
+      })(),
+      // 空きマスの境界が面から見えるか（コントラスト比は Node 側で計算）
+      sqColors: (() => {
+        const sq = document.querySelector(".sq:not(.on)");
+        if (!sq) return null;
+        const cs = getComputedStyle(sq);
+        const card = sq.closest(".home-activity");
+        return { line: cs.borderTopColor, bg: cs.backgroundColor, panel: getComputedStyle(card).backgroundColor };
+      })(),
+      sections: [...document.querySelectorAll(".home-overview > *")].map((e) => e.className),
       small,
     };
   });
@@ -76,6 +117,25 @@ for (const { w, kind } of WIDTHS) {
   check(`${w} 44px未満の押せる要素0`, home.small.length === 0, home.small.join(","));
   // PC は教科を4列、スマホは2列（2×2）。左に詰めて右半分が空くのを避ける
   check(`${w} タイルは${w >= 900 ? 4 : 2}列`, home.tilesPerRow === (w >= 900 ? 4 : 2), `tilesPerRow=${home.tilesPerRow}`);
+  // 1024 で統計カードだけ背が余るのを防ぐ（足元を下に寄せる）
+  check(`${w} 統計の足元の空白は40px以下`, home.statsGap <= 40, `gap=${home.statsGap}`);
+  // 320 でもサイト名を省略しない
+  check(`${w} サイト名が省略されない`, home.titleFits === true);
+  // 教材は 1000 以上で1段、560〜999 は2×2、それ未満は1列
+  const shelfRows = w >= 1000 ? 1 : w >= 480 ? 2 : 4;
+  check(`${w} 教材は${shelfRows}段`, home.shelfRows === shelfRows, `rows=${home.shelfRows}`);
+  // 28日の空きマスが背景に埋もれない（境界3:1以上）
+  check(
+    `${w} 28日の空きマスが3:1以上`,
+    !!home.sqColors && contrast(home.sqColors.line, home.sqColors.panel) >= 3,
+    home.sqColors ? contrast(home.sqColors.line, home.sqColors.panel).toFixed(2) : "no square",
+  );
+  // 統計2枚と28日が連続し、教科の見出しで分断されない
+  check(
+    `${w} 統計が連続する`,
+    home.sections[0]?.includes("stat-pair") && home.sections[1]?.includes("panel") && home.sections[2]?.includes("home-subjects"),
+    home.sections.join("/"),
+  );
   check(`${w} 初期テーマは自動`, home.themeMode === "auto", `mode=${home.themeMode}`);
   check(`${w} 続けて学習するが出る`, /続けて学習する|続きから始める/.test(home.resume), `resume=${home.resume}`);
 

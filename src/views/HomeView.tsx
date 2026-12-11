@@ -151,7 +151,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
               {Math.min(todayCount, 99)}
               <span className="u">/ {goal} 問</span>
             </div>
-            <div className="meter" style={{ marginTop: 8 }}>
+            <div className="meter stat-foot">
               <i style={{ width: `${Math.min(100, (todayCount / goal) * 100)}%` }} />
             </div>
           </div>
@@ -161,12 +161,31 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
               {streak}
               <span className="u">日</span>
             </div>
-            <div className="tiny muted" style={{ marginTop: 6 }}>週1日の休みはOK</div>
+            <div className="tiny muted stat-foot">週1日の休みはOK</div>
           </div>
         </div>
 
-        {/* スマホでは統計 → 教科 → 28日の順。教科タイルを下タブの上に出すため。
+        {/* スマホは統計 → 28日 → 教科の順（統計のまとまりを分断しない）。
             PC は grid-area で「統計＋28日」の1段目、教科を2段目に置く */}
+        <div className="panel home-activity">
+          <div className="rule-head" style={{ borderBottom: 0, paddingBottom: 0 }}>
+            <h3>直近28日</h3>
+            <span className="tiny muted">今日 {todayCount}問</span>
+          </div>
+          <div className="streak-squares" aria-hidden style={{ marginTop: 10 }}>
+            {squares.map((s) => (
+              <span key={s.key} className={`sq ${s.on ? "on" : ""} ${s.today ? "today" : ""}`} title={s.key} />
+            ))}
+          </div>
+          {/* 以前は下に独立した「今週」の節を置いていた。同じ数字を2か所に
+              出さないよう、28日のカードの足元に1行だけ添える */}
+          <div className="week-line">
+            <span>今週</span>
+            <b className="num">{week.count}問</b>
+            <span className="tiny muted">{week.days}日学習</span>
+          </div>
+        </div>
+
         <section className="home-subjects" aria-labelledby="subjects-head">
           <div className="rule-head">
             <h2 id="subjects-head">教科から選ぶ</h2>
@@ -202,25 +221,6 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
             })}
           </div>
         </section>
-
-        <div className="panel home-activity">
-          <div className="rule-head" style={{ borderBottom: 0, paddingBottom: 0 }}>
-            <h3>直近28日</h3>
-            <span className="tiny muted">今日 {todayCount}問</span>
-          </div>
-          <div className="streak-squares" aria-hidden style={{ marginTop: 10 }}>
-            {squares.map((s) => (
-              <span key={s.key} className={`sq ${s.on ? "on" : ""} ${s.today ? "today" : ""}`} title={s.key} />
-            ))}
-          </div>
-          {/* 以前は下に独立した「今週」の節を置いていた。同じ数字を2か所に
-              出さないよう、28日のカードの足元に1行だけ添える */}
-          <div className="week-line">
-            <span>今週</span>
-            <b className="num">{week.count}問</b>
-            <span className="tiny muted">{week.days}日学習</span>
-          </div>
-        </div>
       </div>
 
       {/* 苦手があるときだけ出す。無い日に空の見出しを置かない */}
