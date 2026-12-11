@@ -713,6 +713,10 @@ h3 { font-size: 16px; }
   font-size: 12.5px; line-height: 1.7; color: var(--blue-ink);
 }
 .home-lead .btn-link { margin-left: 2px; color: var(--blue-ink); font-weight: 700; padding: 0 4px; min-height: 44px; display: inline-flex; align-items: center; }
+/* 右の列に置く週の数字。左の統計カードと重ならないよう、罫線だけで軽く見せる */
+.week-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin: 8px 0 0; }
+.week-facts dt { font-size: 11px; color: var(--ink-faint); font-weight: 700; }
+.week-facts dd { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.2; }
 
 .home-start {
   justify-content: flex-start; gap: 14px; text-align: left;
@@ -738,7 +742,7 @@ h3 { font-size: 16px; }
   .home-cols { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 0 24px; align-items: stretch; }
   .home-stats { margin-top: 0; }
   /* 右の列は左の高さに合わせる。中身が短いときに罫線だけ先に終わっていた */
-  .home-col-side { display: flex; flex-direction: column; }
+  .home-col-side { display: flex; flex-direction: column; justify-content: space-between; }
   .home-subjects .rule-head { margin-bottom: 4px; }
   .home-col-side { border-left: 1px solid var(--rule); padding-left: 24px; }
   .home-col-side .rule-head:first-child { margin-top: 0; }
@@ -1159,7 +1163,8 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
    高さだけを詰め、文字サイズと押せる高さ（44px）は変えない。 */
 @media (min-width: 900px) and (max-height: 820px) {
   .page { padding-top: 12px; }
-  .home-start { min-height: 52px; padding-top: 6px; padding-bottom: 6px; }
+  /* .btn.block.big の padding に勝たせるため、同じ3クラスで指定する */
+  .btn.block.big.home-start { min-height: 52px; padding-top: 6px; padding-bottom: 6px; }
   .notice { padding: 8px 14px; }
   .stat-pair .stat { padding: 8px 12px; }
   .stat .v { font-size: 22px; }
@@ -1184,4 +1189,15 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 @media (max-width: 560px) and (max-height: 700px) {
   .stat-pair .stat { padding: 8px 12px; }
   .stat .v { font-size: 22px; }
+}
+
+/* 320×640 のような小さい端末で、お知らせが3〜4行に伸びて教科タイルが下タブに
+   32px 潜っていた。お知らせと案内の余白・文字だけを詰める（押せる高さは変えない） */
+@media (max-height: 660px) and (max-width: 560px) {
+  .notice-announce { padding: 8px 12px; font-size: 12.5px; line-height: 1.6; }
+  .home-lead { padding: 9px 12px; font-size: 12px; margin-bottom: 8px; }
+}
+/* 320×640 は上の詰めだけでは16px残る。開始の帯の上下だけ削る（高さ56pxは確保） */
+@media (max-height: 660px) and (max-width: 340px) {
+  .btn.block.big.home-start { min-height: 56px; padding: 8px 14px; }
 }

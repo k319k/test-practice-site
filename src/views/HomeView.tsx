@@ -240,6 +240,23 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
               解いた問題のうち、まちがえたものがここに出ます。まずは1セット。
             </p>
           )}
+
+          {/* 右の列が左より先に終わって下が空白になっていた（1440で189px）。
+              週の数字を足して、右の列も最後まで内容が続くようにする */}
+          <div className="rule-head" style={{ marginTop: 18 }}>
+            <h2>今週</h2>
+            <span className="tiny muted">{week.count > 0 ? "記録あり" : "まだ"}</span>
+          </div>
+          <dl className="week-facts">
+            <div>
+              <dt>解いた問題</dt>
+              <dd className="num">{week.count}問</dd>
+            </div>
+            <div>
+              <dt>学習した日</dt>
+              <dd className="num">{week.days}日</dd>
+            </div>
+          </dl>
         </div>
       </div>
 
