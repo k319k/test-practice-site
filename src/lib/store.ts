@@ -1,6 +1,52 @@
-import { AppData, AnswerEvent, DailyLog, ProgressEntry, ServerDaily, StoredSession } from "./types";
+import { AppData, AnswerEvent, DailyLog, ProgressEntry, ServerDaily, SettingsPreset, StoredSession, StudySettings } from "./types";
 
 const KEY = "tps:v1";
+
+/** 学習の初期設定。読み上げ・マイクは初期はオフ（勝手に音を出さない） */
+export const DEFAULT_SETTINGS: StudySettings = {
+  typedEnabled: true,
+  sound: true,
+  dir: "fwd",
+  showCanvas: true,
+  autoSpeak: false,
+  speakButton: false,
+  keyboardSpeak: false,
+  rateIndex: 2,
+  dictation: false,
+  scale: 1,
+  qSize: 2,
+  aSize: 2,
+  canvasPosition: "overlay",
+};
+
+/** 参照実装（index.html.txt）にあった初期プリセットを、この画面の設定に合わせたもの */
+export const DEFAULT_PRESETS: SettingsPreset[] = [
+  {
+    id: "preset_kanji_normal",
+    name: "漢字ノーマル",
+    settings: { ...DEFAULT_SETTINGS, showCanvas: false, speakButton: true, keyboardSpeak: true, typedEnabled: false },
+  },
+  {
+    id: "preset_kanji_write",
+    name: "漢字手書き",
+    settings: { ...DEFAULT_SETTINGS, showCanvas: true, speakButton: true, keyboardSpeak: true, typedEnabled: false },
+  },
+  {
+    id: "preset_english_normal",
+    name: "英単語ノーマル",
+    settings: { ...DEFAULT_SETTINGS, showCanvas: false, speakButton: true, keyboardSpeak: true, typedEnabled: true },
+  },
+  {
+    id: "preset_english_write",
+    name: "英単語手書き",
+    settings: { ...DEFAULT_SETTINGS, showCanvas: true, speakButton: true, keyboardSpeak: true, typedEnabled: false },
+  },
+  {
+    id: "preset_english_listen",
+    name: "英単語聞き取り",
+    settings: { ...DEFAULT_SETTINGS, showCanvas: false, speakButton: true, keyboardSpeak: true, typedEnabled: true, dictation: true, aSize: 1 },
+  },
+];
 
 const emptyData = (): AppData => ({
   guestId: crypto.randomUUID(),
@@ -10,7 +56,9 @@ const emptyData = (): AppData => ({
   daily: {},
   queue: [],
   activeSession: null,
-  settings: { typedEnabled: true, sound: true, dir: "fwd" },
+  settings: { ...DEFAULT_SETTINGS },
+  stars: {},
+  presets: DEFAULT_PRESETS.map((p) => ({ ...p, settings: { ...p.settings } })),
   lastBookId: null,
 });
 
@@ -19,7 +67,13 @@ export function loadData(): AppData {
     const raw = localStorage.getItem(KEY);
     if (!raw) return emptyData();
     const parsed = JSON.parse(raw) as Partial<AppData>;
-    return { ...emptyData(), ...parsed, settings: { ...emptyData().settings, ...(parsed.settings ?? {}) } };
+    return {
+      ...emptyData(),
+      ...parsed,
+      settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
+      stars: parsed.stars ?? {},
+      presets: Array.isArray(parsed.presets) && parsed.presets.length > 0 ? parsed.presets : emptyData().presets,
+    };
   } catch {
     return emptyData();
   }
@@ -60,6 +114,7 @@ export function adoptUser(data: AppData, userId: string): boolean {
   data.activeSession = null;
   data.progress = {};
   data.daily = {};
+  data.stars = {};
   return hadData;
 }
 

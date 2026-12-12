@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AppData } from "../lib/types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppData, StudySettings } from "../lib/types";
+import { IconMic, IconSettings, IconStar, IconVolume } from "../components/Icons";
 import { QuizState } from "../lib/quizTypes";
 import { buildChoices } from "../engine/session";
 import { normalizeReading, normalizeWord, parseNumberLoose } from "../engine/scoring";
@@ -8,32 +9,125 @@ import { dirLabel } from "../lib/quiz";
 interface Props {
   quiz: QuizState;
   data: AppData;
+  settings: StudySettings;
+  starred: boolean;
+  onToggleStar: () => void;
+  onOpenSettings: () => void;
   onSubmit: (correct: boolean, ms: number, partial?: boolean, skipped?: boolean, tooFast?: boolean) => void;
   onNext: () => void;
   onSuspend: () => void;
   onFinish: () => void;
 }
 
+const SPEECH_RATES = [0.6, 0.8, 1.0];
+const Q_SIZES = [16, 18, 20, 24, 28];
+const A_SIZES = [20, 24, 30, 36, 48];
+
+/** 音声認識（Chrome/Edge は webkit 接頭辞）。無い環境では null */
+type RecognitionLike = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start: () => void;
+  stop: () => void;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>>; resultIndex: number }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+};
+
 type Phase =
   | { kind: "answering" }
   | { kind: "feedback"; correct: boolean; chosen: string | null; expected: string; tooFast: boolean; mode: "choice" | "typed" | "writing" };
 
-export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: Props) {
+export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSettings, onSubmit, onNext, onSuspend, onFinish }: Props) {
   const problem = quiz.current;
   const [phase, setPhase] = useState<Phase>({ kind: "answering" });
   const [typedValue, setTypedValue] = useState("");
   const [selfScore, setSelfScore] = useState<"ok" | "triangle" | "ng" | null>(null);
   // 書き取りは「正解を見る」を挟んでから自己採点する（参照の出題画面の構成）
   const [revealed, setRevealed] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [micNote, setMicNote] = useState("");
   const startRef = useRef<number>(Date.now());
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const recognitionRef = useRef<RecognitionLike | null>(null);
   const answeredCount = quiz.records.length;
+  const lang = problem?.item ? (quiz.book.subject === "english" ? "en-US" : "ja-JP") : "ja-JP";
+
+  /** 読み上げ（外部ファイルなし・端末の音声合成） */
+  const speak = useCallback(
+    (text: string) => {
+      if (!text || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = lang;
+        u.rate = SPEECH_RATES[settings.rateIndex] ?? 1;
+        window.speechSynthesis.speak(u);
+      } catch {
+        /* 音が出せない環境では無視 */
+      }
+    },
+    [lang, settings.rateIndex],
+  );
+
+  /** マイクで答える（音声認識。対応していない端末では案内だけ） */
+  const toggleDictation = () => {
+    const w = window as unknown as {
+      SpeechRecognition?: new () => RecognitionLike;
+      webkitSpeechRecognition?: new () => RecognitionLike;
+    };
+    const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+    if (!Ctor) {
+      setMicNote("この端末は音声入力に対応していません");
+      return;
+    }
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const rec = new Ctor();
+    rec.lang = lang;
+    rec.continuous = false;
+    rec.interimResults = true;
+    rec.onresult = (e) => {
+      let text = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) text += e.results[i][0].transcript;
+      setTypedValue(text.trim());
+    };
+    rec.onerror = () => {
+      setListening(false);
+      setMicNote("聞き取れませんでした。もう一度どうぞ");
+    };
+    rec.onend = () => setListening(false);
+    recognitionRef.current = rec;
+    try {
+      rec.start();
+      setListening(true);
+      setMicNote("");
+    } catch {
+      setMicNote("音声入力を開始できません");
+    }
+  };
+
+  // 答えが出たら自動で読む（設定がオンのときだけ）
+  useEffect(() => {
+    if (!settings.autoSpeak || !problem) return;
+    if (phase.kind === "feedback" || (problem.mode === "writing" && revealed)) {
+      speak(problem.answer);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase.kind, revealed, problem?.item.id, settings.autoSpeak]);
 
   useEffect(() => {
     setPhase({ kind: "answering" });
     setTypedValue("");
     setSelfScore(null);
     setRevealed(false);
+    setMicNote("");
+    recognitionRef.current?.stop();
+    setListening(false);
     startRef.current = Date.now();
     if (problem?.mode === "typed") {
       window.setTimeout(() => inputRef.current?.focus(), 60);
@@ -118,6 +212,11 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
       if (!problem) return;
       const inInput = e.target instanceof HTMLInputElement;
       if (answered) {
+        if (e.key === " " && settings.keyboardSpeak) {
+          e.preventDefault();
+          speak(problem.answer);
+          return;
+        }
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onNext();
@@ -139,7 +238,7 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [choices, answered, revealed, problem?.item.id]);
+  }, [choices, answered, revealed, problem?.item.id, settings.keyboardSpeak]);
 
   if (!problem) {
     return (
@@ -182,6 +281,16 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
               {problem.retry && <span className="chip retry">復習</span>}
             </span>
             <span className="quiz-count num">{Math.min(counted + 1, total)}/{total}</span>
+            <button
+              className={`quiz-star${starred ? " on" : ""}`}
+              aria-pressed={starred}
+              aria-label={starred ? "要復習から外す" : "要復習に登録"}
+              onClick={onToggleStar}
+              title={starred ? "要復習から外す" : "要復習に登録"}
+            >
+              <IconStar size={16} />
+              <span>要復習</span>
+            </button>
           </div>
           <div className="progress-bar" aria-label={`${counted + 1}問目 / ${total}問`}>
             {cells.map((c, i) => (
@@ -189,10 +298,19 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
             ))}
           </div>
         </div>
+        {/* PC は出題中に左バーを隠すので、設定（読み上げ・表示）への入口をここに残す */}
+        <button className="icon-btn quiz-settings" aria-label="設定" title="設定" onClick={onOpenSettings}>
+          <IconSettings size={20} />
+        </button>
       </div>
 
+      <div className={`quiz-body${problem.mode === "writing" && settings.canvasPosition !== "overlay" ? ` side-${settings.canvasPosition}` : ""}`}>
       <div className="prompt-block">
-        <h2 className="prompt" aria-live="polite">
+        <h2
+          className="prompt"
+          aria-live="polite"
+          style={{ fontSize: `calc(min(${Q_SIZES[settings.qSize] ?? 20}px, 7.5vw) * ${settings.scale})` }}
+        >
           {problem.mode === "writing" ? (
             <>
               {problem.item.sentence && (
@@ -207,9 +325,14 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
         {problem.mode === "writing" && (
           <div className={`answer-slot${revealed || phase.kind === "feedback" ? " is-open" : ""}`}>
             {revealed || phase.kind === "feedback" ? (
-              <div className="answer-reveal">
+              <div className="answer-reveal" style={{ fontSize: `calc(min(${A_SIZES[settings.aSize] ?? 30}px, 10vw) * ${settings.scale})` }}>
                 {problem.answer}
                 {problem.item.reading && problem.item.reading !== problem.answer ? `（${problem.item.reading}）` : ""}
+                {settings.speakButton && (
+                  <button className="speak-btn" onClick={() => speak(problem.answer)} aria-label="答えを読み上げる">
+                    <IconVolume size={18} />
+                  </button>
+                )}
               </div>
             ) : (
               <div className="answer-placeholder">書けたら「正解を見る」で答え合わせ</div>
@@ -257,22 +380,37 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
             autoCapitalize="off"
             spellCheck={false}
           />
+          {settings.dictation && (
+            <button
+              className={`btn ghost mic-btn${listening ? " on" : ""}`}
+              onClick={toggleDictation}
+              disabled={answered}
+              aria-pressed={listening}
+              aria-label={listening ? "聞き取りを止める" : "マイクで答える"}
+              title="マイクで答える"
+            >
+              <IconMic size={20} />
+            </button>
+          )}
           <button className="btn" onClick={submitTyped} disabled={answered || typedValue.trim() === ""}>
             答える
           </button>
         </div>
       )}
+      {micNote && <p className="tiny muted mic-note">{micNote}</p>}
 
       {/* ── 書き込み型（自己採点） ── */}
       {problem.mode === "writing" && (
         <WritingPad
-        disabled={answered}
-        value={selfScore}
-        revealed={revealed}
-        onReveal={() => setRevealed(true)}
-        onScore={submitWriting}
-      />
+          disabled={answered}
+          value={selfScore}
+          revealed={revealed}
+          showCanvas={settings.showCanvas}
+          onReveal={() => setRevealed(true)}
+          onScore={submitWriting}
+        />
       )}
+      </div>
 
       {/* ── 判定 ── */}
       {phase.kind === "feedback" && (
@@ -287,7 +425,12 @@ export function QuizView({ quiz, data, onSubmit, onNext, onSuspend, onFinish }: 
             {problem.mode !== "writing" && (problem.mode !== "choice" || !phase.correct) && (
               <div className="verdict-row">
                 <span className="vlabel">正解</span>
-                <span className="ans">{problem.answer}</span>
+                <span className="ans" style={{ fontSize: `calc(min(${A_SIZES[settings.aSize] ?? 30}px, 10vw) * ${settings.scale})` }}>{problem.answer}</span>
+                {settings.speakButton && (
+                  <button className="speak-btn" onClick={() => speak(problem.answer)} aria-label="答えを読み上げる">
+                    <IconVolume size={18} />
+                  </button>
+                )}
               </div>
             )}
             {problem.mode !== "writing" && !phase.correct && phase.chosen && phase.chosen !== "skip" && (
@@ -349,12 +492,14 @@ function WritingPad({
   disabled,
   value,
   revealed,
+  showCanvas,
   onReveal,
   onScore,
 }: {
   disabled: boolean;
   value: "ok" | "triangle" | "ng" | null;
   revealed: boolean;
+  showCanvas: boolean;
   onReveal: () => void;
   onScore: (v: "ok" | "triangle" | "ng") => void;
 }) {
@@ -377,8 +522,8 @@ function WritingPad({
     return { x: ((e.clientX - r.left) / r.width) * c.width, y: ((e.clientY - r.top) / r.height) * c.height };
   };
   return (
-    <div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 12, marginTop: 18 }}>
+    <div className="write-pad">
+      {showCanvas && <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 12, marginTop: 18 }}>
         <canvas
           ref={canvasRef}
           className={`write-canvas${value || disabled ? " is-scored" : ""}`}
@@ -416,15 +561,15 @@ function WritingPad({
           onPointerLeave={() => (drawing.current = false)}
           aria-label="手書きキャンバス"
         />
-      </div>
+      </div>}
       {!revealed ? (
         <div className="write-actions">
-          <button className="btn ghost write-clear" disabled={disabled} onClick={() => { const c = canvasRef.current!; c.getContext("2d")!.fillStyle = "#fffdf8"; c.getContext("2d")!.fillRect(0, 0, c.width, c.height); }}>消す</button>
+          {showCanvas && <button className="btn ghost write-clear" disabled={disabled} onClick={() => { const c = canvasRef.current!; c.getContext("2d")!.fillStyle = "#fffdf8"; c.getContext("2d")!.fillRect(0, 0, c.width, c.height); }}>消す</button>}
           <button className="btn primary write-reveal" disabled={disabled} onClick={onReveal}>正解を見る</button>
         </div>
       ) : disabled ? null : (
         <div className="write-actions is-scoring">
-          <button className="btn ghost write-clear" disabled={disabled} onClick={() => { const c = canvasRef.current!; c.getContext("2d")!.fillStyle = "#fffdf8"; c.getContext("2d")!.fillRect(0, 0, c.width, c.height); }}>消す</button>
+          {showCanvas && <button className="btn ghost write-clear" disabled={disabled} onClick={() => { const c = canvasRef.current!; c.getContext("2d")!.fillStyle = "#fffdf8"; c.getContext("2d")!.fillRect(0, 0, c.width, c.height); }}>消す</button>}
           <button className={`btn write-score ng ${value === "ng" ? "on" : "ghost"}`} disabled={disabled} onClick={() => onScore("ng")} aria-label="× 書けない">× 書けない</button>
           <button className={`btn write-score mid ${value === "triangle" ? "on" : "ghost"}`} disabled={disabled} onClick={() => onScore("triangle")} aria-label="△ あやふや">△ あやふや</button>
           <button className={`btn write-score ok ${value === "ok" ? "on" : "ghost"}`} disabled={disabled} onClick={() => onScore("ok")} aria-label="○ 書けた">○ 書けた</button>

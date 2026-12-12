@@ -126,6 +126,38 @@ export interface StoredSession {
   }>;
 }
 
+export interface StudySettings {
+  typedEnabled: boolean;
+  sound: boolean;
+  dir: Direction;
+  /** 手書きキャンバスを出す */
+  showCanvas: boolean;
+  /** 答えが出たときに自動で読み上げる */
+  autoSpeak: boolean;
+  /** 答えの横に読み上げボタンを出す */
+  speakButton: boolean;
+  /** Space/Enter で読み上げる */
+  keyboardSpeak: boolean;
+  /** 0=遅め 1=少し遅め 2=標準 */
+  rateIndex: number;
+  /** マイクで答える（音声認識） */
+  dictation: boolean;
+  /** 文字の大きさの倍率 0.6〜1.4 */
+  scale: number;
+  /** 問題文の大きさ 0〜4 */
+  qSize: number;
+  /** 答えの大きさ 0〜4 */
+  aSize: number;
+  /** 手書きの置き方。overlay=カードの下、left/right=広い画面で横に並べる */
+  canvasPosition: "overlay" | "left" | "right";
+}
+
+export interface SettingsPreset {
+  id: string;
+  name: string;
+  settings: StudySettings;
+}
+
 export interface AppData {
   guestId: string;
   userId: string | null;
@@ -134,10 +166,9 @@ export interface AppData {
   daily: Record<string, DailyLog>;
   queue: AnswerEvent[];
   activeSession: StoredSession | null;
-  settings: {
-    typedEnabled: boolean;
-    sound: boolean;
-    dir: Direction;
-  };
+  settings: StudySettings;
+  /** 要復習の星。key は `${bookId}|${itemId}|${dir}` */
+  stars: Record<string, boolean>;
+  presets: SettingsPreset[];
   lastBookId: string | null;
 }

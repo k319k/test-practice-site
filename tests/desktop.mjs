@@ -61,8 +61,10 @@ for (const { w, kind } of WIDTHS) {
       docW: document.documentElement.scrollWidth,
       over: [...document.querySelectorAll(".app *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length,
       desknav: visible(document.querySelector(".desknav")),
+      sidenav: visible(document.querySelector(".sidenav")),
       tabbar: visible(document.querySelector(".tabbar")),
       navLabels: [...document.querySelectorAll(".desknav button")].map((b) => b.textContent.trim()),
+      sideLabels: [...document.querySelectorAll(".sidenav-link")].map((b) => b.textContent.trim()),
       cols: getComputedStyle(document.querySelector(".home-cols")).gridTemplateColumns.split(" ").length,
       tilesPerRow: (() => {
         const t = [...document.querySelectorAll(".subject-tile")];
@@ -72,6 +74,7 @@ for (const { w, kind } of WIDTHS) {
       })(),
       mainW: Math.round(rect("main").width),
       topbarW: Math.round(rect(".topbar").width),
+      sidenavW: Math.round(rect(".sidenav").width),
       theme: document.documentElement.dataset.theme,
       themeMode: document.documentElement.dataset.themeMode,
       // 「続けて学習する」は PC でも出す（要件）。文言は状態で変わるので両方見る
@@ -115,9 +118,12 @@ for (const { w, kind } of WIDTHS) {
   });
 
   check(`${w} 横スクロール0`, home.docW <= w, `docW=${home.docW}`);
-  // 横長PCでもヘッダーが中央の1120pxに固まらない（1200px以上は画面幅いっぱい）
-  const expectedTopbar = w >= 1200 ? w : Math.min(w, 1120);
-  check(`${w} ヘッダーは画面幅`, home.topbarW === expectedTopbar, `topbar=${home.topbarW}`);
+  // 1024px 以上はヘッダーを左バーへ移す。それ未満は今までどおり画面幅（1120px まで）
+  if (w >= 1024) {
+    check(`${w} ヘッダーは左バーへ移る`, home.topbarW === 0 && home.sidenavW === 240, `topbar=${home.topbarW} side=${home.sidenavW}`);
+  } else {
+    check(`${w} ヘッダーは画面幅`, home.topbarW === Math.min(w, 1120), `topbar=${home.topbarW}`);
+  }
   check(`${w} 画面外へのはみ出し0`, home.over === 0, `over=${home.over}`);
   check(`${w} 44px未満の押せる要素0`, home.small.length === 0, home.small.join(","));
   // PC は教科を4列、スマホは2列（2×2）。左に詰めて右半分が空くのを避ける
@@ -145,10 +151,19 @@ for (const { w, kind } of WIDTHS) {
   check(`${w} 続けて学習するが出る`, /続けて学習する|続きから始める/.test(home.resume), `resume=${home.resume}`);
 
   if (kind === "desk") {
-    check(`${w} PCナビが出る`, home.desknav === true);
-    check(`${w} PCナビにアイコン`, (await page.locator(".desknav-ico svg").count()) >= 4);
+    // 1024px 以上は左の縦バー、900/768 はヘッダーの横ナビ（同じ行き先）
+    const side = w >= 1024;
+    check(`${w} ${side ? "左バーが出る" : "左バーは出ない"}`, home.sidenav === side);
     check(`${w} 下タブは出ない`, home.tabbar === false);
-    check(`${w} PCナビに記録と端末`, home.navLabels.includes("記録") && home.navLabels.includes("端末"), home.navLabels.join("/"));
+    if (side) {
+      check(`${w} 左バーにアイコン`, (await page.locator(".sidenav-ico svg").count()) >= 4);
+      check(`${w} 左バーに記録と端末`, home.sideLabels.includes("記録") && home.sideLabels.includes("端末"), home.sideLabels.join("/"));
+      check(`${w} ヘッダーの横ナビは出ない`, home.desknav === false);
+    } else {
+      check(`${w} PCナビが出る`, home.desknav === true);
+      check(`${w} PCナビにアイコン`, (await page.locator(".desknav-ico svg").count()) >= 4);
+      check(`${w} PCナビに記録と端末`, home.navLabels.includes("記録") && home.navLabels.includes("端末"), home.navLabels.join("/"));
+    }
     // 2カラムは 900px から。それ未満は1列のまま（読み幅を守る）
     check(`${w} ホームは${w >= 900 ? 2 : 1}カラム`, home.cols === (w >= 900 ? 2 : 1), `cols=${home.cols}`);
   } else {
@@ -160,18 +175,22 @@ for (const { w, kind } of WIDTHS) {
   if (kind === "desk") {
     // 記録と端末へ、PC ナビから実際に届くか。端末の見出しは「この端末の記録」。
     // 以前は `|| label === "端末"` で常に真になり、遷移を見ていなかった（監査指摘）。
+    const navSel = w >= 1024 ? ".sidenav-link" : ".desknav-link";
     for (const label of ["記録", "端末"]) {
-      await page.locator(".desknav-link", { hasText: label }).first().click();
+      await page.locator(navSel, { hasText: label }).first().click();
       await page.waitForTimeout(300);
       const head = (await page.locator("main h1, main h2").first().textContent().catch(() => "")) ?? "";
       check(`${w} PCナビから${label}を開ける`, head.includes(label), `head=${head.trim().slice(0, 16)}`);
-      await page.locator(".desknav-link", { hasText: "ホーム" }).first().click();
+      await page.locator(navSel, { hasText: "ホーム" }).first().click();
       await page.waitForTimeout(200);
     }
 
     // テーマ3択が効く
-    await page.locator(".icon-btn").last().click();
+    await page.locator(".icon-btn:visible").last().click();
     await page.waitForTimeout(200);
+    // 設定はタブに分かれた。明るさの3択は「表示」タブにある
+    await page.getByRole("tab", { name: "表示" }).click();
+    await page.waitForTimeout(150);
     const opts = await page.locator(".theme-opt").allTextContents();
     check(`${w} 設定に自動・ダーク・ライト`, opts.length === 3 && opts[0].startsWith("自動"), opts.join("/"));
     const groups = await page.locator(".sheet-group .label").allTextContents();

@@ -34,21 +34,32 @@ page.on("pageerror", (e) => {
   console.log("PAGE ERROR:", e.message);
 });
 
-/** 参照の導線: 右上の歯車 → 設定シート → 行き先。下タブが出る幅では直接押せる */
+/** PC は左バー（1024px 以上）かヘッダーの横ナビ、スマホは下タブ */
+async function navLink(name) {
+  for (const sel of [".sidenav-link", ".desknav-link", ".tab"]) {
+    const el = page.locator(sel, { hasText: name }).first();
+    if (await el.isVisible().catch(() => false)) return el;
+  }
+  return page.locator(".sheet-link", { hasText: name }).first();
+}
+
+/** 参照の導線: 行き先はナビ、無ければ右上の歯車 → 設定シート */
 async function openViaSettings(name) {
-  const tab = page.locator(".tab", { hasText: name }).first();
-  if (await tab.isVisible().catch(() => false)) {
-    await tab.click();
+  const link = await navLink(name);
+  if (await link.isVisible().catch(() => false)) {
+    await link.click();
     return;
   }
-  // PC はヘッダー下のナビ。ログアウト・教員は設定シートにだけある
-  const desk = page.locator(".desknav-link", { hasText: name }).first();
-  if (await desk.isVisible().catch(() => false)) {
-    await desk.click();
-    return;
+  await page.locator(".icon-btn:visible").last().click();
+  // 設定は「学習・表示・プリセット・データ」のタブに分かれた。
+  // ねらいの項目が別タブなら「データ」を開いてから押す
+  let target = page.locator(".sheet-link", { hasText: name }).first();
+  if (!(await target.isVisible().catch(() => false))) {
+    const dataTab = page.getByRole("tab", { name: "データ" });
+    if (await dataTab.count()) await dataTab.click();
   }
-  await page.locator(".icon-btn").last().click();
-  await page.locator(".sheet-link", { hasText: name }).first().click();
+  target = page.locator(".sheet-link", { hasText: name }).first();
+  await target.click();
 }
 
 async function playSet(maxSteps = 40) {
@@ -87,13 +98,14 @@ async function playSet(maxSteps = 40) {
 
 await page.goto(BASE, { waitUntil: "networkidle" });
 
-await page.waitForSelector("h1");
+await page.waitForSelector(".book-row");
 check("home renders app title", (await page.title()).includes("テスト等練習"));
-check("header shows site title", (await page.locator("h1.app-title").innerText()).includes("テスト等練習サイト"));
+// 1024px 以上はヘッダーを左バーへ移すので、サイト名はバーの先頭に出る
+check("site title is visible", (await page.locator("h1.app-title:visible, .sidenav-title:visible").first().innerText()).includes("テスト等練習サイト"));
 // ヘッダーは「アカウント＋設定」の1段。ランキングは行き先の並びに移した
-check("header has settings", (await page.locator(".icon-btn").count()) === 1);
-check("nav has ranking", (await page.locator(".desknav-link", { hasText: "ランキング" }).count()) === 1);
-check("nav has icons", (await page.locator(".desknav-ico svg").count()) >= 4);
+check("header has one visible settings button", (await page.locator(".icon-btn:visible").count()) === 1);
+check("nav has ranking", await (await navLink("ランキング")).isVisible());
+check("nav has icons", (await page.locator(".sidenav-ico svg, .desknav-ico svg").count()) >= 4);
 check("home lists books", (await page.locator(".book-row").count()) >= 4);
 check("home has stat strip", (await page.locator(".stat-pair .stat").count()) === 2);
 check("home has subject tiles", (await page.locator(".subject-tile").count()) === 4);
@@ -141,26 +153,38 @@ const done = await playSet();
 check("result screen shows score", done);
 await page.screenshot({ path: `${shots}/05-result.png`, fullPage: true });
 
+// 未ログインの解答は /api/sync が 401 になる。応答が返っている失敗で
+// 「オフラインです」を出さないこと（2026-12-12 に実測で再現した不具合）
+await page.getByRole("button", { name: "ホーム" }).first().click();
+await page.waitForTimeout(500);
+const afterFail = await page.locator("body").innerText();
+check("401 does not show the offline banner", !afterFail.includes("オフラインです"));
+check("footer stays online after 401", (await page.locator(".footer-status").innerText()).includes("オンライン"));
+
 await openViaSettings("記録");
 await page.waitForSelector(".bar-chart", { timeout: 8000 });
 check("progress shows chart", await page.locator(".bar-chart").isVisible());
+check("progress URL is /progress", new URL(page.url()).pathname === "/progress", page.url());
+check("tab title follows the screen", (await page.title()).startsWith("記録"), await page.title());
 await page.screenshot({ path: `${shots}/06-progress.png`, fullPage: true });
 
-await page.locator(".desknav-link", { hasText: "ランキング" }).click();
+await (await navLink("ランキング")).click();
 await page.waitForTimeout(800);
 check("ranking page opens", (await page.locator("main h1").first().innerText()).includes("ランキング"));
+check("ranking URL is /ranking", new URL(page.url()).pathname === "/ranking", page.url());
 await page.screenshot({ path: `${shots}/07-ranking.png`, fullPage: true });
 // ランキングから画面内の導線で戻れること
 await page.locator(".page-back").click();
 await page.waitForTimeout(300);
 check("ranking has a back link", (await page.locator(".home-start").count()) === 1);
 // スマホの戻る操作（ブラウザの戻る）1回でもホームへ戻れること
-await page.locator(".desknav-link", { hasText: "ランキング" }).click();
+await (await navLink("ランキング")).click();
 await page.waitForTimeout(400);
 await page.goBack();
 await page.waitForTimeout(400);
 check("browser back returns home", (await page.locator(".home-start").count()) === 1);
-await page.getByRole("button", { name: "ログイン" }).first().click();
+check("browser back returns the home URL", new URL(page.url()).pathname === "/", page.url());
+await page.locator(".topbar-login:visible, .sidenav-login:visible").first().click();
 await page.waitForSelector(".login-grid");
 await page.locator('input[type="email"]').first().fill("demo.student@example.com");
 // 画面のボタンで1回だけ送り、その応答からデモ用コードを取る
@@ -172,13 +196,14 @@ await page.waitForSelector(".code-input");
 await page.locator(".code-input").fill(devCode);
 await page.locator("#login-submit").click();
 await page.waitForTimeout(1500);
-await page.locator(".icon-btn").last().click();
+await page.locator(".icon-btn:visible").last().click();
+await page.getByRole("tab", { name: "データ" }).click();
 check("login through demo code", (await page.locator(".sheet-link", { hasText: "ログアウト" }).count()) === 1);
 await page.locator(".sheet-head .icon-btn").click();
 await page.screenshot({ path: `${shots}/08-loggedin.png`, fullPage: true });
 
 await openViaSettings("端末");
-await page.waitForSelector("h1");
+await page.waitForSelector("main h1");
 check("devices page shows current device", (await page.locator(".badge.sync").count()) >= 1 || (await page.getByText("この端末").count()) >= 1);
 await page.screenshot({ path: `${shots}/09-devices.png`, fullPage: true });
 
@@ -200,7 +225,7 @@ await page.screenshot({ path: `${shots}/10-writing.png`, fullPage: true });
 // T1: 教員は監査ログを見られる。生徒は見られない（403）
 await openViaSettings("ログアウト");
 await page.waitForTimeout(600);
-await page.locator(".topbar-login").click();
+await page.locator(".topbar-login:visible, .sidenav-login:visible").first().click();
 await page.waitForSelector(".login-grid");
 await page.locator('input[type="email"]').first().fill("demo.teacher@example.com");
 const tCodePromise = page.waitForResponse((r) => r.url().includes("/api/auth/email/start") && r.request().method() === "POST");
@@ -221,6 +246,16 @@ const auditText = await page.locator(".panel", { hasText: "閲覧の記録（監
 check("audit log hides bootstrap noise", !auditText.includes("起動（自分の記録の読み出し）"));
 check("audit log has class analytics entry", auditText.includes("クラスの集計を見た"));
 await page.screenshot({ path: `${shots}/12-audit.png`, fullPage: true });
+
+// 回線を本当に切ったときだけオフライン表示になり、戻すと消える
+await openViaSettings("ホーム");
+await page.waitForSelector(".book-row");
+await ctx.setOffline(true);
+await page.waitForTimeout(700);
+check("offline banner appears when the network is down", (await page.locator("body").innerText()).includes("オフラインです"));
+await ctx.setOffline(false);
+await page.waitForTimeout(900);
+check("offline banner clears when back online", !(await page.locator("body").innerText()).includes("オフラインです"));
 
 const m = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "ja-JP", isMobile: true });
 const mp = await m.newPage();

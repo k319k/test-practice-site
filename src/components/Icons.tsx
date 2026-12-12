@@ -90,3 +90,31 @@ export function IconChevron({ size = 18, className = "" }: P) {
     </svg>
   );
 }
+
+export function IconStar({ size = 18, className = "" }: P) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="m12 2.6 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.4l6.5-.9z" />
+    </svg>
+  );
+}
+
+export function IconVolume({ size = 18, className = "" }: P) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M11 5 6 9H2v6h4l5 4z" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+      <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+    </svg>
+  );
+}
+
+export function IconMic({ size = 18, className = "" }: P) {
+  return (
+    <svg {...base(size)} className={className}>
+      <rect x="9" y="2" width="6" height="11" rx="3" />
+      <path d="M5 11v1a7 7 0 0 0 14 0v-1" />
+      <path d="M12 19v3" />
+    </svg>
+  );
+}

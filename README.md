@@ -87,3 +87,8 @@ node scripts/migrate-legacy.mjs --in old.csv  # 旧サイトの進捗を項目ID
   ```
 
   本番は未設定のままなので、応答に `devCode` は出ません。
+
+## ライセンス
+
+GNU Affero General Public License v3.0（AGPL-3.0-only）。全文は `LICENSE`。
+ネットワーク越しにこのソフトウェアを使わせる場合も、改変版のソースを公開する必要があります。

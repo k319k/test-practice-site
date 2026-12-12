@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppData, AnswerEvent, Book, DailyLog, Direction, Notice, ProgressEntry, UserInfo } from "./lib/types";
+import { AppData, AnswerEvent, Book, DailyLog, Direction, Notice, ProgressEntry, SettingsPreset, StudySettings, UserInfo } from "./lib/types";
 import {
+  DEFAULT_PRESETS,
   adoptUser,
   bumpDaily,
   enqueue,
@@ -14,10 +15,10 @@ import {
 } from "./lib/store";
 import { api, ApiError } from "./lib/api";
 import { loadBooks } from "./lib/books";
-import { useChime, useInterval } from "./lib/hooks";
+import { useChime, useInterval, useOnline } from "./lib/hooks";
 import { applyTheme, loadTheme, saveTheme, watchTheme, type ThemeMode } from "./lib/theme";
 import { SetSession } from "./engine/session";
-import { toEngineState } from "./lib/quiz";
+import { parseItems, toEngineState } from "./lib/quiz";
 import { QuizState } from "./lib/quizTypes";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import { HomeView } from "./views/HomeView";
@@ -29,31 +30,33 @@ import { DevicesView } from "./views/DevicesView";
 import { LoginView } from "./views/LoginView";
 import { TeacherView } from "./views/TeacherView";
 import { RankingView } from "./views/RankingView";
-import { IconChart, IconDevices, IconHome, IconSettings, IconTrophy, IconUser, IconX } from "./components/Icons";
-export type RouteName =
-  | "home"
-  | "setup"
-  | "quiz"
-  | "result"
-  | "progress"
-  | "devices"
-  | "login"
-  | "teacher"
-  | "ranking";
-
-export interface Route {
-  name: RouteName;
-  bookId?: string;
-}
+import { IconChart, IconDevices, IconHome, IconSettings, IconStar, IconTrophy, IconUser, IconX } from "./components/Icons";
+import { parsePath, routePath, routeTitle, type Route } from "./lib/routes";
+export type { Route, RouteName } from "./lib/routes";
 
 export function App() {
-  const [route, setRoute] = useState<Route>({ name: "home" });
+  // 直リンク（/progress など）で開いたときは URL から画面を決める
+  const [route, setRoute] = useState<Route>(() =>
+    typeof window === "undefined" ? { name: "home" } : parsePath(window.location.pathname, window.location.search),
+  );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<"study" | "display" | "preset" | "data">("study");
+  const [listOpen, setListOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editText, setEditText] = useState("");
+  const [listFilter, setListFilter] = useState<"all" | "star" | "miss" | "miss2" | "master">("all");
+  const [presetName, setPresetName] = useState("");
+  const importRef = useRef<HTMLInputElement | null>(null);
   const [books, setBooks] = useState<Book[]>([]);
   const [data, setData] = useState<AppData>(() => loadData());
   const [user, setUser] = useState<UserInfo | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
-  const [online, setOnline] = useState(true);
+  // オフライン表示は「端末の回線」と「通信そのものが届かなかったか」の2つで決める。
+  // 以前は 401/429/500 のような「応答が返ってきた失敗」でもオフラインにしていたため、
+  // オンラインなのに「オフラインです（未送信 5件）」が出ていた（2026-12-12 再現）。
+  const navOnline = useOnline();
+  const [netDown, setNetDown] = useState(false);
+  const online = navOnline && !netDown;
   const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(null);
   const [booting, setBooting] = useState(true);
   const [quiz, setQuiz] = useState<QuizState | null>(null);
@@ -78,14 +81,25 @@ export function App() {
     window.setTimeout(() => setToast(null), 3200);
   }, []);
 
-  const mutate = useCallback((fn: (d: AppData) => void, immediate = false) => {
-    setData((prev) => {
+  const starKey = (bookId: string, itemId: string, dir: Direction) => `${bookId}|${itemId}|${dir}`;
+  const toggleStar = useCallback((bookId: string, itemId: string, dir: Direction) => {
+    mutate((d) => {
+      const k = starKey(bookId, itemId, dir);
+      if (d.stars[k]) delete d.stars[k];
+      else d.stars[k] = true;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const mutate = useCallback((fn: (d: AppData) => void, immediate = false) => {    setData((prev) => {
       const next: AppData = {
         ...prev,
         progress: { ...prev.progress },
         daily: { ...prev.daily },
         queue: [...prev.queue],
         settings: { ...prev.settings },
+        stars: { ...prev.stars },
+        presets: prev.presets,
       };
       fn(next);
       saveData(next, immediate);
@@ -93,12 +107,22 @@ export function App() {
     });
   }, []);
 
+  // 画面と URL を同時に切り替える。戻る/進むは popstate、普通の移動は pushState。
+  // replace=true は「戻るで元の画面に戻したくない」とき（結果表示・中断など）
+  const go = useCallback((r: Route, replace = false) => {
+    setRoute(r);
+    if (typeof window === "undefined") return;
+    const url = routePath(r);
+    const current = window.location.pathname + window.location.search;
+    if (current !== url) window.history[replace ? "replaceState" : "pushState"]({ appRoute: r.name }, "", url);
+  }, []);
+
   const boot = useCallback(async () => {
     try {
       const res = await api.bootstrap();
       setUser(res.user);
       setNotices(res.notices ?? []);
-      setOnline(true);
+      setNetDown(false);
       // 取り込んだ教材（D1にだけある本）は、端末の静的データに無いので取りに行く（M1/M2）。
       // ただし教材APIはログイン必須。未ログインで叩くと 401 が冊数ぶん並ぶだけなので、
       // ログイン済みのときだけ取りに行く（監査で「匿名でも毎ロード10本の401」を指摘）。
@@ -145,8 +169,8 @@ export function App() {
       if (res.daily && res.daily.length > 0) {
         mutate((d) => mergeServerDaily(d, res.daily!), true);
       }
-    } catch {
-      setOnline(false);
+    } catch (e) {
+      if (!(e instanceof ApiError)) setNetDown(true);
     }
   }, [mutate]);
 
@@ -185,14 +209,19 @@ export function App() {
       mutate((d) => {
         d.queue = d.queue.filter((e) => !ids.has(e.eventId));
       }, true);
-      setOnline(true);
+      setNetDown(false);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setUser(null);
-      setOnline(false);
+      // fetch 自体が失敗した（回線断・タイムアウト）ときだけオフライン扱い。
+      // 429 や 500 は「サーバーには届いて断られた」ので、オンラインのまま次の送信を待つ
+      if (!(e instanceof ApiError)) setNetDown(true);
     } finally {
       flushing.current = false;
     }
   }, [data.queue, mutate]);
+  // 回線が戻ったときにすぐ送るための参照。effect の依存から flush を外す
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
 
   // 8.3: 画面を閉じるとき（タブを隠すとき）は keepalive で送る。
   // 端末側のキューは消さず、応答が返らない前提でそのまま残す。
@@ -222,15 +251,12 @@ export function App() {
     };
   }, [flushKeepalive]);
 
+  // 回線が戻ったら溜まっている解答をすぐ送る。端末側の online 判定は useOnline が持つ
   useEffect(() => {
-    const on = () => void flush();
-    window.addEventListener("online", on);
-    const t = window.setInterval(() => setOnline(navigator.onLine), 5000);
-    return () => {
-      window.removeEventListener("online", on);
-      window.clearInterval(t);
-    };
-  }, [flush]);
+    if (!navOnline) return;
+    setNetDown(false);
+    void flushRef.current();
+  }, [navOnline]);
 
   // ── セット開始 ──
   const startSet = useCallback(
@@ -273,9 +299,9 @@ export function App() {
         servedIds: [],
       });
       setResult(null);
-      setRoute({ name: "quiz" });
+      go({ name: "quiz" });
     },
-    [books, data, mutate],
+    [books, data, mutate, go],
   );
 
   const resume = useCallback(() => {
@@ -316,8 +342,8 @@ export function App() {
       records: s.records.map((r) => ({ ...r, no: Number(r.itemId) })),
       servedIds: s.servedIds,
     });
-    setRoute({ name: "quiz" });
-  }, [data, books, mutate, showToast]);
+    go({ name: "quiz" });
+  }, [data, books, mutate, showToast, go]);
 
   // ── 解答 ──
   const submitAnswer = useCallback(
@@ -417,7 +443,7 @@ export function App() {
     if (route.name !== "quiz" || !quiz) return;
     if (quiz.current === null && quiz.records.length > 0) {
       setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id, itemIds: quiz.itemIds });
-      setRoute({ name: "result" });
+      go({ name: "result" }, true);
       mutate((d) => (d.activeSession = null), true);
       answeredSinceFlush.current = 0;
       setFlushSignal((n) => n + 1);
@@ -429,7 +455,7 @@ export function App() {
   const suspend = useCallback(
     (quit = false) => {
       if (!quiz) {
-        setRoute({ name: "home" });
+        go({ name: "home" }, true);
         return;
       }
       if (quit || quiz.records.length === 0) {
@@ -466,11 +492,11 @@ export function App() {
         );
       }
       setQuiz(null);
-      setRoute({ name: "home" });
+      go({ name: "home" }, true);
       answeredSinceFlush.current = 0;
       setFlushSignal((n) => n + 1);
     },
-    [quiz, mutate],
+    [quiz, mutate, go],
   );
 
   const logout = useCallback(async () => {
@@ -484,8 +510,8 @@ export function App() {
     setData(fresh);
     saveData(fresh, true);
     showToast("ログアウトしました");
-    setRoute({ name: "home" });
-  }, [showToast]);
+    go({ name: "home" }, true);
+  }, [showToast, go]);
 
   const navigate = useCallback(
     (r: Route) => {
@@ -493,9 +519,9 @@ export function App() {
         if (!window.confirm("学習中です。中断して移動しますか？（ここまでの解答は保存されます）")) return;
         suspend();
       }
-      setRoute(r);
+      go(r);
     },
-    [route.name, suspend],
+    [route.name, suspend, go],
   );
 
   // 画面を移ったら先頭から見せる。セット設定を下までスクロールしたまま出題に入ると、
@@ -504,15 +530,37 @@ export function App() {
     window.scrollTo(0, 0);
   }, [route.name]);
 
-  // ランキングは画面内の「戻る」に加えて、ブラウザ／スマホの戻る操作でもホームへ。
-  // 画面は state だけで切り替わるので、履歴に1つ積んで popstate を拾う
+  // URL と画面を対応させる。戻る/進むは popstate で受け、移動は go() が履歴に積む。
+  // Void のページルーターも popstate を拾って画面を取り替えてしまうので、
+  // capture で先に伝播を止め、アプリ側の切替だけにする。
   useEffect(() => {
-    if (route.name !== "ranking") return;
-    window.history.pushState({ appRoute: "ranking" }, "");
-    const onPop = () => setRoute({ name: "home" });
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, [route.name]);
+    const stopVoid = (e: PopStateEvent) => e.stopImmediatePropagation();
+    const onPop = () => setRoute(parsePath(window.location.pathname, window.location.search));
+    // 自分の処理を先に登録し、そのあとで Void のルーターを止める（capture の登録順で走る）
+    window.addEventListener("popstate", onPop, true);
+    window.addEventListener("popstate", stopVoid, true);
+    // 直リンクで URL と画面がずれていたら（/quiz など状態の無い画面）URL を寄せる
+    const url = routePath(route);
+    if (window.location.pathname + window.location.search !== url) {
+      window.history.replaceState({ appRoute: route.name }, "", url);
+    }
+    return () => {
+      window.removeEventListener("popstate", onPop, true);
+      window.removeEventListener("popstate", stopVoid, true);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // タブの名前も画面に合わせる（履歴・ブックマークで何の画面か分かるように）
+  useEffect(() => {
+    document.title = routeTitle(route);
+  }, [route]);
+
+  // 戻る/進むで状態を持てない画面（出題中・結果）に来たらホームへ寄せる
+  useEffect(() => {
+    if (route.name === "quiz" && !quiz) go({ name: "home" }, true);
+    else if (route.name === "result" && !result) go({ name: "home" }, true);
+  }, [route.name, quiz, result, go]);
 
   const me = user;
   // 行き先は1つの配列にまとめる。PC はヘッダー下のナビ、スマホは下タブが同じ配列を描く
@@ -532,8 +580,153 @@ export function App() {
   const isCurrent = (id: string) =>
     route.name === id || (id === "home" && route.name === "setup");
 
+  // ── 設定まわり（参照実装 index.html.txt の機能をこの画面に合わせたもの）──
+  const updateSetting = <K extends keyof StudySettings>(key: K, value: StudySettings[K]) =>
+    mutate((d) => {
+      d.settings[key] = value;
+    });
+
+  const applyPreset = (p: SettingsPreset) => {
+    mutate((d) => {
+      d.settings = { ...d.settings, ...p.settings };
+    });
+    showToast(`プリセット「${p.name}」を適用しました`);
+  };
+
+  const savePreset = () => {
+    const name = presetName.trim();
+    if (!name) return;
+    const p: SettingsPreset = { id: `preset_${Date.now()}`, name, settings: { ...data.settings } };
+    mutate((d) => {
+      d.presets = [...d.presets, p];
+    });
+    setPresetName("");
+    showToast(`プリセット「${name}」を保存しました`);
+  };
+
+  const removePreset = (id: string) => {
+    mutate((d) => {
+      d.presets = d.presets.filter((p) => p.id !== id);
+    });
+    showToast("プリセットを削除しました");
+  };
+
+  const exportData = () => {
+    const payload = {
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      settings: data.settings,
+      presets: data.presets,
+      stars: data.stars,
+      progress: data.progress,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "学習データ_バックアップ.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("バックアップを保存しました");
+  };
+
+  const importData = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result)) as {
+          settings?: Partial<StudySettings>;
+          presets?: SettingsPreset[];
+          stars?: Record<string, boolean>;
+          progress?: AppData["progress"];
+        };
+        if (!window.confirm("バックアップを読み込みますか？（いまの設定と学習データに上書きされます）")) return;
+        mutate((d) => {
+          if (parsed.settings) d.settings = { ...d.settings, ...parsed.settings };
+          if (Array.isArray(parsed.presets)) d.presets = parsed.presets;
+          if (parsed.stars) d.stars = { ...d.stars, ...parsed.stars };
+          if (parsed.progress) d.progress = { ...d.progress, ...parsed.progress };
+        }, true);
+        showToast("バックアップを読み込みました");
+      } catch {
+        showToast("JSON として読めませんでした", true);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const resetLearning = () => {
+    if (!window.confirm("この端末の学習履歴（進捗・要復習の星）を削除して最初からやり直しますか？")) return;
+    mutate((d) => {
+      d.progress = {};
+      d.stars = {};
+      d.activeSession = null;
+    }, true);
+    showToast("学習データをリセットしました");
+  };
+
+  // 問題リストは「いま開いている教材・最後に使った教材」を出す
+  const listBook =
+    (route.name === "setup" ? books.find((b) => b.id === route.bookId) : undefined) ??
+    books.find((b) => b.id === data.lastBookId) ??
+    books[0] ??
+    null;
+  const listDir = data.settings.dir;
+  const listRows = useMemo(() => {
+    if (!listBook) return [];
+    return listBook.items.map((it) => {
+      const id = String(it.no);
+      const p = getProgress(data, listBook.id, id, listDir);
+      return {
+        id,
+        item: it,
+        starred: !!data.stars[starKey(listBook.id, id, listDir)],
+        err: p?.err ?? 0,
+        level: p?.level ?? 0,
+        asked: p?.asked ?? 0,
+      };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listBook, data.progress, data.stars, listDir]);
+
+  const filteredRows = listRows.filter((r) => {
+    if (listFilter === "star") return r.starred;
+    if (listFilter === "miss") return r.err >= 1;
+    if (listFilter === "miss2") return r.err >= 2;
+    if (listFilter === "master") return r.level >= 3;
+    return true;
+  });
+
+  const startFocused = () => {
+    if (!listBook || filteredRows.length === 0) return;
+    const ids = filteredRows.map((r) => r.id);
+    setListOpen(false);
+    startSet(listBook.id, Math.min(20, Math.max(5, ids.length)), listDir, data.settings.typedEnabled, ids);
+    showToast("集中学習を開始しました");
+  };
+
+  // 問題データ編集。参照実装と同じく、この画面を開いている間だけ有効な上書き
+  // （再読み込みで配布データに戻る）。進捗は問題番号で引き継がれる
+  const openEdit = () => {
+    if (!listBook) return;
+    setEditText(listBook.items.map((it) => `${it.prompt}\t${it.answer}`).join("\n"));
+    setEditOpen(true);
+  };
+
+  const applyEdit = () => {
+    if (!listBook) return;
+    const items = parseItems(editText);
+    if (items.length === 0) {
+      showToast("問題が1問も読み取れませんでした", true);
+      return;
+    }
+    setBooks((prev) => prev.map((b) => (b.id === listBook.id ? { ...b, items } : b)));
+    setEditOpen(false);
+    showToast(`問題データを更新しました（${items.length}問）`);
+  };
+
   return (
-    <div className="app">
+    <div className={`app${route.name === "quiz" ? " app-quiz" : ""}`}>
       {/* ヘッダーは1段。タイトル・行き先・アカウント・設定を同じ行に置き、
           2段目のタブ行を作らない（縦の余白を本文に返す）。スマホは下タブが行き先を持つ */}
       <header className="topbar">
@@ -581,6 +774,54 @@ export function App() {
         </div>
       </header>
 
+      {/* PC（1024px 以上）はヘッダーを左のバーへ移す。タイトル・行き先・アカウント・設定を
+          すべてバーの中に置き、ヘッダーはその幅では隠す（styles.css）。
+          スマホの下タブ・タブレットのヘッダーと同じ配列を描く */}
+      <aside className="sidenav" aria-label="メニュー">
+        <div className="sidenav-inner">
+          <span className="sidenav-title">テスト等練習サイト</span>
+          <span className="sidenav-label">メニュー</span>
+          <nav className="sidenav-nav" aria-label="主要メニュー">
+            {links.map((n) => (
+              <button
+                key={n.id}
+                className="sidenav-link"
+                aria-current={isCurrent(n.id) ? "page" : undefined}
+                onClick={() => navigate({ name: n.id })}
+              >
+                <span className="sidenav-ico" aria-hidden>{n.icon}</span>
+                <span>{n.label}</span>
+              </button>
+            ))}
+          </nav>
+          <div className="sidenav-foot">
+            {me ? (
+              <button className="sidenav-user" title="アカウントと端末" onClick={() => navigate({ name: "devices" })}>
+                <IconUser size={16} />
+                <span>
+                  {me.name}
+                  <span className="topbar-user-suffix"> さん</span>
+                </span>
+              </button>
+            ) : (
+              <button className="sidenav-login" onClick={() => navigate({ name: "login" })}>
+                <IconUser size={16} />
+                <span>ログイン</span>
+              </button>
+            )}
+            <button
+              className="icon-btn"
+              aria-label="設定"
+              aria-current={settingsOpen ? "page" : undefined}
+              title="設定"
+              onClick={() => setSettingsOpen(true)}
+            >
+              <IconSettings />
+            </button>
+          </div>
+        </div>
+      </aside>
+
       <main>
         {route.name === "home" && (
           <HomeView
@@ -611,6 +852,12 @@ export function App() {
           <QuizView
             quiz={quiz}
             data={data}
+            settings={data.settings}
+            starred={!!data.stars[starKey(quiz.book.id, quiz.current?.item.id ?? "", quiz.dir)]}
+            onToggleStar={() => {
+              if (quiz.current) toggleStar(quiz.book.id, quiz.current.item.id, quiz.dir);
+            }}
+            onOpenSettings={() => setSettingsOpen(true)}
             onSubmit={submitAnswer}
             onNext={advance}
             onSuspend={() => {
@@ -618,7 +865,7 @@ export function App() {
             }}
             onFinish={() => {
               setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id, itemIds: quiz.itemIds });
-              setRoute({ name: "result" });
+              go({ name: "result" }, true);
               mutate((d) => (d.activeSession = null), true);
             }}
           />
@@ -671,9 +918,9 @@ export function App() {
             onSuccess={(u) => {
               setUser(u);
               void boot();
-              setRoute({ name: "home" });
+              go({ name: "home" }, true);
             }}
-            onGuest={() => setRoute({ name: "home" })}
+            onGuest={() => go({ name: "home" }, true)}
           />
         )}
 
@@ -729,54 +976,370 @@ export function App() {
               <IconX />
             </button>
           </div>
-          <div className="sheet-body">
-            <div className="sheet-group">
-              <span className="label">画面表示</span>
-              <div className="theme-choice" role="group" aria-label="画面の明るさ">
-                {(
-                  [
-                    { id: "auto" as const, label: "自動", note: "端末の設定に合わせる" },
-                    { id: "dark" as const, label: "ダーク", note: "暗い背景" },
-                    { id: "light" as const, label: "ライト", note: "明るい背景" },
-                  ] satisfies Array<{ id: ThemeMode; label: string; note: string }>
-                ).map((t) => (
-                  <button
-                    key={t.id}
-                    className="theme-opt"
-                    aria-pressed={theme === t.id}
-                    onClick={() => setTheme(t.id)}
-                  >
-                    <span className="theme-opt-label">{t.label}</span>
-                    <span className="theme-opt-note">{t.note}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+          <div className="sheet-tabs" role="tablist" aria-label="設定の種類">
+            {(
+              [
+                { id: "study" as const, label: "学習" },
+                { id: "display" as const, label: "表示" },
+                { id: "preset" as const, label: "プリセット" },
+                { id: "data" as const, label: "データ" },
+              ]
+            ).map((t) => (
+              <button
+                key={t.id}
+                role="tab"
+                aria-selected={settingsTab === t.id}
+                className={`sheet-tab${settingsTab === t.id ? " on" : ""}`}
+                onClick={() => setSettingsTab(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
 
-            <div className="sheet-group">
-              <span className="label">アカウント</span>
-              {me ? (
+          <div className="sheet-body">
+            {settingsTab === "study" && (
+              <div className="set-list">
+                <SetRow
+                  title="手書きキャンバス"
+                  note="指やペンで書いてから採点します"
+                  pressed={data.settings.showCanvas}
+                  onPress={() => updateSetting("showCanvas", !data.settings.showCanvas)}
+                />
+                <SetRow
+                  title="キーボード入力"
+                  note="入力式の選択肢を出します"
+                  pressed={data.settings.typedEnabled}
+                  onPress={() => updateSetting("typedEnabled", !data.settings.typedEnabled)}
+                />
+                <SetRow
+                  title="出題の反転"
+                  note="答えから問題を出します（読み ↔ 書き）"
+                  pressed={data.settings.dir === "rev"}
+                  onPress={() => updateSetting("dir", data.settings.dir === "rev" ? "fwd" : "rev")}
+                />
+                <div className="set-sep">読み上げ</div>
+                <SetRow
+                  title="自動音声読み上げ"
+                  note="答えが出たときに読み上げます"
+                  pressed={data.settings.autoSpeak}
+                  onPress={() => updateSetting("autoSpeak", !data.settings.autoSpeak)}
+                />
+                <SetRow
+                  title="読み上げボタン"
+                  note="答えの横にスピーカーを出します"
+                  pressed={data.settings.speakButton}
+                  onPress={() => updateSetting("speakButton", !data.settings.speakButton)}
+                />
+                <SetRow
+                  title="キーボードで読み上げ"
+                  note="Space で読み上げ、Enter で次へ"
+                  pressed={data.settings.keyboardSpeak}
+                  onPress={() => updateSetting("keyboardSpeak", !data.settings.keyboardSpeak)}
+                />
+                <div className="set-row col">
+                  <span className="set-row-title">読み上げの速さ</span>
+                  <div className="seg mini" role="group" aria-label="読み上げの速さ">
+                    {["遅め", "少し遅め", "標準"].map((label, i) => (
+                      <button key={label} aria-pressed={data.settings.rateIndex === i} onClick={() => updateSetting("rateIndex", i)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="set-sep">聞き取り</div>
+                <SetRow
+                  title="聞き取り練習モード"
+                  note="入力式のときにマイクを出します（対応端末のみ）"
+                  pressed={data.settings.dictation}
+                  onPress={() => updateSetting("dictation", !data.settings.dictation)}
+                />
+              </div>
+            )}
+
+            {settingsTab === "display" && (
+              <div className="set-list">
+                <div className="sheet-group">
+                  <span className="label">画面の明るさ</span>
+                  <div className="theme-choice" role="group" aria-label="画面の明るさ">
+                    {(
+                      [
+                        { id: "auto" as const, label: "自動", note: "端末の設定に合わせる" },
+                        { id: "dark" as const, label: "ダーク", note: "暗い背景" },
+                        { id: "light" as const, label: "ライト", note: "明るい背景" },
+                      ] satisfies Array<{ id: ThemeMode; label: string; note: string }>
+                    ).map((t) => (
+                      <button
+                        key={t.id}
+                        className="theme-opt"
+                        aria-pressed={theme === t.id}
+                        onClick={() => setTheme(t.id)}
+                      >
+                        <span className="theme-opt-label">{t.label}</span>
+                        <span className="theme-opt-note">{t.note}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="set-row col">
+                  <span className="set-row-title">問題と答えの大きさ</span>
+                  <div className="seg mini" role="group" aria-label="問題と答えの大きさ">
+                    {[0.6, 0.8, 1, 1.2, 1.4].map((v) => (
+                      <button key={v} aria-pressed={data.settings.scale === v} onClick={() => updateSetting("scale", v)}>
+                        {Math.round(v * 100)}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="set-row col">
+                  <span className="set-row-title">問題文の文字サイズ</span>
+                  <div className="seg mini" role="group" aria-label="問題文の文字サイズ">
+                    {["極小", "小", "中", "大", "特大"].map((label, i) => (
+                      <button key={label} aria-pressed={data.settings.qSize === i} onClick={() => updateSetting("qSize", i)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="set-row col">
+                  <span className="set-row-title">手書きの置き方</span>
+                  <div className="seg mini" role="group" aria-label="手書きの置き方">
+                    {(
+                      [
+                        { id: "overlay" as const, label: "カードの下" },
+                        { id: "left" as const, label: "左パネル" },
+                        { id: "right" as const, label: "右パネル" },
+                      ]
+                    ).map((c) => (
+                      <button key={c.id} aria-pressed={data.settings.canvasPosition === c.id} onClick={() => updateSetting("canvasPosition", c.id)}>
+                        {c.label}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="tiny muted">左・右パネルは広い画面のときだけ横に並びます</span>
+                </div>
+                <div className="set-row col">
+                  <span className="set-row-title">答えの文字サイズ</span>
+                  <div className="seg mini" role="group" aria-label="答えの文字サイズ">
+                    {["極小", "小", "中", "大", "特大"].map((label, i) => (
+                      <button key={label} aria-pressed={data.settings.aSize === i} onClick={() => updateSetting("aSize", i)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {settingsTab === "preset" && (
+              <div className="set-list">
+                <p className="tiny muted">いまの設定を名前を付けて保存し、あとで呼び出せます。</p>
+                <div className="preset-save">
+                  <input
+                    className="input"
+                    value={presetName}
+                    onChange={(e) => setPresetName(e.target.value)}
+                    placeholder="プリセット名"
+                    maxLength={24}
+                  />
+                  <button className="btn" onClick={savePreset} disabled={!presetName.trim()}>保存</button>
+                </div>
+                <div className="preset-list">
+                  {data.presets.map((p) => (
+                    <div className="preset-row" key={p.id}>
+                      <button className="preset-apply" onClick={() => applyPreset(p)}>
+                        <span className="preset-name">{p.name}</span>
+                        <span className="tiny muted">適用</span>
+                      </button>
+                      <button className="preset-del" onClick={() => removePreset(p.id)} aria-label={`${p.name}を削除`}>
+                        <IconX size={16} />
+                      </button>
+                    </div>
+                  ))}
+                  {data.presets.length === 0 && <p className="small muted">まだプリセットがありません。</p>}
+                </div>
                 <button
-                  className="sheet-link"
+                  className="btn-link small"
                   onClick={() => {
-                    setSettingsOpen(false);
-                    void logout();
+                    mutate((d) => {
+                      d.presets = DEFAULT_PRESETS.map((p) => ({ ...p, settings: { ...p.settings } }));
+                    });
+                    showToast("初期プリセットに戻しました");
                   }}
                 >
-                  ログアウト（{me.name}）
+                  初期プリセットに戻す
                 </button>
-              ) : (
-                <button
-                  className="sheet-link"
-                  onClick={() => {
-                    setSettingsOpen(false);
-                    navigate({ name: "login" });
+              </div>
+            )}
+
+            {settingsTab === "data" && (
+              <div className="set-list">
+                <button className="sheet-link" onClick={() => { setSettingsOpen(false); setListOpen(true); }}>
+                  問題リスト（{listBook ? listBook.items.length : 0}問）
+                </button>
+                <button className="sheet-link" onClick={() => { setSettingsOpen(false); openEdit(); }}>
+                  問題データを編集（{listBook ? listBook.title : "教材なし"}）
+                </button>
+                <div className="data-btns">
+                  <button className="btn ghost" onClick={exportData}>エクスポート</button>
+                  <button className="btn ghost" onClick={() => importRef.current?.click()}>インポート</button>
+                </div>
+                <input
+                  ref={importRef}
+                  type="file"
+                  accept="application/json,.json"
+                  hidden
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) importData(f);
+                    e.currentTarget.value = "";
                   }}
-                >
-                  ログイン
+                />
+                <p className="tiny muted">設定・要復習の星・学習の記録を JSON で保存／復元します。端末内だけのデータです。</p>
+                <div className="sheet-group">
+                  <span className="label">アカウント</span>
+                  {me ? (
+                    <button
+                      className="sheet-link"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        void logout();
+                      }}
+                    >
+                      ログアウト（{me.name}）
+                    </button>
+                  ) : (
+                    <button
+                      className="sheet-link"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        navigate({ name: "login" });
+                      }}
+                    >
+                      ログイン
+                    </button>
+                  )}
+                </div>
+                <div className="sheet-group">
+                  <span className="label">学習データ</span>
+                  <button className="sheet-link danger" onClick={resetLearning}>
+                    学習履歴をリセット（進捗と星）
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* 問題リスト。参照実装の「問題リスト表示」を、この画面のダイアログにしたもの。
+          しぼり込み＋星＋その場で集中学習 */}
+      <Dialog open={listOpen} onOpenChange={setListOpen}>
+        <DialogContent
+          className="sheet-panel list-panel fixed inset-x-0 bottom-0 z-50 mx-auto min-[561px]:inset-x-auto min-[561px]:bottom-auto min-[561px]:left-1/2 min-[561px]:top-1/2 min-[561px]:-translate-x-1/2 min-[561px]:-translate-y-1/2"
+          overlayClassName="sheet-backdrop"
+          showCloseButton={false}
+          aria-label="問題リスト"
+          aria-describedby={undefined}
+        >
+          <div className="sheet-head">
+            <DialogTitle className="text-base leading-[1.65] font-bold">
+              問題リスト{listBook ? `（${listBook.title}）` : ""}
+            </DialogTitle>
+            <button className="icon-btn" aria-label="閉じる" onClick={() => setListOpen(false)}>
+              <IconX />
+            </button>
+          </div>
+          <div className="list-filter">
+            <div className="seg mini" role="group" aria-label="しぼり込み">
+              {(
+                [
+                  { id: "all" as const, label: "すべて" },
+                  { id: "star" as const, label: "要復習" },
+                  { id: "miss" as const, label: "1回ミス" },
+                  { id: "miss2" as const, label: "2回以上" },
+                  { id: "master" as const, label: "マスター" },
+                ]
+              ).map((f) => (
+                <button key={f.id} aria-pressed={listFilter === f.id} onClick={() => setListFilter(f.id)}>
+                  {f.label}
                 </button>
-              )}
+              ))}
             </div>
+            <span className="tiny muted">{filteredRows.length} / {listRows.length} 問</span>
+          </div>
+          <div className="list-rows">
+            {filteredRows.map((r) => (
+              <div className="list-row" key={r.id}>
+                <button
+                  className={`list-star${r.starred ? " on" : ""}`}
+                  aria-pressed={r.starred}
+                  aria-label={r.starred ? "要復習から外す" : "要復習に登録"}
+                  onClick={() => {
+                    if (listBook) toggleStar(listBook.id, r.id, listDir);
+                  }}
+                >
+                  <IconStar size={16} />
+                </button>
+                <div className="list-text">
+                  <span className="list-q">{r.item.prompt}</span>
+                  <span className="list-a">{r.item.answer}</span>
+                </div>
+                <span className={`list-badge lv${r.level}`}>{r.level >= 3 ? "マスター" : r.err >= 1 ? `ミス${r.err}` : r.asked === 0 ? "未出題" : "OK"}</span>
+              </div>
+            ))}
+            {filteredRows.length === 0 && <p className="small muted" style={{ padding: "16px 0" }}>条件に合う問題はありません。</p>}
+          </div>
+          <div className="list-foot">
+            <button className="btn primary block" onClick={startFocused} disabled={filteredRows.length === 0}>
+              この{filteredRows.length}問で集中学習
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* 問題データの編集。参照実装と同じく、開いている間だけの上書き */}
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent
+          className="sheet-panel list-panel fixed inset-x-0 bottom-0 z-50 mx-auto min-[561px]:inset-x-auto min-[561px]:bottom-auto min-[561px]:left-1/2 min-[561px]:top-1/2 min-[561px]:-translate-x-1/2 min-[561px]:-translate-y-1/2"
+          overlayClassName="sheet-backdrop"
+          showCloseButton={false}
+          aria-label="問題データの編集"
+          aria-describedby={undefined}
+        >
+          <div className="sheet-head">
+            <DialogTitle className="text-base leading-[1.65] font-bold">
+              問題データの編集{listBook ? `（${listBook.title}）` : ""}
+            </DialogTitle>
+            <button className="icon-btn" aria-label="閉じる" onClick={() => setEditOpen(false)}>
+              <IconX />
+            </button>
+          </div>
+          <div className="edit-body">
+            <p className="tiny muted">
+              1行に1問「問題 [タブまたはスペース] 答え」で書きます。この画面を開いている間だけ有効で、再読み込みすると配布データに戻ります。
+            </p>
+            <textarea
+              className="input mono edit-text"
+              value={editText}
+              onChange={(e) => setEditText(e.target.value)}
+              spellCheck={false}
+              aria-label="問題データ"
+            />
+          </div>
+          <div className="edit-foot">
+            <button className="btn ghost" onClick={() => setEditOpen(false)}>戻る</button>
+            <button
+              className="btn ghost"
+              onClick={() => {
+                if (!listBook) return;
+                if (!window.confirm("編集中の問題データを配布データに戻しますか？")) return;
+                setEditText(listBook.items.map((it) => `${it.prompt}\t${it.answer}`).join("\n"));
+              }}
+            >
+              初期化
+            </button>
+            <button className="btn primary" onClick={applyEdit}>適用</button>
           </div>
         </DialogContent>
       </Dialog>
@@ -786,6 +1349,37 @@ export function App() {
           {toast.text}
         </div>
       )}
+    </div>
+  );
+}
+
+/** 設定の1行。右にオン/オフのスイッチを置く */
+function SetRow({
+  title,
+  note,
+  pressed,
+  onPress,
+}: {
+  title: string;
+  note?: string;
+  pressed: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <div className="set-row">
+      <div className="set-row-text">
+        <span className="set-row-title">{title}</span>
+        {note && <span className="set-row-note">{note}</span>}
+      </div>
+      <button
+        className="switch"
+        role="switch"
+        aria-checked={pressed}
+        aria-label={title}
+        onClick={onPress}
+      >
+        <span className="knob" />
+      </button>
     </div>
   );
 }

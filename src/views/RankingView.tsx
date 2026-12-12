@@ -58,13 +58,16 @@ export function RankingView({ online, user, localDaily, onBack }: Props) {
         初回で正解した数で競います（再出題・自作テスト・1.2秒未満の解答は含めません）。成績や評価には使いません。
       </p>
 
-      <div className="seg" style={{ marginTop: 20 }} role="group" aria-label="期間">
-        <button aria-pressed={period === "week"} onClick={() => setPeriod("week")}>週間</button>
-        <button aria-pressed={period === "month"} onClick={() => setPeriod("month")}>月間</button>
-      </div>
-      <div className="seg" style={{ marginTop: 8 }} role="group" aria-label="ランキングの種類">
-        <button aria-pressed={tab === "class"} onClick={() => setTab("class")}>クラス対抗</button>
-        <button aria-pressed={tab === "personal"} onClick={() => setTab("personal")}>個人</button>
+      {/* 期間と種類は別のスイッチ。横に並べるときも、折り返すときも間を空ける */}
+      <div className="seg-row">
+        <div className="seg" role="group" aria-label="期間">
+          <button aria-pressed={period === "week"} onClick={() => setPeriod("week")}>週間</button>
+          <button aria-pressed={period === "month"} onClick={() => setPeriod("month")}>月間</button>
+        </div>
+        <div className="seg" role="group" aria-label="ランキングの種類">
+          <button aria-pressed={tab === "class"} onClick={() => setTab("class")}>クラス対抗</button>
+          <button aria-pressed={tab === "personal"} onClick={() => setTab("personal")}>個人</button>
+        </div>
       </div>
 
       {!online && <div className="notice" style={{ marginTop: 16 }}>オフラインのため、いまはこの端末の記録だけ表示しています。</div>}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { adoptUser, bumpDaily } from "../src/lib/store";
 import { AppData, AnswerEvent } from "../src/lib/types";
+import { DEFAULT_PRESETS, DEFAULT_SETTINGS } from "../src/lib/store";
 
 function empty(partial: Partial<AppData> = {}): AppData {
   return {
@@ -11,7 +12,9 @@ function empty(partial: Partial<AppData> = {}): AppData {
     daily: {},
     queue: [],
     activeSession: null,
-    settings: { typedEnabled: true, sound: true, dir: "fwd" },
+    settings: { ...DEFAULT_SETTINGS },
+    stars: {},
+    presets: DEFAULT_PRESETS.map((p) => ({ ...p, settings: { ...p.settings } })),
     lastBookId: null,
     ...partial,
   };

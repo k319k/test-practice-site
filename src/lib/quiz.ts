@@ -1,4 +1,4 @@
-import { Book, Direction, Mode, ProgressEntry } from "./types";
+import { Book, BookItem, Direction, Mode, ProgressEntry } from "./types";
 import { emptyState } from "../engine/types";
 
 const MODE_MS = { choice: 2500, typed: 5000, writing: 0 } as const;
@@ -56,4 +56,46 @@ export function safeJSON<T>(raw: string | null, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+/**
+ * 参照実装 index.html.txt の parseProblemData。
+ * 「問題 [タブ/カンマ/空白] 答え」の行を読み、同じ組は1問にまとめる。
+ * 問題データ編集（その場だけ有効な上書き）で使う。
+ */
+export function parseItems(text: string): BookItem[] {
+  const seen = new Set<string>();
+  const out: BookItem[] = [];
+  text
+    .split("\n")
+    .map((line) => line.trim().replace(/[“”]/g, '"'))
+    .filter((line) => line.length > 0 && !line.startsWith("//") && !line.startsWith("#"))
+    .forEach((line) => {
+      let q = "";
+      let a = "";
+      if (line.includes("\t")) {
+        const p = line.split("\t");
+        q = (p[0] ?? "").trim();
+        a = (p[1] ?? "").trim();
+      } else if (line.includes(",")) {
+        const p = line.split(",");
+        q = (p[0] ?? "").trim();
+        a = (p[1] ?? "").trim();
+      } else {
+        const m = line.match(/^(.+)[\s　]+(\S+)$/);
+        if (m) {
+          q = m[1].trim();
+          a = m[2].trim();
+        } else {
+          q = line.trim();
+          a = "？";
+        }
+      }
+      if (q === "") return;
+      const key = `${q}|${a}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ no: out.length + 1, prompt: q, answer: a });
+    });
+  return out;
 }
