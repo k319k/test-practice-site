@@ -23,6 +23,16 @@ export function RankingView({ online, user, localDaily, onBack }: Props) {
 
   useEffect(() => {
     let cancelled = false;
+    // 未ログインはサーバが401を返す。通信してから失敗を出すのではなく、
+    // 最初から「ログインすると見られる」と案内する（ランキングはログイン必須）。
+    if (!user) {
+      setRows([]);
+      setPersonal([]);
+      setMe({ rank: null, count: 0 });
+      setErr(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setErr(null);
     api
@@ -42,7 +52,7 @@ export function RankingView({ online, user, localDaily, onBack }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [period]);
+  }, [period, user]);
 
   // サーバが空でも、この端末の学習量は表示する
   const local = periodCount({ daily: localDaily } as AppData, period === "month" ? 30 : 7);
@@ -100,7 +110,11 @@ export function RankingView({ online, user, localDaily, onBack }: Props) {
             </table>
           ) : (
             <p className="small muted">
-              {err ? "集計を読み込めませんでした。時間をおいて開いてください。" : "まだクラスの集計がありません（1時間ごとに更新）。"}
+              {!user
+                ? "ログインすると、クラス対抗ランキングが表示されます。"
+                : err
+                  ? "集計を読み込めませんでした。時間をおいて開いてください。"
+                  : "まだクラスの集計がありません（1時間ごとに更新）。"}
             </p>
           )
         )}
@@ -126,7 +140,9 @@ export function RankingView({ online, user, localDaily, onBack }: Props) {
               </tbody>
             </table>
           ) : (
-            <p className="small muted">参加者はまだいません。個人ランキングは設定で参加した人だけ表示されます。</p>
+            <p className="small muted">
+              {!user ? "ログインすると、個人ランキングが表示されます。" : "参加者はまだいません。個人ランキングは設定で参加した人だけ表示されます。"}
+            </p>
           )
         )}
 

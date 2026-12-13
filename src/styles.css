@@ -1578,7 +1578,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 /* ── ホームの再調整（2026-12-14）────────────────
    上の帯（お知らせ）より「続けて学習する」を先・強く。数字を大きく、枠線は減らす */
 .home-start {
-  max-width: 560px; min-height: 64px;
+  max-width: none; min-height: 64px;
   padding: 11px 16px 11px 14px;
   border-radius: 16px;
   box-shadow: 0 3px 0 var(--blue-deep), 0 12px 24px -16px rgba(37, 99, 235, 0.9);
@@ -1590,18 +1590,18 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 }
 .home-start-title { font-size: 17px; }
 .home-start-sub { font-size: 12px; }
-@media (max-width: 560px) { .home-start { max-width: none; } }
 
-/* お知らせは開始ボタンの下。面はカード地、重要だけ左の赤線で示す */
+/* お知らせは開始ボタンの下。淡い琥珀の帯で「別枠の案内」と分かるようにし、
+   重要だけ左の赤線を足す（開始ボタンより弱いまま） */
 .notice-announce {
   margin: 12px 0 0; padding: 8px 12px 8px 14px;
-  background: var(--card); border-color: var(--rule); color: var(--ink-soft);
+  background: var(--amber-pale); border-color: var(--amber-line); color: var(--amber-ink);
   font-size: 12.5px;
 }
-.notice-announce .notice-text b { color: var(--ink); }
-.notice-announce.important { border-color: var(--rule); box-shadow: inset 3px 0 0 var(--red); }
-.notice-announce .notice-close { color: var(--ink-faint); }
-.notice-announce .notice-close:hover { background: var(--paper-2); }
+.notice-announce .notice-text b { color: var(--amber-ink); }
+.notice-announce.important { border-color: var(--amber-line); box-shadow: inset 3px 0 0 var(--red); }
+.notice-announce .notice-close { color: var(--amber-ink); }
+.notice-announce .notice-close:hover { background: var(--amber-line); }
 
 /* 数字を主役に。ラベルは小さく、値は大きく */
 .stat .k { font-size: 10.5px; letter-spacing: 0.08em; }
