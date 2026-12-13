@@ -826,29 +826,31 @@ export function App() {
                 同期待ち {data.queue.length}件（自動保存済み）
               </span>
             )}
-            {me ? (
-              <button className="sidenav-user" title="アカウントと端末" onClick={() => navigate({ name: "devices" })}>
-                <IconUser size={16} />
-                <span>
-                  {me.name}
-                  <span className="topbar-user-suffix"> さん</span>
-                </span>
+            <div className="sidenav-foot-row">
+              {me ? (
+                <button className="sidenav-user" title="アカウントと端末" onClick={() => navigate({ name: "devices" })}>
+                  <IconUser size={16} />
+                  <span>
+                    {me.name}
+                    <span className="topbar-user-suffix"> さん</span>
+                  </span>
+                </button>
+              ) : (
+                <button className="sidenav-login" onClick={() => navigate({ name: "login" })}>
+                  <IconUser size={16} />
+                  <span>ログイン</span>
+                </button>
+              )}
+              <button
+                className="icon-btn"
+                aria-label="設定"
+                aria-current={settingsOpen ? "page" : undefined}
+                title="設定"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <IconSettings />
               </button>
-            ) : (
-              <button className="sidenav-login" onClick={() => navigate({ name: "login" })}>
-                <IconUser size={16} />
-                <span>ログイン</span>
-              </button>
-            )}
-            <button
-              className="icon-btn"
-              aria-label="設定"
-              aria-current={settingsOpen ? "page" : undefined}
-              title="設定"
-              onClick={() => setSettingsOpen(true)}
-            >
-              <IconSettings />
-            </button>
+            </div>
           </div>
         </div>
       </aside>

@@ -51,6 +51,9 @@
   --sq-off: var(--card);
   --sq-off-line: #64748b;   /* slate-500。空きマスの境界を面に対して3:1以上に */
   --amber-line: rgba(251, 191, 36, 0.45);
+  /* 自作テストのテーマ色。4つの教科タイルで1つだけ灰色にならないよう紫を割り当てる */
+  --violet-ink: #c4b5fd;
+  --violet-pale: #2a2140;
   --seg-sel: #334155;
   --seg-sel-ink: #93c5fd;
   --seg-sel-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -127,6 +130,8 @@
   --sq-off: #e2e8f0;
   --sq-off-line: #64748b;
   --amber-line: #fcd34d;   /* amber-300 */
+  --violet-ink: #6d28d9;   /* violet-700 白地 7.5:1 */
+  --violet-pale: #f5f3ff;  /* violet-50 */
   /* 選択中のピルは参照どおり白＋薄い影（bg-white text-blue-700 shadow-sm） */
   --seg-sel: #ffffff;
   --seg-sel-ink: #1d4ed8;
@@ -333,10 +338,16 @@ a { color: var(--ai); text-underline-offset: 3px; }
   .sidenav-link:hover { background: var(--paper-2); color: var(--ink); }
   .sidenav-link[aria-current="page"] { background: var(--blue-pale); color: var(--blue-ink); }
   .sidenav-foot {
-    display: flex; align-items: center; gap: 2px;
+    display: flex; flex-direction: column; align-items: stretch; gap: 8px;
     margin-top: auto; padding-top: 12px;
     border-top: 1px solid var(--rule);
   }
+  /* 同期待ちの帯は独立した1行。利用者名・設定と同じ行に並べると重なる */
+  .sidenav-foot .sync-pending {
+    display: block; text-align: center; white-space: normal;
+    font-size: 11px; line-height: 1.4; padding: 4px 8px;
+  }
+  .sidenav-foot-row { display: flex; align-items: center; gap: 4px; }
   .sidenav-user, .sidenav-login {
     display: flex; align-items: center; gap: 8px;
     flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 10px;
@@ -1563,3 +1574,69 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .emoji-btn.on { outline: 3px solid var(--link, #0a6e9e); }
 .emoji-btn:disabled { opacity: .45; cursor: not-allowed; }
 .emoji-used { font-size: 10px; color: var(--ink-soft, #66737b); }
+
+/* ── ホームの再調整（2026-12-14）────────────────
+   上の帯（お知らせ）より「続けて学習する」を先・強く。数字を大きく、枠線は減らす */
+.home-start {
+  max-width: 560px; min-height: 64px;
+  padding: 11px 16px 11px 14px;
+  border-radius: 16px;
+  box-shadow: 0 3px 0 var(--blue-deep), 0 12px 24px -16px rgba(37, 99, 235, 0.9);
+}
+.home-play {
+  width: 44px; height: 44px; flex: none; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  display: grid; place-items: center; font-size: 15px; padding-left: 3px;
+}
+.home-start-title { font-size: 17px; }
+.home-start-sub { font-size: 12px; }
+@media (max-width: 560px) { .home-start { max-width: none; } }
+
+/* お知らせは開始ボタンの下。面はカード地、重要だけ左の赤線で示す */
+.notice-announce {
+  margin: 12px 0 0; padding: 8px 12px 8px 14px;
+  background: var(--card); border-color: var(--rule); color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.notice-announce .notice-text b { color: var(--ink); }
+.notice-announce.important { border-color: var(--rule); box-shadow: inset 3px 0 0 var(--red); }
+.notice-announce .notice-close { color: var(--ink-faint); }
+.notice-announce .notice-close:hover { background: var(--paper-2); }
+
+/* 数字を主役に。ラベルは小さく、値は大きく */
+.stat .k { font-size: 10.5px; letter-spacing: 0.08em; }
+.stat .v { font-size: 32px; letter-spacing: -0.02em; line-height: 1.05; }
+.stat .u { font-size: 13px; margin-left: 3px; }
+.activity-today b { font-size: 15px; color: var(--ink); }
+.week-line b { font-size: 17px; }
+.home-cols .stat, .home-cols .panel { border: 0; background: var(--card); }
+.home-cols .stat { padding: 14px 16px; }
+
+/* 教科タイルは枠線をやめ、面の色で示す。高さを詰めて空白を残さない */
+.subject-tile { min-height: 88px; padding: 12px 14px; border-color: transparent; gap: 1px; }
+.subject-mark { font-size: 26px; }
+.subject-label { font-size: 14.5px; margin-top: 2px; }
+.tone-my { background: var(--violet-pale); border-color: transparent; }
+.tone-my .subject-mark, .tone-my .subject-label { color: var(--violet-ink); }
+
+/* 苦手は1件でも横いっぱいに。左に小さく寄せない */
+.book-list.weak { grid-template-columns: 1fr; }
+.book-list.weak .book-row {
+  flex-direction: row; align-items: center; gap: 10px;
+  padding: 12px 14px; border-color: transparent; background: var(--card);
+}
+.book-list.weak .name { flex: 1 1 auto; min-width: 0; }
+.book-list.weak .sub { flex: none; }
+.book-list.shelf .book-row { border-color: transparent; background: var(--card); }
+.shelf-more { border-color: transparent; }
+
+/* 狭い画面では数字を少し落とす（320で折り返さない） */
+@media (max-width: 560px) {
+  .stat .v { font-size: 26px; }
+  .home-cols .stat { padding: 12px 13px; }
+}
+
+/* 広い画面では本文も広げる（左右の余白を詰める）。読みやすさのため 1280px まで */
+@media (min-width: 1500px) {
+  .app > main, .app > .footer { max-width: 1280px; }
+}

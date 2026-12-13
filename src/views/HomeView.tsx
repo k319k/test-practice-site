@@ -25,7 +25,7 @@ const SUBJECTS: Array<{ id: Subject; mark: string; label: string; tone: string }
   { id: "kanji", mark: "字", label: "漢字", tone: "kanji" },
   { id: "english", mark: "A", label: "英単語", tone: "english" },
   { id: "math", mark: "∑", label: "数学", tone: "math" },
-  { id: "my", mark: "✎", label: "自作テスト", tone: "my" },
+  { id: "my", mark: "＋", label: "自作テスト", tone: "my" },
 ];
 
 export function HomeView({ books, data, user, notices, online, queueCount, booting, onOpenBook, onResume, onNavigate, onDismissNotices, onMarkRead }: Props) {
@@ -110,8 +110,32 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
       {/* 体験中かどうかは開始ボタンの下の一文に畳む。バナーを重ねると
           トップの情報量が増えるため、別の帯は置かない */}
 
-      {/* お知らせ。帯には先頭の1件（重要なものが先）だけを出し、全文と2件目以降は開いて読む。
-          開くと既読になり、未読は「未読」の印と件数で分かる（設計書 4.4・DESIGN.md §7） */}
+      <section className="resume" aria-label={session ? "続きから" : "はじめる"}>
+        <button
+          className="btn block big home-start"
+          onClick={() => (session ? onResume() : lastBook && onOpenBook(lastBook.id))}
+          disabled={booting || (!session && !lastBook)}
+        >
+          <span className="home-play" aria-hidden>
+            ▶
+          </span>
+          <span className="home-start-text">
+            <span className="home-start-title">{session ? "続きから始める" : "続けて学習する"}</span>
+            <span className="home-start-sub">
+              {booting
+                ? "読み込み中…"
+                : session && lastBook
+                  ? `${bookShortTitle(lastBook)}　${answered}/${session.size}問まで進んでいます`
+                  : lastBook
+                    ? `${subjectLabel(lastBook.subject)}　${bookShortTitle(lastBook)}${user ? "" : "　・体験中（サンプル問題）"}`
+                    : "教材を読み込んでください"}
+            </span>
+          </span>
+        </button>
+      </section>
+
+      {/* お知らせ。学習の起点（上の開始ボタン）より弱く、帯には先頭の1件だけを出す。
+          全文と2件目以降は開いて読む（設計書 4.4・DESIGN.md §7） */}
       {dedupedNotices.length > 0 && (() => {
         const top = dedupedNotices[0];
         const unread = dedupedNotices.filter((n) => n.read !== true);
@@ -158,30 +182,6 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
         );
       })()}
 
-      <section className="resume" aria-label={session ? "続きから" : "はじめる"}>
-        <button
-          className="btn block big home-start"
-          onClick={() => (session ? onResume() : lastBook && onOpenBook(lastBook.id))}
-          disabled={booting || (!session && !lastBook)}
-        >
-          <span className="home-play" aria-hidden>
-            ▶
-          </span>
-          <span className="home-start-text">
-            <span className="home-start-title">{session ? "続きから始める" : "続けて学習する"}</span>
-            <span className="home-start-sub">
-              {booting
-                ? "読み込み中…"
-                : session && lastBook
-                  ? `${bookShortTitle(lastBook)}　${answered}/${session.size}問まで進んでいます`
-                  : lastBook
-                    ? `${subjectLabel(lastBook.subject)}　${bookShortTitle(lastBook)}${user ? "" : "　・体験中（サンプル問題）"}`
-                    : "教材を読み込んでください"}
-            </span>
-          </span>
-        </button>
-      </section>
-
       {/* PC は「統計2枚＋学習の記録」を横に並べ、その下に教科と教材を全幅で置く。
           2カラムのまま教科を左に詰めると、右半分と教科の下に大きな空白ができる */}
       <div className="home-overview home-cols">
@@ -211,7 +211,9 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
         <div className="panel home-activity">
           <div className="rule-head" style={{ borderBottom: 0, paddingBottom: 0 }}>
             <h3>直近28日</h3>
-            <span className="tiny muted">今日 {todayCount}問</span>
+            <span className="tiny muted activity-today">
+              今日 <b className="num">{todayCount}</b>問
+            </span>
           </div>
           <div className="streak-squares" aria-hidden style={{ marginTop: 10 }}>
             {squares.map((s) => (
