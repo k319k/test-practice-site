@@ -981,3 +981,43 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 
 - 問題データの編集は参照実装と同じく再読み込みで戻る（配布データを書き換えない）。
 - アンケートはログイン必須でサーバー送信を伴うため移植していない。
+
+## 31回目: 引き継ぎ版（同意・お知らせ管理・数学・自作テスト）の反映（2026-12-13）
+
+長谷川さんから届いた zip（`1220-d4a1f...`）をそのまま本番へ反映した。差分は既存版に対する追加が中心。
+
+### 1. 反映した内容
+
+| 追加 | 中身 |
+|---|---|
+| 同意画面 | 規約は必須・研究協力は任意。同意するまで学習へ進めない。後から撤回できる |
+| お知らせ | 題名・重要度（normal/important）・既読の保存。教員は配信・編集・削除 |
+| 数学 | 中学・1A・2B・3C を式のひな形から生成。誤答の乱数の種を `err_seed` に残し、再出題で同じ数値 |
+| 自作テスト | 端末内のみ保存。解答はサーバへ送らない |
+| 手書き | `HandCanvas`（ResizeObserver）。数学は計算メモとして右パネル／選択肢の下 |
+| アカウント | 即時削除（「削除」の入力を必須）、研究用の仮名ID書き出し（管理者・鍵未設定なら503） |
+
+### 2. 本番D1のマイグレーション
+
+`worker/migrations/0003_account_notices.sql` を適用（追加のみ）。
+
+- `users.terms_version` / `users.terms_at` を追加
+- `notices.importance` / `title` / `updated_at` を追加
+- `notice_reads`（user_id, notice_id, read_at）を作成
+
+適用前に `wrangler d1 export` で `backups/pre-gf1220-20261213-1900.sql`（931,909B・3,976 INSERT）を取得した。
+
+### 3. 検証
+
+- `npx tsc --noEmit` 0エラー、`vitest` 164件 PASS（14ファイル）
+- ローカル `e2e.mjs` 44項目 ALL PASS、`e2e-new.mjs` 34項目 ALL PASS（同意・数学・自作テスト・お知らせ・削除）
+- 本番 `desktop.mjs` 231項目 ALL PASS、`paths.mjs` 17項目 ALL PASS
+- 本番 `/api/health` 200（books 11）、`POST /api/bootstrap` 200、`/` `/my` `/progress` `/ranking` 200、`robots.txt` 110B
+- 本番の応答ヘッダー: `X-Robots-Tag: noindex...`、CSP あり
+- 本番 `bytes.mjs` ALL PASS: 合計 194,891B、最大 `/assets/pages-client-*.js` 85,936B（1MB未満）
+
+### 4. 注意
+
+- `RESEARCH_PID_KEY` は本番 Secret 未設定のため、研究用書き出しは 503 を返す（設定すれば動く）。
+- ローカルで e2e を回す前に `worker/seed.sql` を入れ直す。アカウント削除のテストがデモ生徒の `email_auth` を消すため、続けて回すとログインできない。
+- `paths.mjs` の `/my` の見出し期待値を「自分で問題を作る」に直した（画面の h1 と一致していなかった）。
