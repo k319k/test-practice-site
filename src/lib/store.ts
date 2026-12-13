@@ -16,7 +16,7 @@ export const DEFAULT_SETTINGS: StudySettings = {
   scale: 1,
   qSize: 2,
   aSize: 2,
-  canvasPosition: "overlay",
+  canvasPosition: "auto",
 };
 
 /** 参照実装（index.html.txt）にあった初期プリセットを、この画面の設定に合わせたもの */

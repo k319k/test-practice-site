@@ -46,7 +46,8 @@ export interface Item {
   /** 選択肢候補（事前生成）。最大64語 */
   distractors?: string[];
   example?: string;
-  gen?: unknown;
+  /** 数学：式のひな形と変数の範囲（JSON文字列。6.4） */
+  gen?: string;
   /** 漢字の例文（〔　〕入り） */
   sentence?: string;
   /** 読み（書き取りのヒント表示用） */

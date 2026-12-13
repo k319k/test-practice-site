@@ -12,4 +12,6 @@ export default defineEnv({
   GOOGLE_CLIENT_ID: string().optional(),
   SCHOOL_DOMAIN: string().optional(),
   GOOGLE_JWKS_URL: string().optional(),
+  /** 研究用の仮名ID(pid)の秘密鍵（11.5）。別管理の Secret。未設定なら研究用の書き出しだけ止まる */
+  RESEARCH_PID_KEY: string().optional(),
 });

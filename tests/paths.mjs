@@ -55,6 +55,7 @@ check("setup survives a reload", path() === "/setup" && (await page.locator(".se
 for (const [p, heading] of [
   ["/devices", "この端末の記録"],
   ["/ranking", "学習量ランキング"],
+  ["/my", "自分で問題を作る"],
   ["/login", "記録を残す"],
 ]) {
   await page.goto(BASE + p, { waitUntil: "networkidle" });

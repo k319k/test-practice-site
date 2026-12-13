@@ -10,6 +10,8 @@ export interface BookItem {
   sentence?: string;
   example?: string;
   distractors?: string[];
+  /** 数学：式のひな形と変数の範囲（JSON文字列。6.4） */
+  gen?: string;
 }
 
 export interface Book {
@@ -20,6 +22,10 @@ export interface Book {
   version: number;
   note?: string;
   items: BookItem[];
+  /** 自作テスト：識別用の絵文字 */
+  emoji?: string;
+  /** 自作テスト：手書きで答えて自己採点する */
+  hand?: boolean;
 }
 
 export interface UserInfo {
@@ -44,9 +50,24 @@ export interface DeviceInfo {
 
 export interface Notice {
   id: string;
+  title?: string | null;
   body: string;
   createdAt: string;
   author: string;
+  /** 通常／重要。重要は目立たせて先頭に出す */
+  importance?: "normal" | "important";
+  /** 自分が既読にしたか（ログイン時のみ意味がある） */
+  read?: boolean;
+}
+
+/** 同意の記録（利用規約・研究への協力。設計書 11.5） */
+export interface AccountInfo {
+  termsVersion: string | null;
+  termsAt: string | null;
+  researchConsent: boolean;
+  consentAt: string | null;
+  /** いま有効な利用規約の版 */
+  termsCurrent: string;
 }
 
 export interface ProgressEntry {
@@ -98,6 +119,8 @@ export interface AnswerEvent {
   ms: number;
   retry: boolean;
   clientAt: number;
+  /** 数学の乱数の種（6.4）。数学以外は付けない */
+  seed?: number;
 }
 
 export interface StoredSession {
@@ -109,11 +132,11 @@ export interface StoredSession {
   typedEnabled: boolean;
   savedAt: number;
   servedIds: string[];
-  retries: Array<{ itemId: string; dueAt: number; times: number; mode: Mode }>;
+  retries: Array<{ itemId: string; dueAt: number; times: number; mode: Mode; seed?: number }>;
   retryCount: Record<string, number>;
   extended: number;
   /** 中断時に表示していた問題（4.2 / V11） */
-  current?: { itemId: string; mode: Mode; retry: boolean } | null;
+  current?: { itemId: string; mode: Mode; retry: boolean; seed?: number } | null;
   records: Array<{
     itemId: string;
     mode: Mode;
@@ -149,7 +172,7 @@ export interface StudySettings {
   /** 答えの大きさ 0〜4 */
   aSize: number;
   /** 手書きの置き方。overlay=カードの下、left/right=広い画面で横に並べる */
-  canvasPosition: "overlay" | "left" | "right";
+  canvasPosition: "auto" | "overlay" | "left" | "right";
 }
 
 export interface SettingsPreset {

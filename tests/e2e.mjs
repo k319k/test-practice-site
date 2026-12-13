@@ -23,7 +23,20 @@ if (BASE.includes("localhost") || BASE.includes("127.0.0.1")) {
   }
 }
 
-const browser = await chromium.launch();
+
+/** 初回ログイン後の利用規約の同意（必須）。研究への協力は任意なので入れない */
+async function acceptConsent() {
+  try {
+    await page.waitForSelector("#consent", { timeout: 2500 });
+  } catch {
+    return;
+  }
+  await page.locator("#consent-terms").check();
+  await page.locator("#consent-accept").click();
+  await page.waitForSelector("#consent", { state: "detached" });
+}
+
+const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "ja-JP" });
 const page = await ctx.newPage();
 page.on("console", (m) => {
@@ -196,6 +209,7 @@ await page.waitForSelector(".code-input");
 await page.locator(".code-input").fill(devCode);
 await page.locator("#login-submit").click();
 await page.waitForTimeout(1500);
+await acceptConsent();
 await page.locator(".icon-btn:visible").last().click();
 await page.getByRole("tab", { name: "データ" }).click();
 check("login through demo code", (await page.locator(".sheet-link", { hasText: "ログアウト" }).count()) === 1);
@@ -236,6 +250,7 @@ await page.waitForSelector(".code-input");
 await page.locator(".code-input").fill(tCode);
 await page.locator("#login-submit").click();
 await page.waitForTimeout(1500);
+await acceptConsent();
 await openViaSettings("教員");
 await page.waitForSelector("text=閲覧の記録（監査ログ）", { timeout: 8000 });
 await page.waitForTimeout(800);

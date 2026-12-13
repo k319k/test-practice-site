@@ -1,5 +1,6 @@
 import { applyAnswer, modeForItem, normalizeReading, orientProblem, pickWeighted, computeWeight } from "./scoring";
 import { emptyState, Item, ItemState, QuestionMode } from "./types";
+import { genMath, mathChoices, newSeed, parseGen } from "./math";
 
 export interface Candidate {
   item: Item;
@@ -12,6 +13,8 @@ interface RetryEntry {
   times: number;
   /** 初回の解答で誤答したときの方式 */
   mode: QuestionMode;
+  /** 数学：誤答した問題の種。再出題では同じ種から同じ問題を作る（6.4） */
+  seed?: number;
 }
 
 export interface ServedProblem {
@@ -27,6 +30,16 @@ export interface ServedProblem {
   mode: QuestionMode;
   retry: boolean;
   index: number;
+  /** 数学：この問題の乱数の種（解答の記録に含めて送る。6.4） */
+  seed?: number;
+  /** 数学：正解を含む選択肢（種から並びも決まる） */
+  choices?: string[];
+  /** 数学：数値入力の判定に使う値（式を答える型は NaN） */
+  value?: number;
+  /** 数学：式を答える型か（選択肢のみ） */
+  mathKind?: "num" | "expr";
+  /** 数学：型の名前（「一次方程式」など。出題画面の見出し） */
+  label?: string;
 }
 
 export interface AnswerOutcome {
@@ -59,6 +72,7 @@ export class SetSession {
   private typedEnabled: boolean;
   private subject: string;
   private dir: "fwd" | "rev";
+  private hand = false;
   private lastId: string | null = null;
   /** 中断時に表示していた問題。復元後はこれをそのまま1問目に出す（4.2 / V11） */
   private restoredCurrent: ServedProblem | null = null;
@@ -73,7 +87,10 @@ export class SetSession {
     subject?: string;
     dir?: "fwd" | "rev";
     rng?: () => number;
+    /** 自作テスト：手書きで答えて自己採点する（6.5） */
+    hand?: boolean;
   }) {
+    this.hand = opts.hand ?? false;
     this.size = opts.size;
     this.candidates = new Map(opts.candidates.map((c) => [c.item.id, c]));
     this.allItems = opts.candidates.map((c) => c.item);
@@ -104,7 +121,7 @@ export class SetSession {
       const r = this.retries.splice(dueIdx, 1)[0];
       const c = this.candidates.get(r.itemId);
       if (c) {
-        const s = this.serve(c.item, r.mode, true, position);
+        const s = this.serve(c.item, r.mode, true, position, r.seed);
         this.served.push(s);
         this.lastId = c.item.id;
         this.lastServed = s;
@@ -122,7 +139,7 @@ export class SetSession {
         const c = this.candidates.get(r.itemId);
         if (c) {
           this.extended += 1;
-          const s = this.serve(c.item, r.mode, true, position);
+          const s = this.serve(c.item, r.mode, true, position, r.seed);
           this.served.push(s);
           this.lastId = c.item.id;
           this.lastServed = s;
@@ -174,6 +191,7 @@ export class SetSession {
           dueAt: problem.index + 2 + Math.floor(this.rng() * 3),
           times: times + 1,
           mode: problem.mode,
+          seed: problem.seed,
         });
         retryScheduled = true;
       }
@@ -185,8 +203,34 @@ export class SetSession {
     return { correct, nextState, retry: problem.retry, retryScheduled };
   }
 
-  /** 設計書 6.1 / 6.3: 向きを反映した1問を作る */
-  private serve(item: Item, mode: QuestionMode, retry: boolean, index: number): ServedProblem {
+  /**
+   * 設計書 6.1 / 6.3: 向きを反映した1問を作る。
+   * 数学（6.4）は gen から作り、seed が渡されれば（再出題・中断復帰）同じ問題を再現する。
+   */
+  private serve(item: Item, mode: QuestionMode, retry: boolean, index: number, seed?: number): ServedProblem {
+    if (item.gen) {
+      const tpl = parseGen(item.gen);
+      if (tpl) {
+        const sd = seed ?? newSeed(this.rng);
+        const g = genMath(tpl, sd);
+        // 式を答える型（因数分解など）は選択肢のみ（6.4）
+        const m: QuestionMode = g.kind === "expr" ? "choice" : mode;
+        return {
+          item,
+          prompt: g.prompt,
+          answer: g.answer,
+          answerPool: [],
+          mode: m,
+          retry,
+          index,
+          seed: sd,
+          choices: m === "choice" ? mathChoices(g, sd) : undefined,
+          value: g.value,
+          mathKind: g.kind,
+          label: g.name,
+        };
+      }
+    }
     const o = orientProblem(item, this.subject, this.dir, this.allItems);
     return {
       item,
@@ -201,6 +245,11 @@ export class SetSession {
   }
 
   private modeFor(state: ItemState): QuestionMode {
+    if (this.subject === "my") {
+      // 6.5: 自作テストは手書き(自己採点)にもできる。項目が少ないと選択肢が作れないので入力式にする
+      if (this.hand) return "writing";
+      if (this.allItems.length < 4) return "typed";
+    }
     return modeForItem(this.subject, this.dir, state.level, this.typedEnabled);
   }
 
@@ -213,18 +262,18 @@ export class SetSession {
       servedIndex: this.served.length,
       lastId: this.lastId,
       current: this.lastServed
-        ? { itemId: this.lastServed.item.id, mode: this.lastServed.mode, retry: this.lastServed.retry }
+        ? { itemId: this.lastServed.item.id, mode: this.lastServed.mode, retry: this.lastServed.retry, seed: this.lastServed.seed }
         : null,
     };
   }
 
   restore(s: {
     servedIds: string[];
-    retries: Array<{ itemId: string; dueAt: number; times: number; mode: QuestionMode }>;
+    retries: Array<{ itemId: string; dueAt: number; times: number; mode: QuestionMode; seed?: number }>;
     retryCount: Record<string, number>;
     extended: number;
     initialServed: number;
-    current?: { itemId: string; mode: QuestionMode; retry: boolean } | null;
+    current?: { itemId: string; mode: QuestionMode; retry: boolean; seed?: number } | null;
   }) {
     this.servedIds = new Set(s.servedIds);
     this.retries = s.retries.map((r) => ({ ...r }));
@@ -246,7 +295,7 @@ export class SetSession {
     if (s.current) {
       const c = this.candidates.get(s.current.itemId);
       if (c) {
-        this.restoredCurrent = this.serve(c.item, s.current.mode, s.current.retry, this.served.length + 1);
+        this.restoredCurrent = this.serve(c.item, s.current.mode, s.current.retry, this.served.length + 1, s.current.seed);
         this.lastId = c.item.id;
       }
     }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppData, AnswerEvent, Book, DailyLog, Direction, Notice, ProgressEntry, SettingsPreset, StudySettings, UserInfo } from "./lib/types";
+import { AccountInfo, AppData, AnswerEvent, Book, DailyLog, Direction, Notice, ProgressEntry, SettingsPreset, StudySettings, UserInfo } from "./lib/types";
 import {
   DEFAULT_PRESETS,
   adoptUser,
@@ -13,7 +13,7 @@ import {
   setProgress,
   clearLocalData,
 } from "./lib/store";
-import { api, ApiError } from "./lib/api";
+import { api, ApiError, hasSession } from "./lib/api";
 import { loadBooks } from "./lib/books";
 import { useChime, useInterval, useOnline } from "./lib/hooks";
 import { applyTheme, loadTheme, saveTheme, watchTheme, type ThemeMode } from "./lib/theme";
@@ -29,6 +29,9 @@ import { ProgressView } from "./views/ProgressView";
 import { DevicesView } from "./views/DevicesView";
 import { LoginView } from "./views/LoginView";
 import { TeacherView } from "./views/TeacherView";
+import { ConsentView } from "./views/ConsentView";
+import { MyTestsView } from "./views/MyTestsView";
+import { loadMyTests, MyTest, saveMyTests, toBook } from "./lib/myTests";
 import { RankingView } from "./views/RankingView";
 import { IconChart, IconDevices, IconHome, IconSettings, IconStar, IconTrophy, IconUser, IconX } from "./components/Icons";
 import { parsePath, routePath, routeTitle, type Route } from "./lib/routes";
@@ -47,10 +50,15 @@ export function App() {
   const [listFilter, setListFilter] = useState<"all" | "star" | "miss" | "miss2" | "master">("all");
   const [presetName, setPresetName] = useState("");
   const importRef = useRef<HTMLInputElement | null>(null);
-  const [books, setBooks] = useState<Book[]>([]);
+  const [serverBooks, setBooks] = useState<Book[]>([]);
+  // 自作テスト（この端末のみ。6.5）。ログイン中の利用者のものだけを教材に加える
+  const [myTests, setMyTests] = useState<MyTest[]>(() => loadMyTests());
   const [data, setData] = useState<AppData>(() => loadData());
   const [user, setUser] = useState<UserInfo | null>(null);
+  const myOwner = user?.id ?? "guest";
+  const books = useMemo<Book[]>(() => [...serverBooks, ...myTests.filter((t) => t.owner === myOwner).map(toBook)], [serverBooks, myTests, myOwner]);
   const [notices, setNotices] = useState<Notice[]>([]);
+  const [account, setAccount] = useState<AccountInfo | null>(null);
   // オフライン表示は「端末の回線」と「通信そのものが届かなかったか」の2つで決める。
   // 以前は 401/429/500 のような「応答が返ってきた失敗」でもオフラインにしていたため、
   // オンラインなのに「オフラインです（未送信 5件）」が出ていた（2026-12-12 再現）。
@@ -122,6 +130,7 @@ export function App() {
       const res = await api.bootstrap();
       setUser(res.user);
       setNotices(res.notices ?? []);
+      setAccount(res.account ?? null);
       setNetDown(false);
       // 取り込んだ教材（D1にだけある本）は、端末の静的データに無いので取りに行く（M1/M2）。
       // ただし教材APIはログイン必須。未ログインで叩くと 401 が冊数ぶん並ぶだけなので、
@@ -201,7 +210,7 @@ export function App() {
   const flush = useCallback(async () => {
     if (flushing.current) return;
     const events = data.queue;
-    if (events.length === 0) return;
+    if (events.length === 0 || !hasSession()) return;
     flushing.current = true;
     try {
       await api.sync(events);
@@ -226,7 +235,7 @@ export function App() {
   // 8.3: 画面を閉じるとき（タブを隠すとき）は keepalive で送る。
   // 端末側のキューは消さず、応答が返らない前提でそのまま残す。
   const flushKeepalive = useCallback(() => {
-    if (data.queue.length === 0) return;
+    if (data.queue.length === 0 || !hasSession()) return;
     void api.sync(data.queue, { keepalive: true }).catch(() => undefined);
   }, [data.queue]);
 
@@ -277,10 +286,11 @@ export function App() {
           sentence: it.sentence,
           // reading を省いた教材は、読み（prompt）をそのまま使う
           reading: it.reading ?? it.prompt,
+          gen: it.gen,
         },
         state: toEngineState(getProgress(data, book.id, String(it.no), dir), String(it.no)),
       }));
-      const session = new SetSession({ size, candidates, nowMs: now, typedEnabled, subject: book.subject, dir });
+      const session = new SetSession({ size, candidates, nowMs: now, typedEnabled, subject: book.subject, dir, hand: book.hand });
       mutate((d) => {
         d.lastBookId = book.id;
         d.settings.dir = dir;
@@ -312,10 +322,10 @@ export function App() {
     const allowedResume = s.itemIds && s.itemIds.length > 0 ? new Set(s.itemIds) : null;
     const poolResume = allowedResume ? book.items.filter((it) => allowedResume.has(String(it.no))) : book.items;
     const candidates = poolResume.map((it) => ({
-      item: { id: String(it.no), prompt: it.prompt, answer: it.answer, distractors: it.distractors, sentence: it.sentence, reading: it.reading ?? it.prompt },
+      item: { id: String(it.no), prompt: it.prompt, answer: it.answer, distractors: it.distractors, sentence: it.sentence, reading: it.reading ?? it.prompt, gen: it.gen },
       state: toEngineState(getProgress(data, book.id, String(it.no), s.dir), String(it.no)),
     }));
-    const session = new SetSession({ size: s.size, candidates, nowMs: Date.now(), typedEnabled: s.typedEnabled, subject: book.subject, dir: s.dir });
+    const session = new SetSession({ size: s.size, candidates, nowMs: Date.now(), typedEnabled: s.typedEnabled, subject: book.subject, dir: s.dir, hand: book.hand });
     session.restore({
       servedIds: s.servedIds,
       retries: s.retries,
@@ -364,10 +374,11 @@ export function App() {
           ms,
           retry: problem.retry,
           clientAt: Date.now(),
+          ...(problem.seed !== undefined ? { seed: problem.seed } : {}),
         };
         mutate((d) => {
           bumpDaily(d, ev);
-          enqueue(d, ev);
+          if (quiz.book.subject !== "my") enqueue(d, ev);
         });
         const rec = {
           itemId: problem.item.id,
@@ -400,11 +411,18 @@ export function App() {
         ms,
         retry: problem.retry,
         clientAt: Date.now(),
+        ...(problem.seed !== undefined ? { seed: problem.seed } : {}),
       };
+      // 6.4: 数学は誤答した種を状態に残す（正解したら消す）。サーバも同じ規則
+      const nextState =
+        problem.seed !== undefined
+          ? { ...outcome.nextState, errSeed: correct ? null : problem.retry ? state.errSeed ?? problem.seed : problem.seed }
+          : outcome.nextState;
       mutate((d) => {
-        setProgress(d, quiz.book.id, problem.item.id, quiz.dir, outcome.nextState);
+        setProgress(d, quiz.book.id, problem.item.id, quiz.dir, nextState);
         bumpDaily(d, ev);
-        enqueue(d, ev);
+        // 自作テストの記録は端末内だけ。サーバへは送らない（教材が無く拒否されるうえ、ランキング・集計に入れない。4.5）
+        if (quiz.book.subject !== "my") enqueue(d, ev);
       });
       const rec = {
         itemId: problem.item.id,
@@ -506,6 +524,7 @@ export function App() {
       /* オフラインでも端末側は消す */
     }
     setUser(null);
+    setAccount(null);
     const fresh = clearLocalData();
     setData(fresh);
     saveData(fresh, true);
@@ -563,6 +582,8 @@ export function App() {
   }, [route.name, quiz, result, go]);
 
   const me = user;
+  // 利用規約に同意するまでは学習画面へ進めない（研究への協力は任意。11.5）
+  const needConsent = !!me && !!account && account.termsVersion !== account.termsCurrent;
   // 行き先は1つの配列にまとめる。PC はヘッダー下のナビ、スマホは下タブが同じ配列を描く
   const links = useMemo(
     () => [
@@ -746,6 +767,11 @@ export function App() {
             ))}
           </nav>
           <div className="topbar-end">
+            {data.queue.length > 0 && (
+              <span className="sync-pending" role="status" title="端末に保存済みです。つながると自動で送ります">
+                同期待ち {data.queue.length}件（自動保存済み）
+              </span>
+            )}
             {me ? (
               <button
                 className="topbar-user"
@@ -795,6 +821,11 @@ export function App() {
             ))}
           </nav>
           <div className="sidenav-foot">
+            {data.queue.length > 0 && (
+              <span className="sync-pending" role="status" title="端末に保存済みです。つながると自動で送ります">
+                同期待ち {data.queue.length}件（自動保存済み）
+              </span>
+            )}
             {me ? (
               <button className="sidenav-user" title="アカウントと端末" onClick={() => navigate({ name: "devices" })}>
                 <IconUser size={16} />
@@ -823,6 +854,15 @@ export function App() {
       </aside>
 
       <main>
+        {needConsent && account ? (
+          <ConsentView
+            account={account}
+            userName={me?.name ?? ""}
+            onAccepted={(acc) => setAccount(acc)}
+            onLogout={() => void logout()}
+          />
+        ) : (
+        <>
         {route.name === "home" && (
           <HomeView
             books={books}
@@ -836,6 +876,10 @@ export function App() {
             onResume={resume}
             onNavigate={navigate}
             onDismissNotices={() => setNotices([])}
+            onMarkRead={(ids) => {
+              setNotices((ns) => ns.map((n) => (ids.includes(n.id) ? { ...n, read: true } : n)));
+              if (user) void api.markNoticesRead(ids).catch(() => undefined);
+            }}
           />
         )}
 
@@ -891,11 +935,37 @@ export function App() {
           />
         )}
 
+        {route.name === "mytests" && (
+          <MyTestsView
+            tests={myTests.filter((t) => t.owner === myOwner)}
+            allTests={myTests}
+            owner={myOwner}
+            onChange={(list) => {
+              setMyTests(list);
+              saveMyTests(list);
+            }}
+            onStart={(id) => navigate({ name: "setup", bookId: id })}
+            toast={showToast}
+          />
+        )}
+
         {route.name === "progress" && <ProgressView books={books} data={data} onOpenBook={(id) => navigate({ name: "setup", bookId: id })} />}
 
         {route.name === "devices" && (
           <DevicesView
             user={me}
+            account={account}
+            onAccountChange={setAccount}
+            onUserPatch={(patch) => setUser((u) => (u ? { ...u, ...patch } : u))}
+            onDeleted={() => {
+              setUser(null);
+              setAccount(null);
+              const fresh = clearLocalData();
+              setData(fresh);
+              saveData(fresh, true);
+              showToast("アカウントと学習記録を削除しました");
+              go({ name: "home" }, true);
+            }}
             data={data}
             online={online}
             onClearLocal={() => {
@@ -924,10 +994,12 @@ export function App() {
           />
         )}
 
-        {route.name === "teacher" && <TeacherView />}
+        {route.name === "teacher" && <TeacherView role={me?.role ?? "student"} />}
 
         {route.name === "ranking" && (
           <RankingView online={online} user={me} localDaily={data.daily} onBack={() => navigate({ name: "home" })} />
+        )}
+        </>
         )}
       </main>
 
@@ -1002,7 +1074,7 @@ export function App() {
               <div className="set-list">
                 <SetRow
                   title="手書きキャンバス"
-                  note="指やペンで書いてから採点します"
+                  note="漢字は書いてから自己採点、数学は計算用のメモ（採点しません）"
                   pressed={data.settings.showCanvas}
                   onPress={() => updateSetting("showCanvas", !data.settings.showCanvas)}
                 />
@@ -1106,6 +1178,7 @@ export function App() {
                   <div className="seg mini" role="group" aria-label="手書きの置き方">
                     {(
                       [
+                        { id: "auto" as const, label: "自動" },
                         { id: "overlay" as const, label: "カードの下" },
                         { id: "left" as const, label: "左パネル" },
                         { id: "right" as const, label: "右パネル" },
@@ -1116,7 +1189,7 @@ export function App() {
                       </button>
                     ))}
                   </div>
-                  <span className="tiny muted">左・右パネルは広い画面のときだけ横に並びます</span>
+                  <span className="tiny muted">自動は、数学の計算メモを広い画面で右に並べます（漢字はカードの下）。左・右パネルは広い画面のときだけ横に並びます</span>
                 </div>
                 <div className="set-row col">
                   <span className="set-row-title">答えの文字サイズ</span>

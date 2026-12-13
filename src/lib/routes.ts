@@ -11,7 +11,8 @@ export type RouteName =
   | "devices"
   | "login"
   | "teacher"
-  | "ranking";
+  | "ranking"
+  | "mytests";
 
 export interface Route {
   name: RouteName;
@@ -28,6 +29,7 @@ const PATHS: Record<RouteName, string> = {
   login: "/login",
   teacher: "/teacher",
   ranking: "/ranking",
+  mytests: "/my",
 };
 
 const TITLES: Record<RouteName, string | null> = {
@@ -40,6 +42,7 @@ const TITLES: Record<RouteName, string | null> = {
   login: "ログイン",
   teacher: "教員",
   ranking: "ランキング",
+  mytests: "自作テスト",
 };
 
 /** 画面から URL を作る。セット設定の教材はクエリに載せる */
@@ -69,6 +72,8 @@ export function parsePath(pathname: string, search = ""): Route {
       return { name: "teacher" };
     case "/ranking":
       return { name: "ranking" };
+    case "/my":
+      return { name: "mytests" };
     // 出題中・結果は端末の状態が要る。直接開いたときはホームへ
     case "/quiz":
     case "/result":

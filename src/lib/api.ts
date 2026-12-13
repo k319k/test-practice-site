@@ -1,4 +1,4 @@
-import { AnswerEvent, Book, Notice, ProgressEntry, ServerDaily, UserInfo, DeviceInfo } from "./types";
+import { AccountInfo, AnswerEvent, Book, Notice, ProgressEntry, ServerDaily, UserInfo, DeviceInfo } from "./types";
 
 export interface DiffSummary {
   added: number;
@@ -20,6 +20,8 @@ export class ApiError extends Error {
 }
 
 let csrf: string | null = null;
+/** ログイン済み（CSRFトークン取得済み）か。起動直後の送信を避けるために使う */
+export const hasSession = () => csrf !== null;
 
 async function call<T>(path: string, init?: Omit<RequestInit, "body"> & { body?: unknown; timeoutMs?: number }): Promise<T> {
   const controller = new AbortController();
@@ -56,6 +58,8 @@ export interface BootstrapResponse {
   settings: { typedEnabledDefault: boolean };
   books: Array<{ id: string; subject: string; title: string; version: number; itemCount: number; note?: string }>;
   notices: Notice[];
+  /** ログイン時のみ。同意の状態 */
+  account?: AccountInfo | null;
   devices: DeviceInfo[];
   progress?: Array<{ k: string; v: Array<number | string | null> }>;
   daily?: ServerDaily[];
@@ -140,4 +144,52 @@ export const api = {
   async audit(limit = 100): Promise<{ entries: Array<{ id: string; action: string; targetId: string | null; actor: string; createdAt: string }> }> {
     return call(`/api/audit?limit=${limit}`);
   },
+
+  /** ニックネーム・ランキング参加・同意（設計書 4.5 / 11.5）。渡した項目だけ変える */
+  async updateMe(body: { nickname?: string | null; rankOptIn?: boolean; researchConsent?: boolean; termsVersion?: string }): Promise<{ nickname: string | null; rankOptIn: boolean; account: AccountInfo }> {
+    return call("/api/me", { method: "POST", body });
+  },
+
+  /** アカウントと学習記録をすぐに削除する（11.7）。確認語「削除」が要る */
+  async deleteMe(): Promise<{ deleted: boolean }> {
+    const r = await call<{ deleted: boolean }>("/api/me", { method: "DELETE", body: { confirm: "削除" } });
+    csrf = null;
+    return r;
+  },
+
+  /** お知らせを既読にする */
+  async markNoticesRead(ids: string[]): Promise<{ marked: number }> {
+    return call("/api/notices/read", { method: "POST", body: { ids } });
+  },
+
+  /** お知らせの配信管理（教員・管理者） */
+  async createNotice(body: { title?: string; body: string; importance: "normal" | "important" }): Promise<{ id: string }> {
+    return call("/api/teacher/notices", { method: "POST", body });
+  },
+  async updateNotice(id: string, body: { title?: string; body: string; importance: "normal" | "important" }): Promise<{ updated: boolean }> {
+    return call(`/api/teacher/notices/${encodeURIComponent(id)}`, { method: "PUT", body });
+  },
+  async deleteNotice(id: string): Promise<{ deleted: boolean }> {
+    return call(`/api/teacher/notices/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  /** クラスの集計（個人は含まない。9.1） */
+  async classAnalytics(): Promise<{ classes: ClassSummary[] }> {
+    return call("/api/analytics/class");
+  },
+
+  /** 研究用データの書き出し（管理者のみ。仮名化済み・同意者のみ。11.5） */
+  async exportResearch(format: "json" | "csv"): Promise<{ format: string; participants: number; daily?: unknown[]; items?: unknown[]; dailyCsv?: string; itemsCsv?: string }> {
+    return call("/api/export/research", { method: "POST", body: { format } });
+  },
 };
+
+export interface ClassSummary {
+  grade: string | null;
+  klass: string;
+  students: number;
+  activeWeek: number;
+  inactiveWeek: number;
+  answersWeek: number;
+  weakItems: Array<{ bookId: string; itemId: string; prompt: string; subject: string; title: string; asked: number; wrongRate: number }>;
+}

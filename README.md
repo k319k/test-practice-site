@@ -23,6 +23,15 @@ scripts/retention.mjs 保管期間の削除
 scripts/migrate-legacy.mjs 旧サイトの進捗の対応づけ
 ```
 
+## 追加機能（第7版対応の統合）
+- 同意画面（規約は必須・研究協力は任意）／ランキング参加・ニックネーム／アカウント即時削除（端末画面）
+- お知らせ（重要・未読・既読の保存）、同期待ち件数の表示
+- 数学：分野（中学・1A・2B・3C）で選ぶ／何も選ばない状態が初期値／シード固定の再出題／計算メモ
+- 手書きキャンバス（ResizeObserver）／自作テスト（絵文字パレットと重複防止。端末内のみ保存）
+- 教員画面：クラス集計・誤答ランキング・お知らせ管理、管理者のみ研究用データ書き出し
+- API は `docs/api.md`。ローカル確認は Node 24 以上が必要。`.env` に `DEMO_EMAILS` と `RESEARCH_PID_KEY` を置く。
+- テスト：`npx vitest run`、`node tests/api.mjs`、`tests/e2e.mjs`、`tests/e2e-new.mjs`、`tests/desktop.mjs`（開発サーバ起動・seed 後）
+
 ## 開発
 
 ```sh

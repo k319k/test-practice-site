@@ -5,6 +5,7 @@ import { QuizState } from "../lib/quizTypes";
 import { buildChoices } from "../engine/session";
 import { normalizeReading, normalizeWord, parseNumberLoose } from "../engine/scoring";
 import { dirLabel } from "../lib/quiz";
+import { HandCanvas, HandCanvasHandle } from "../components/HandCanvas";
 
 interface Props {
   quiz: QuizState;
@@ -138,13 +139,15 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
 
   const choices = useMemo(() => {
     if (!problem || problem.mode !== "choice") return [];
+    // 数学は問題を作ったときに正解と誤りの選択肢が決まっている（種から再現できる。6.4）
+    if (problem.choices) return problem.choices;
     // 向きに合わせた問い・正解・候補を使う（設計書 6.1 の日→英は英語の見出し語から選ぶ）
     return buildChoices(
       { id: problem.item.id, prompt: problem.prompt, answer: problem.answer, distractors: problem.distractors },
       problem.answerPool,
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [problem?.item.id, problem?.mode, problem?.answer]);
+  }, [problem?.item.id, problem?.mode, problem?.answer, problem?.seed, problem?.index]);
 
   const answered = phase.kind === "feedback";
 
@@ -157,7 +160,11 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
     if (problem.mode === "choice") {
       correct = raw === problem.answer;
     } else if (problem.mode === "typed") {
-      if (subject === "english") correct = normalizeWord(raw) === normalizeWord(problem.answer);
+      if (problem.value !== undefined && Number.isFinite(problem.value)) {
+        // 数学（6.4）：分数・小数の同値を許す
+        const a = parseNumberLoose(raw);
+        correct = a !== null && Math.abs(a - problem.value) <= 1e-6 * Math.max(1, Math.abs(problem.value));
+      } else if (subject === "english") correct = normalizeWord(raw) === normalizeWord(problem.answer);
       else if (subject === "kanji" && quiz.dir === "rev") correct = normalizeReading(raw) === normalizeReading(problem.answer);
       else {
         const a = parseNumberLoose(raw);
@@ -264,6 +271,12 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
   });
 
   const promptParts = splitPrompt(problem.prompt);
+  // 数学は計算用の手書きメモを出せる（6.4）。置き方が「自動」のとき、広い画面では右に並べる
+  const isMath = problem.seed !== undefined;
+  const showScratch = isMath && settings.showCanvas;
+  const wide = typeof window !== "undefined" && window.matchMedia?.("(min-width: 900px)").matches;
+  const position = settings.canvasPosition === "auto" ? (isMath && wide ? "right" : "overlay") : settings.canvasPosition;
+  const sideClass = (problem.mode === "writing" || showScratch) && position !== "overlay" ? ` side-${position}` : "";
   const isLast = quiz.session.servedCount >= total && quiz.session.pendingRetries === 0;
 
   return (
@@ -277,7 +290,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
         <div className="quiz-top-main">
           <div className="quiz-meta">
             <span className="quiz-dir">
-              {dirLabel(subject, quiz.dir)}
+              {problem.label ?? dirLabel(subject, quiz.dir)}
               {problem.retry && <span className="chip retry">復習</span>}
             </span>
             <span className="quiz-count num">{Math.min(counted + 1, total)}/{total}</span>
@@ -304,7 +317,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
         </button>
       </div>
 
-      <div className={`quiz-body${problem.mode === "writing" && settings.canvasPosition !== "overlay" ? ` side-${settings.canvasPosition}` : ""}`}>
+      <div className={`quiz-body${sideClass}${isMath && showScratch ? " has-scratch" : ""}`}>
       <div className="prompt-block">
         <h2
           className="prompt"
@@ -375,7 +388,8 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
             onKeyDown={(e) => e.key === "Enter" && submitTyped()}
             disabled={answered}
             aria-label="答えを入力"
-            placeholder="答え"
+            placeholder={problem.value !== undefined ? "整数・小数・分数（例 3/4）" : "答え"}
+            inputMode={problem.value !== undefined ? "text" : undefined}
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
@@ -399,6 +413,9 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
       )}
       {micNote && <p className="tiny muted mic-note">{micNote}</p>}
 
+      {/* ── 計算メモ（数学。採点しない） ── */}
+      {showScratch && <ScratchPad resetKey={`${problem.item.id}:${problem.index}:${problem.seed}`} />}
+
       {/* ── 書き込み型（自己採点） ── */}
       {problem.mode === "writing" && (
         <WritingPad
@@ -406,6 +423,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
           value={selfScore}
           revealed={revealed}
           showCanvas={settings.showCanvas}
+          resetKey={`${problem.item.id}:${problem.index}`}
           onReveal={() => setRevealed(true)}
           onScore={submitWriting}
         />
@@ -493,6 +511,7 @@ function WritingPad({
   value,
   revealed,
   showCanvas,
+  resetKey,
   onReveal,
   onScore,
 }: {
@@ -500,81 +519,56 @@ function WritingPad({
   value: "ok" | "triangle" | "ng" | null;
   revealed: boolean;
   showCanvas: boolean;
+  resetKey: string;
   onReveal: () => void;
   onScore: (v: "ok" | "triangle" | "ng") => void;
 }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const drawing = useRef(false);
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.lineWidth = 3.2;
-    ctx.lineCap = "round";
-    ctx.strokeStyle = "#17242b";
-    ctx.fillStyle = "#fffdf8";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-  }, []);
-  const pos = (e: React.PointerEvent) => {
-    const c = canvasRef.current!;
-    const r = c.getBoundingClientRect();
-    return { x: ((e.clientX - r.left) / r.width) * c.width, y: ((e.clientY - r.top) / r.height) * c.height };
-  };
+  const canvas = useRef<HandCanvasHandle | null>(null);
   return (
     <div className="write-pad">
-      {showCanvas && <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 12, marginTop: 18 }}>
-        <canvas
-          ref={canvasRef}
-          className={`write-canvas${value || disabled ? " is-scored" : ""}`}
-          width={640}
-          height={440}
-          style={{
-            width: "100%",
-            maxWidth: 480,
-            aspectRatio: "4 / 3",
-            border: "1px solid var(--rule-strong)",
-            borderRadius: 3,
-            background:
-              "linear-gradient(to right, transparent calc(50% - 0.5px), rgba(194,64,42,.25) 50%, transparent calc(50% + 0.5px)), #fffdf8",
-            touchAction: "none",
-            cursor: disabled ? "default" : "crosshair",
-            margin: "0 auto",
-            display: "block",
-          }}
-          onPointerDown={(e) => {
-            if (disabled) return;
-            drawing.current = true;
-            const ctx = canvasRef.current!.getContext("2d")!;
-            const p = pos(e);
-            ctx.beginPath();
-            ctx.moveTo(p.x, p.y);
-          }}
-          onPointerMove={(e) => {
-            if (!drawing.current || disabled) return;
-            const ctx = canvasRef.current!.getContext("2d")!;
-            const p = pos(e);
-            ctx.lineTo(p.x, p.y);
-            ctx.stroke();
-          }}
-          onPointerUp={() => (drawing.current = false)}
-          onPointerLeave={() => (drawing.current = false)}
-          aria-label="手書きキャンバス"
-        />
-      </div>}
+      {showCanvas && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 12, marginTop: 18 }}>
+          <HandCanvas
+            ref={canvas}
+            className={`write-canvas${value || disabled ? " is-scored" : ""}`}
+            variant="kanji"
+            ariaLabel="手書きキャンバス"
+            disabled={disabled}
+            resetKey={resetKey}
+          />
+        </div>
+      )}
       {!revealed ? (
         <div className="write-actions">
-          {showCanvas && <button className="btn ghost write-clear" disabled={disabled} onClick={() => { const c = canvasRef.current!; c.getContext("2d")!.fillStyle = "#fffdf8"; c.getContext("2d")!.fillRect(0, 0, c.width, c.height); }}>消す</button>}
+          {showCanvas && <button className="btn ghost write-clear" disabled={disabled} onClick={() => canvas.current?.clear()}>消す</button>}
           <button className="btn primary write-reveal" disabled={disabled} onClick={onReveal}>正解を見る</button>
         </div>
       ) : disabled ? null : (
         <div className="write-actions is-scoring">
-          {showCanvas && <button className="btn ghost write-clear" disabled={disabled} onClick={() => { const c = canvasRef.current!; c.getContext("2d")!.fillStyle = "#fffdf8"; c.getContext("2d")!.fillRect(0, 0, c.width, c.height); }}>消す</button>}
+          {showCanvas && <button className="btn ghost write-clear" disabled={disabled} onClick={() => canvas.current?.clear()}>消す</button>}
           <button className={`btn write-score ng ${value === "ng" ? "on" : "ghost"}`} disabled={disabled} onClick={() => onScore("ng")} aria-label="× 書けない">× 書けない</button>
           <button className={`btn write-score mid ${value === "triangle" ? "on" : "ghost"}`} disabled={disabled} onClick={() => onScore("triangle")} aria-label="△ あやふや">△ あやふや</button>
           <button className={`btn write-score ok ${value === "ok" ? "on" : "ghost"}`} disabled={disabled} onClick={() => onScore("ok")} aria-label="○ 書けた">○ 書けた</button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** 計算用のメモ（数学・6.4）。採点には使わない。問題が変わると白紙に戻る */
+function ScratchPad({ resetKey }: { resetKey: string }) {
+  const canvas = useRef<HandCanvasHandle | null>(null);
+  return (
+    <div className="write-pad scratch-pad">
+      <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8, marginTop: 14 }}>
+        <div className="scratch-head">
+          <span className="label">計算メモ</span>
+          <button className="btn-link small" onClick={() => canvas.current?.clear()}>
+            消す
+          </button>
+        </div>
+        <HandCanvas ref={canvas} className="scratch-canvas" variant="memo" ariaLabel="計算用の手書きメモ（採点しません）" disabled={false} resetKey={resetKey} />
+      </div>
     </div>
   );
 }

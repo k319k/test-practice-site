@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS users (
   rank_opt_in INTEGER NOT NULL DEFAULT 0,
   research_consent INTEGER NOT NULL DEFAULT 0,
   consent_at TEXT,
+  terms_version TEXT,                          -- 利用規約に同意した版
+  terms_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
@@ -125,7 +127,17 @@ CREATE TABLE IF NOT EXISTS notices (
   audience TEXT NOT NULL DEFAULT 'all',
   created_by TEXT,
   author TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  importance TEXT NOT NULL DEFAULT 'normal',   -- normal | important
+  title TEXT,
+  updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS notice_reads (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  notice_id TEXT NOT NULL REFERENCES notices(id) ON DELETE CASCADE,
+  read_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, notice_id)
 );
 
 CREATE TABLE IF NOT EXISTS audit_log (

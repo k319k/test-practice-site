@@ -38,7 +38,7 @@ const WIDTHS = [
   { w: 320, kind: "tab" },
 ];
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 
 for (const { w, kind } of WIDTHS) {
   const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, locale: "ja-JP" });

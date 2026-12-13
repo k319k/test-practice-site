@@ -5,6 +5,7 @@ import { canTouchClaim } from "./claims";
 import { assertSafeTables, retentionPlan } from "./retention";
 import { decideRosterLink } from "./roster";
 import { deviceNameFromUA } from "./device";
+import { TERMS_VERSION, checkNickname, checkNotice, pseudonymId, toCsv } from "./account";
 export interface Env {
   DB: D1Database;
   ASSETS?: Fetcher;
@@ -16,6 +17,8 @@ export interface Env {
   SCHOOL_DOMAIN?: string;
   GOOGLE_JWKS_URL?: string;
   ENVIRONMENT?: string;
+  /** 研究用の仮名ID(pid)を計算する秘密鍵（11.5）。別管理。未設定なら書き出しを拒否する */
+  RESEARCH_PID_KEY?: string;
 }
 
 const MAX_BODY = 256 * 1024;
@@ -69,6 +72,17 @@ const fail = (code: string, message: string, status = 400, extra: ExtraHeaders =
   });
 
 const nowISO = () => new Date().toISOString();
+
+/** お知らせを画面に返す形へ。importance は normal / important のどちらか。 */
+const noticeOut = (n: Record<string, unknown>) => ({
+  id: n.id,
+  title: (n.title as string | null) ?? null,
+  body: n.body,
+  importance: n.importance === "important" ? "important" : "normal",
+  author: n.author,
+  createdAt: n.created_at,
+  read: Number(n.is_read) === 1,
+});
 const uuid = () => crypto.randomUUID();
 
 async function sha256(s: string): Promise<string> {
@@ -238,6 +252,12 @@ function validateEvents(body: unknown): Validation {
     if (typeof v.retry !== "boolean") return { ok: false, message: "retry が不正です" };
     if (typeof v.ms !== "number" || !Number.isFinite(v.ms) || v.ms < 0) return { ok: false, message: "ms が不正です" };
     if (typeof v.clientAt !== "number" || !Number.isFinite(v.clientAt)) return { ok: false, message: "clientAt が不正です" };
+    // 6.4: 数学の出題の乱数の種。誤答した種を err_seed に残す（無い解答は null）
+    let seed: number | null = null;
+    if (v.seed !== undefined && v.seed !== null) {
+      if (typeof v.seed !== "number" || !Number.isInteger(v.seed) || v.seed < 0 || v.seed > 0xffffffff) return { ok: false, message: "seed が不正です" };
+      seed = v.seed;
+    }
     // 5分を超えて未来ならサーバ時刻、30日より古いものは拒否
     let clientAt = v.clientAt;
     if (clientAt > now + 5 * 60_000) clientAt = now;
@@ -252,6 +272,7 @@ function validateEvents(body: unknown): Validation {
       retry: v.retry,
       ms: Math.min(60_000, v.ms),
       clientAt,
+      seed,
     });
   }
   return { ok: true, value: out };
@@ -268,6 +289,8 @@ interface EventRow {
   retry: boolean;
   ms: number;
   clientAt: number;
+  /** 数学の乱数の種（6.4）。数学以外は null */
+  seed?: number | null;
 }
 
 interface StateRow {
@@ -380,6 +403,8 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
       // 連打は記録しない（daily_log の discarded のみ）
     } else if (ev.retry) {
       state.lastAsked = ev.clientAt;
+      // 復習で正解したら、誤答の種は役目を終える
+      if (ev.correct) state.errSeed = null;
     } else if (state.lastAsked !== null && ev.clientAt <= state.lastAsked) {
       // 古いイベントは回数だけ加算し、状態は巻き戻さない
       state.asked += 1;
@@ -387,7 +412,8 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
     } else {
       const next = applyAnswer({ state, mode: ev.mode, correct: ev.correct, ms, isRetry: false, ignoreTime: suspicious }, ev.clientAt);
       Object.assign(state, next);
-      if (!ev.correct) state.errSeed = state.errSeed ?? null;
+      // 6.4: 誤答した種を残す。正解したら消す
+      state.errSeed = ev.correct ? null : ev.seed ?? state.errSeed ?? null;
     }
     states.set(key, state);
     touched.set(key, { itemId: ev.itemId, dir: ev.dir, state, clientAt: ev.clientAt });
@@ -658,12 +684,29 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const books = await env.DB.prepare("SELECT id, subject, title, version, note, item_count FROM books ORDER BY subject, title").all();
     // 同じ本文は新しい1件だけにまとめる（過去の重複した通知を画面に出さない）
     const notices = await env.DB.prepare(
-      `SELECT id, body, author, created_at FROM notices n
+      `SELECT id, body, title, importance, author, created_at,
+              CASE WHEN ? IS NOT NULL AND EXISTS (SELECT 1 FROM notice_reads r WHERE r.user_id = ? AND r.notice_id = n.id) THEN 1 ELSE 0 END AS is_read
+         FROM notices n
         WHERE NOT EXISTS (
           SELECT 1 FROM notices m WHERE m.body = n.body AND m.created_at > n.created_at
         )
-        ORDER BY created_at DESC LIMIT 5`,
-    ).all();
+        ORDER BY (importance = 'important') DESC, created_at DESC LIMIT 8`,
+    )
+      .bind(session?.user.id ?? null, session?.user.id ?? null)
+      .all();
+    let account: Record<string, unknown> | null = null;
+    if (session) {
+      const a = await env.DB.prepare("SELECT terms_version, terms_at, research_consent, consent_at, school_no FROM users WHERE id = ?")
+        .bind(session.user.id)
+        .first<Record<string, unknown>>();
+      account = {
+        termsVersion: a?.terms_version ?? null,
+        termsAt: a?.terms_at ?? null,
+        researchConsent: Number(a?.research_consent) === 1,
+        consentAt: a?.consent_at ?? null,
+        termsCurrent: TERMS_VERSION,
+      };
+    }
     let progress: Array<{ k: string; v: Array<number | string | null> }> = [];
     let daily: Array<Record<string, unknown>> = [];
     let devices: unknown[] = [];
@@ -737,7 +780,8 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
           itemCount: b.item_count,
           note: b.note ?? undefined,
         })),
-        notices: notices.results.map((n: Record<string, unknown>) => ({ id: n.id, body: n.body, author: n.author, createdAt: n.created_at })),
+        notices: notices.results.map(noticeOut),
+        account,
         devices,
         progress,
         daily,
@@ -1198,9 +1242,202 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   // ── GET /api/notices ──
   if (path === "/api/notices" && method === "GET") {
     if (!(await rateLimit(env, `notices:${bucketOf(req, session)}`, 10, 60))) return fail("rate_limited", "回数が多すぎます", 429);
-    const rows = await env.DB.prepare("SELECT id, body, author, created_at FROM notices ORDER BY created_at DESC LIMIT 10").all();
-    return json({ notices: rows.results.map((n: Record<string, unknown>) => ({ id: n.id, body: n.body, author: n.author, createdAt: n.created_at })) });
+    // 教員・管理者は管理画面のために全件（50件まで）、それ以外は直近10件。重要なものを先に出す。
+    const isStaff = session?.user.role === "teacher" || session?.user.role === "admin";
+    const rows = await env.DB.prepare(
+      `SELECT n.id, n.body, n.title, n.importance, n.author, n.created_at,
+              CASE WHEN ? IS NOT NULL AND EXISTS (SELECT 1 FROM notice_reads r WHERE r.user_id = ? AND r.notice_id = n.id) THEN 1 ELSE 0 END AS is_read
+         FROM notices n ORDER BY (n.importance = 'important') DESC, n.created_at DESC LIMIT ?`,
+    )
+      .bind(session?.user.id ?? null, session?.user.id ?? null, isStaff ? 50 : 10)
+      .all();
+    return json({ notices: rows.results.map(noticeOut) });
   }
+
+  // ── POST /api/notices/read （既読にする。自分の既読だけ）──
+  if (path === "/api/notices/read" && method === "POST") {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    if (!csrfOk(req, session)) return fail("csrf", "CSRFトークンが一致しません", 403);
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (!(await rateLimit(env, `notices-read:${session.user.id}`, 30, 60))) return fail("rate_limited", "回数が多すぎます", 429);
+    const body = (await req.json().catch(() => null)) as { ids?: unknown } | null;
+    const ids = Array.isArray(body?.ids) ? body!.ids.filter((x): x is string => typeof x === "string" && x.length <= 64).slice(0, 20) : [];
+    if (ids.length === 0) return json({ marked: 0 });
+    await env.DB.batch(
+      ids.map((id) =>
+        env.DB.prepare("INSERT OR IGNORE INTO notice_reads (user_id, notice_id, read_at) SELECT ?, id, ? FROM notices WHERE id = ?").bind(session.user.id, nowISO(), id),
+      ),
+    );
+    return json({ marked: ids.length });
+  }
+
+  // ── POST /api/teacher/notices ・ PUT/DELETE /api/teacher/notices/:id （お知らせの配信管理。教員・管理者）──
+  if (path === "/api/teacher/notices" || path.startsWith("/api/teacher/notices/")) {
+    if (method !== "POST" && method !== "PUT" && method !== "DELETE") return fail("not_found", "エンドポイントがありません", 404);
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    if (!csrfOk(req, session)) return fail("csrf", "CSRFトークンが一致しません", 403);
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (session.user.role !== "teacher" && session.user.role !== "admin") return fail("forbidden", "教員権限が必要です", 403);
+    if (!(await rateLimit(env, `notices-admin:${session.user.id}`, 10, 60))) return fail("rate_limited", "回数が多すぎます", 429);
+    const author = session.user.nickname ?? session.user.name ?? "教員";
+    const audit = (action: string, target: string | null) =>
+      env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)").bind(uuid(), session.user.id, action, target, nowISO()).run();
+    if (path === "/api/teacher/notices") {
+      if (method !== "POST") return fail("not_found", "エンドポイントがありません", 404);
+      const v = checkNotice(await req.json().catch(() => null));
+      if (!v.ok) return fail("invalid", v.message, 400);
+      const id = uuid();
+      await env.DB.prepare("INSERT INTO notices (id, body, title, importance, audience, created_by, author, created_at) VALUES (?,?,?,?,?,?,?,?)")
+        .bind(id, v.body, v.title, v.importance, "all", session.user.id, author, nowISO())
+        .run();
+      await audit("notice_create", id);
+      return json({ id });
+    }
+    const id = decodeURIComponent(path.slice("/api/teacher/notices/".length));
+    const found = await env.DB.prepare("SELECT id, created_by FROM notices WHERE id = ?").bind(id).first<{ id: string; created_by: string | null }>();
+    if (!found) return fail("not_found", "お知らせが見つかりません", 404);
+    // 他の教員が書いたものは管理者だけが直せる（自分の分だけ編集・削除）
+    if (session.user.role !== "admin" && found.created_by !== session.user.id) return fail("forbidden", "自分が作成したお知らせだけ変更できます", 403);
+    if (method === "PUT") {
+      const v = checkNotice(await req.json().catch(() => null));
+      if (!v.ok) return fail("invalid", v.message, 400);
+      await env.DB.prepare("UPDATE notices SET body=?, title=?, importance=?, updated_at=? WHERE id=?").bind(v.body, v.title, v.importance, nowISO(), id).run();
+      await audit("notice_update", id);
+      return json({ updated: true });
+    }
+    await env.DB.prepare("DELETE FROM notices WHERE id = ?").bind(id).run();
+    await audit("notice_delete", id);
+    return json({ deleted: true });
+  }
+
+  // ── POST /api/me （ニックネーム・ランキング参加・同意）／ DELETE /api/me （アカウントの即時削除）──
+  if (path === "/api/me" && (method === "POST" || method === "DELETE")) {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    if (!csrfOk(req, session)) return fail("csrf", "CSRFトークンが一致しません", 403);
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (!(await rateLimit(env, `me:${session.user.id}`, 20, 60))) return fail("rate_limited", "回数が多すぎます", 429);
+    const me = await env.DB.prepare("SELECT id, name, school_no, status, role, nickname, rank_opt_in FROM users WHERE id = ?")
+      .bind(session.user.id)
+      .first<Record<string, unknown>>();
+    if (!me) return fail("not_found", "利用者が見つかりません", 404);
+    const body = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+
+    if (method === "DELETE") {
+      // 11.7: 利用者単位で一括削除。取り消せないので、画面と同じ「削除」の入力を必須にする。
+      if (body.confirm !== "削除") return fail("invalid", "確認のため「削除」と入力してください", 400);
+      if (me.role !== "student") return fail("forbidden", "教員・管理者のアカウントはここから削除できません", 403);
+      const id = session.user.id;
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM notice_reads WHERE user_id=?").bind(id),
+        env.DB.prepare("DELETE FROM sync_events WHERE user_id=?").bind(id),
+        env.DB.prepare("DELETE FROM item_state WHERE user_id=?").bind(id),
+        env.DB.prepare("DELETE FROM daily_log WHERE user_id=?").bind(id),
+        env.DB.prepare("DELETE FROM email_auth WHERE user_id=?").bind(id),
+        env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(id),
+        env.DB.prepare("DELETE FROM users WHERE id=?").bind(id),
+        // 削除した事実だけを残す（誰かは残さない）
+        env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)").bind(uuid(), null, "account_delete", null, nowISO()),
+      ]);
+      return json({ deleted: true }, 200, { "set-cookie": [clearCookie(req, sessionCookieName(req)), clearCookie(req, csrfCookieName(req))] });
+    }
+
+    const sets: string[] = [];
+    const vals: unknown[] = [];
+    let nickname = (me.nickname as string | null) ?? null;
+    if (body.nickname !== undefined) {
+      if (body.nickname === null || body.nickname === "") {
+        nickname = null;
+      } else {
+        const c = checkNickname(body.nickname, { name: me.name as string | null, schoolNo: me.school_no as string | null });
+        if (!c.ok) return fail("invalid_nickname", c.message, 400);
+        nickname = c.value;
+      }
+      sets.push("nickname=?");
+      vals.push(nickname);
+    }
+    if (body.rankOptIn !== undefined) {
+      if (typeof body.rankOptIn !== "boolean") return fail("invalid", "rankOptIn が不正です", 400);
+      // 4.5 / 10.3: 仮アカウントはランキングの対象外。参加にはニックネームが要る。
+      if (body.rankOptIn && me.status !== "active") return fail("provisional", "仮アカウントはランキングに参加できません。学校のChromebookで「自分です」を選んでください", 403);
+      if (body.rankOptIn && !nickname) return fail("nickname_required", "先にニックネームを決めてください", 400);
+      sets.push("rank_opt_in=?");
+      vals.push(body.rankOptIn ? 1 : 0);
+    } else if (body.nickname !== undefined && nickname === null && Number(me.rank_opt_in) === 1) {
+      // ニックネームを消したら参加も外す（名前なしで載せない）
+      sets.push("rank_opt_in=0");
+    }
+    if (body.researchConsent !== undefined) {
+      if (typeof body.researchConsent !== "boolean") return fail("invalid", "researchConsent が不正です", 400);
+      sets.push("research_consent=?", "consent_at=?");
+      vals.push(body.researchConsent ? 1 : 0, nowISO());
+    }
+    if (body.termsVersion !== undefined) {
+      if (body.termsVersion !== TERMS_VERSION) return fail("invalid", "利用規約の版が古いか不正です。画面を読み込み直してください", 400);
+      sets.push("terms_version=?", "terms_at=?");
+      vals.push(TERMS_VERSION, nowISO());
+    }
+    if (sets.length === 0) return fail("invalid", "変更する項目がありません", 400);
+    await env.DB.prepare(`UPDATE users SET ${sets.join(", ")} WHERE id=?`).bind(...vals, session.user.id).run();
+    const after = await env.DB.prepare("SELECT nickname, rank_opt_in, research_consent, consent_at, terms_version, terms_at FROM users WHERE id=?")
+      .bind(session.user.id)
+      .first<Record<string, unknown>>();
+    return json({
+      nickname: after?.nickname ?? null,
+      rankOptIn: Number(after?.rank_opt_in) === 1,
+      account: {
+        termsVersion: after?.terms_version ?? null,
+        termsAt: after?.terms_at ?? null,
+        researchConsent: Number(after?.research_consent) === 1,
+        consentAt: after?.consent_at ?? null,
+        termsCurrent: TERMS_VERSION,
+      },
+    });
+  }
+
+  // ── POST /api/export/research （研究用データの書き出し。管理者のみ。11.5）──
+  // 研究に同意した利用者だけを、仮名ID（pid）に置き換えて出す。クラス・番号・氏名・メールは含めない。
+  if (path === "/api/export/research" && method === "POST") {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    if (!csrfOk(req, session)) return fail("csrf", "CSRFトークンが一致しません", 403);
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (session.user.role !== "admin") return fail("forbidden", "管理者権限が必要です", 403);
+    if (!(await rateLimit(env, `export:${session.user.id}`, 5, 86400))) return fail("rate_limited", "書き出しは1日5回までです", 429);
+    if (!env.RESEARCH_PID_KEY) return fail("not_configured", "RESEARCH_PID_KEY が未設定のため書き出せません（11.5：仮名化の鍵は別管理）", 503);
+    const fmt = ((await req.json().catch(() => ({}))) as { format?: string }).format === "csv" ? "csv" : "json";
+    const users = await env.DB.prepare("SELECT id FROM users WHERE research_consent = 1 AND status = 'active' AND role = 'student'").all<{ id: string }>();
+    const pid = new Map<string, string>();
+    for (const u of users.results) pid.set(u.id, await pseudonymId(env.RESEARCH_PID_KEY, u.id));
+    const ids = [...pid.keys()];
+    const daily: Array<Array<unknown>> = [];
+    const items: Array<Array<unknown>> = [];
+    for (const part of chunk(ids, 40)) {
+      const ph = part.map(() => "?").join(",");
+      const d = await env.DB.prepare(
+        `SELECT user_id, date, cnt_self, cnt_choice, cnt_typed, cnt_ranked, discarded, sum_ms, study_sec FROM daily_log WHERE user_id IN (${ph}) ORDER BY date`,
+      )
+        .bind(...part)
+        .all<Record<string, unknown>>();
+      for (const r of d.results) daily.push([pid.get(String(r.user_id)), r.date, r.cnt_self, r.cnt_choice, r.cnt_typed, r.cnt_ranked, r.discarded, r.sum_ms, r.study_sec]);
+      const st = await env.DB.prepare(
+        `SELECT user_id, item_id, dir, asked, correct, err, level, ms_ema, streak, ok_days FROM item_state WHERE user_id IN (${ph}) AND asked > 0`,
+      )
+        .bind(...part)
+        .all<Record<string, unknown>>();
+      for (const r of st.results) items.push([pid.get(String(r.user_id)), r.item_id, r.dir, r.asked, r.correct, r.err, r.level, r.ms_ema, r.streak, r.ok_days]);
+    }
+    await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
+      .bind(uuid(), session.user.id, "export_research", String(ids.length), nowISO())
+      .run();
+    const dailyHead = ["pid", "date", "cnt_self", "cnt_choice", "cnt_typed", "cnt_ranked", "discarded", "sum_ms", "study_sec"];
+    const itemsHead = ["pid", "item_id", "dir", "asked", "correct", "err", "level", "ms_ema", "streak", "ok_days"];
+    if (fmt === "csv") {
+      return json({ format: "csv", participants: ids.length, dailyCsv: toCsv(dailyHead, daily), itemsCsv: toCsv(itemsHead, items) });
+    }
+    const obj = (head: string[], rows: Array<Array<unknown>>) => rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i]])));
+    return json({ format: "json", participants: ids.length, daily: obj(dailyHead, daily), items: obj(itemsHead, items) });
+  }
+
+  // ── GET /api/analytics/class はこの下 ──
 
   // ── GET/DELETE /api/devices ──
   if (path === "/api/devices" && method === "GET") {
@@ -1414,15 +1651,62 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
       .bind(uuid(), session.user.id, "class_analytics", null, nowISO())
       .run();
+    // 個人は含めない集計だけを返す（9.1）。仮アカウントは数えない（10.3）。
     const rows = await env.DB.prepare(
-      `SELECT u.klass AS klass, COUNT(DISTINCT u.id) AS students,
-              COUNT(DISTINCT CASE WHEN d.date >= date('now','-7 day') THEN u.id END) AS activeWeek
+      `SELECT u.grade AS grade, u.klass AS klass, COUNT(DISTINCT u.id) AS students,
+              COUNT(DISTINCT CASE WHEN d.date >= date('now','-7 day') THEN u.id END) AS activeWeek,
+              COALESCE(SUM(CASE WHEN d.date >= date('now','-7 day') THEN d.cnt_self + d.cnt_choice + d.cnt_typed END), 0) AS answersWeek
          FROM users u LEFT JOIN daily_log d ON d.user_id = u.id
-        WHERE u.role='student' AND u.klass IS NOT NULL
-        GROUP BY u.klass ORDER BY u.klass`,
-    ).all<{ klass: string; students: number; activeWeek: number }>();
+        WHERE u.role='student' AND u.status='active' AND u.klass IS NOT NULL
+        GROUP BY u.grade, u.klass ORDER BY u.grade, u.klass`,
+    ).all<{ grade: string | null; klass: string; students: number; activeWeek: number; answersWeek: number }>();
+    // よく間違える項目（クラス内で合算した初回の正答率の低い順。5回以上出題されたものだけ）
+    const weak = await env.DB.prepare(
+      `SELECT u.grade AS grade, u.klass AS klass, s.item_id AS item_id, SUM(s.asked) AS asked, SUM(s.correct) AS correct
+         FROM item_state s JOIN users u ON u.id = s.user_id
+        WHERE u.role='student' AND u.status='active' AND u.klass IS NOT NULL AND s.asked > 0
+        GROUP BY u.grade, u.klass, s.item_id
+       HAVING SUM(s.asked) >= 5`,
+    ).all<{ grade: string | null; klass: string; item_id: string; asked: number; correct: number }>();
+    const need = [...new Set(weak.results.map((w) => String(w.item_id)))];
+    const label = new Map<string, { prompt: string; subject: string; title: string }>();
+    for (const part of chunk(need, 40)) {
+      const pairs = part.map((x) => x.split(":"));
+      const found = await env.DB.prepare(
+        `SELECT i.book_id AS book_id, i.no AS no, i.prompt AS prompt, b.subject AS subject, b.title AS title
+           FROM items i JOIN books b ON b.id = i.book_id
+          WHERE ${pairs.map(() => "(i.book_id = ? AND i.no = ?)").join(" OR ")}`,
+      )
+        .bind(...pairs.flatMap((p2) => [p2[0], Number(p2[1])]))
+        .all<{ book_id: string; no: number; prompt: string; subject: string; title: string }>();
+      for (const r of found.results) label.set(`${r.book_id}:${r.no}`, { prompt: String(r.prompt), subject: String(r.subject), title: String(r.title) });
+    }
+    const keyOf = (g: string | null, k: string) => `${g ?? ""}|${k}`;
+    const weakBy = new Map<string, Array<{ bookId: string; itemId: string; prompt: string; subject: string; title: string; asked: number; wrongRate: number }>>();
+    for (const w of weak.results) {
+      const l = label.get(String(w.item_id));
+      if (!l) continue;
+      const [bookId, itemId] = String(w.item_id).split(":");
+      const arr = weakBy.get(keyOf(w.grade, w.klass)) ?? [];
+      arr.push({ bookId, itemId, prompt: l.prompt, subject: l.subject, title: l.title, asked: Number(w.asked), wrongRate: 1 - Number(w.correct) / Number(w.asked) });
+      weakBy.set(keyOf(w.grade, w.klass), arr);
+    }
     return json({
-      classes: rows.results.map((r) => ({ klass: r.klass, students: Number(r.students), activeWeek: Number(r.activeWeek), weakItems: [] })),
+      classes: rows.results.map((r) => ({
+        grade: r.grade,
+        klass: r.klass,
+        students: Number(r.students),
+        activeWeek: Number(r.activeWeek),
+        inactiveWeek: Number(r.students) - Number(r.activeWeek),
+        answersWeek: Number(r.answersWeek),
+        // 教科ごとに上位8件まで（漢字・英単語・数学の単元別のワースト）
+        weakItems: ["kanji", "english", "math", "my"].flatMap((sub) =>
+          (weakBy.get(keyOf(r.grade, r.klass)) ?? [])
+            .filter((w) => w.subject === sub)
+            .sort((a, b) => b.wrongRate - a.wrongRate || b.asked - a.asked)
+            .slice(0, 8),
+        ),
+      })),
     });
   }
 

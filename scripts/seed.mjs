@@ -7,18 +7,19 @@ import { createHash } from "node:crypto";
  */
 const kanji = JSON.parse(readFileSync("public/data/kanji.json", "utf8"));
 const english = JSON.parse(readFileSync("public/data/english.json", "utf8"));
+const math = JSON.parse(readFileSync("public/data/math.json", "utf8"));
 const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
 const out = [];
-for (const t of ["sync_events","item_state","daily_log","sessions","email_auth","items","books","notices","ranking_cache","users"]) out.push(`DELETE FROM ${t};`);
+for (const t of ["sync_events","item_state","daily_log","sessions","email_auth","items","books","notice_reads","notices","ranking_cache","users"]) out.push(`DELETE FROM ${t};`);
 
-for (const book of [...kanji, ...english]) {
+for (const book of [...kanji, ...english, ...math]) {
   out.push(
     `INSERT INTO books (id, subject, kind, title, version, scope, note, item_count) VALUES (${q(book.id)},${q(book.subject)},${q(book.kind)},${q(book.title)},${book.version ?? 1},'school',${q(book.note ?? "")},${book.items.length});`,
   );
   for (const it of book.items) {
     const id = `${book.id}:${it.no}`;
     out.push(
-      `INSERT INTO items (id, book_id, no, prompt, answer, distractors, reading, sentence) VALUES (${q(id)},${q(book.id)},${it.no},${q(it.prompt)},${q(it.answer)},${it.distractors ? q(JSON.stringify(it.distractors)) : "NULL"},${it.reading ? q(it.reading) : "NULL"},${it.sentence ? q(it.sentence) : "NULL"});`,
+      `INSERT INTO items (id, book_id, no, prompt, answer, gen, distractors, reading, sentence) VALUES (${q(id)},${q(book.id)},${it.no},${q(it.prompt)},${q(it.answer)},${it.gen ? q(it.gen) : "NULL"},${it.distractors ? q(JSON.stringify(it.distractors)) : "NULL"},${it.reading ? q(it.reading) : "NULL"},${it.sentence ? q(it.sentence) : "NULL"});`,
     );
   }
 }
@@ -49,10 +50,15 @@ out.push(
   `INSERT INTO users (id, school_no, status, grade, klass, name, nickname, role, rank_opt_in) VALUES ('demo-teacher','T1','active','3','1','デモ教員',NULL,'teacher',0);`,
 );
 
+out.push(
+  `INSERT INTO users (id, school_no, status, grade, klass, name, nickname, role, rank_opt_in) VALUES ('demo-admin','A1','active',NULL,NULL,'デモ管理者',NULL,'admin',0);`,
+);
+
 // デモ用ログイン（email_auth）。コードは /api/auth/email/start で毎回発行する
 const demoMails = [
   ["demo-3-1-1", "demo.student@example.com"],
   ["demo-teacher", "demo.teacher@example.com"],
+  ["demo-admin", "demo.admin@example.com"],
 ];
 for (const [uid, mail] of demoMails) {
   const h = createHash("sha256").update(mail.toLowerCase()).digest("hex");

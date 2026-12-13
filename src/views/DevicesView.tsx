@@ -1,9 +1,14 @@
 import { useEffect, useState } from "react";
-import { AppData, DeviceInfo, UserInfo } from "../lib/types";
+import { AccountInfo, AppData, DeviceInfo, UserInfo } from "../lib/types";
+import { TERMS_BODY } from "./ConsentView";
 import { api } from "../lib/api";
 
 interface Props {
   user: UserInfo | null;
+  account: AccountInfo | null;
+  onAccountChange: (a: AccountInfo) => void;
+  onUserPatch: (patch: Partial<UserInfo>) => void;
+  onDeleted: () => void;
   data: AppData;
   online: boolean;
   onClearLocal: () => void;
@@ -21,7 +26,7 @@ interface Claim {
   emailMasked: string;
 }
 
-export function DevicesView({ user, data, online, onClearLocal, onLogout, onLogin, sound, onToggleSound }: Props) {
+export function DevicesView({ user, account, onAccountChange, onUserPatch, onDeleted, data, online, onClearLocal, onLogout, onLogin, sound, onToggleSound }: Props) {
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -107,6 +112,42 @@ export function DevicesView({ user, data, online, onClearLocal, onLogout, onLogi
 
   const isSchoolUser = user?.status === "active";
 
+  // ── ニックネーム・ランキング参加・研究への協力・アカウント削除（4.5 / 11.5 / 11.7）──
+  const [nick, setNick] = useState(user?.nickname ?? "");
+  useEffect(() => setNick(user?.nickname ?? ""), [user?.nickname]);
+  const [accBusy, setAccBusy] = useState(false);
+  const [showTerms, setShowTerms] = useState(false);
+  const [delText, setDelText] = useState("");
+
+  async function patchMe(body: Parameters<typeof api.updateMe>[0], ok: string) {
+    setErr(null);
+    setMsg(null);
+    setAccBusy(true);
+    try {
+      const r = await api.updateMe(body);
+      onUserPatch({ nickname: r.nickname, rankOptIn: r.rankOptIn });
+      onAccountChange(r.account);
+      setMsg(ok);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setAccBusy(false);
+    }
+  }
+
+  async function deleteAccount() {
+    if (delText !== "削除") return;
+    if (!window.confirm("アカウントと学習記録をすぐに削除します。元に戻せません。本当に削除しますか？")) return;
+    setAccBusy(true);
+    try {
+      await api.deleteMe();
+      onDeleted();
+    } catch (e) {
+      setErr((e as Error).message);
+      setAccBusy(false);
+    }
+  }
+
   return (
     <div className="page page-narrow">
       <div className="kicker">端末とデータ</div>
@@ -173,6 +214,83 @@ export function DevicesView({ user, data, online, onClearLocal, onLogout, onLogi
               )}
             </div>
           ))}
+        </div>
+      )}
+
+
+      {user && (
+        <div className="panel" style={{ marginTop: 18 }} id="account-panel">
+          <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
+            <h3>ランキングとプライバシー</h3>
+          </div>
+          <label style={{ display: "block", marginTop: 12 }}>
+            <span className="label">ランキング用ニックネーム（12文字まで）</span>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input className="input grow" id="nickname" value={nick} maxLength={12} onChange={(e) => setNick(e.target.value)} placeholder="例: ほし" />
+              <button className="btn" disabled={accBusy || nick.trim() === (user.nickname ?? "")} onClick={() => void patchMe({ nickname: nick.trim() === "" ? null : nick.trim() }, "ニックネームを保存しました")}>保存</button>
+            </div>
+            <span className="tiny muted">本名・学籍番号と分かるもの、不適切な語は使えません。教員が変更・非表示にすることがあります。</span>
+          </label>
+          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 14 }}>
+            <input
+              type="checkbox"
+              id="rank-optin"
+              checked={user.rankOptIn}
+              disabled={accBusy || user.status !== "active"}
+              onChange={(e) => void patchMe({ rankOptIn: e.target.checked }, e.target.checked ? "個人ランキングに参加します" : "個人ランキングへの参加をやめました")}
+            />
+            <span>
+              個人ランキングに参加する（初期はオフ）
+              <br />
+              <span className="tiny muted">
+                {user.status !== "active"
+                  ? "仮アカウントは参加できません。学校のChromebookで「自分です」を選ぶと使えます。"
+                  : "ニックネームで上位10名と自分の順位が表示されます。クラス対抗には、参加しなくても数えられます。"}
+              </span>
+            </span>
+          </label>
+          {account && (
+            <>
+              <label style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 14 }}>
+                <input
+                  type="checkbox"
+                  id="research-consent"
+                  checked={account.researchConsent}
+                  disabled={accBusy || user.status !== "active"}
+                  onChange={(e) => void patchMe({ researchConsent: e.target.checked }, e.target.checked ? "研究への協力に同意しました" : "同意を撤回しました")}
+                />
+                <span>
+                  学習記録を、個人が分からない形にして教育研究に使うことに同意する（任意）
+                  <br />
+                  <span className="tiny muted">
+                    いつでも撤回できます。すでに書き出し・公表したものは取り消せません。未成年の場合は保護者の同意が必要です。
+                    {account.consentAt ? `（${account.researchConsent ? "同意" : "撤回"}：${account.consentAt.slice(0, 10)}）` : ""}
+                  </span>
+                </span>
+              </label>
+              <div style={{ marginTop: 14 }}>
+                <button className="btn-link small" aria-expanded={showTerms} onClick={() => setShowTerms((v) => !v)}>
+                  {showTerms ? "利用規約を閉じる" : "利用規約・データの扱いを確認する"}
+                </button>
+                <span className="tiny muted" style={{ marginLeft: 10 }}>
+                  同意した版：{account.termsVersion ?? "—"}{account.termsAt ? `（${account.termsAt.slice(0, 10)}）` : ""}
+                </span>
+                {showTerms && <div className="terms-body">{TERMS_BODY}</div>}
+              </div>
+            </>
+          )}
+          {user.role === "student" && (
+            <div style={{ marginTop: 20, paddingTop: 14, borderTop: "1px solid var(--rule)" }}>
+              <h3 style={{ margin: 0 }}>アカウントの削除（同意の撤回）</h3>
+              <p className="small muted" style={{ margin: "8px 0" }}>
+                アカウントと学習記録、登録した個人メールをすぐに削除します。元に戻せません。続けるには「削除」と入力してください。
+              </p>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input className="input grow" id="delete-confirm" value={delText} onChange={(e) => setDelText(e.target.value)} placeholder="削除" aria-label="確認のため「削除」と入力" />
+                <button className="btn ghost" id="delete-account" disabled={accBusy || delText !== "削除"} onClick={() => void deleteAccount()}>削除する</button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

@@ -14,8 +14,10 @@ interface Props {
   booting: boolean;
   onOpenBook: (id: string) => void;
   onResume: () => void;
-  onNavigate: (r: { name: "progress" | "ranking" | "login" }) => void;
+  onNavigate: (r: { name: "progress" | "ranking" | "login" | "mytests" }) => void;
   onDismissNotices: () => void;
+  /** お知らせを既読にする（ログイン中はサーバにも記録） */
+  onMarkRead: (ids: string[]) => void;
 }
 
 /** 参照実装の教科タイル。記号・色・副題は site.zip の SUBJECT_INFO に合わせる */
@@ -26,9 +28,10 @@ const SUBJECTS: Array<{ id: Subject; mark: string; label: string; tone: string }
   { id: "my", mark: "✎", label: "自作テスト", tone: "my" },
 ];
 
-export function HomeView({ books, data, user, notices, online, queueCount, booting, onOpenBook, onResume, onNavigate, onDismissNotices }: Props) {
+export function HomeView({ books, data, user, notices, online, queueCount, booting, onOpenBook, onResume, onNavigate, onDismissNotices, onMarkRead }: Props) {
   // 教材一覧は最初の4冊だけ出し、残りは「すべて見る」で開く（トップの情報量を減らす）
   const [showAllBooks, setShowAllBooks] = useState(false);
+  const [noticesOpen, setNoticesOpen] = useState(false);
   const streak = streakDays(data);
   const week = periodCount(data, 7);
   const today = data.daily[todayKey()];
@@ -107,15 +110,53 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
       {/* 体験中かどうかは開始ボタンの下の一文に畳む。バナーを重ねると
           トップの情報量が増えるため、別の帯は置かない */}
 
-      {/* お知らせは1件だけ（DESIGN.md §7）。2件目以降は「記録」側で読む */}
-      {dedupedNotices.slice(0, 1).map((n) => (
-        <div className="notice notice-announce" key={n.id}>
-          <b>{n.author}</b>　{n.body}
-          <button className="notice-close" aria-label="お知らせを閉じる" title="閉じる" onClick={onDismissNotices}>
-            <IconX size={18} />
-          </button>
-        </div>
-      ))}
+      {/* お知らせ。帯には先頭の1件（重要なものが先）だけを出し、全文と2件目以降は開いて読む。
+          開くと既読になり、未読は「未読」の印と件数で分かる（設計書 4.4・DESIGN.md §7） */}
+      {dedupedNotices.length > 0 && (() => {
+        const top = dedupedNotices[0];
+        const unread = dedupedNotices.filter((n) => n.read !== true);
+        const important = top.importance === "important";
+        return (
+          <div className={`notice notice-announce${important ? " important" : ""}`} role="region" aria-label="お知らせ">
+            <div className="notice-line">
+              {important && <span className="chip important">重要</span>}
+              {top.read !== true && <span className="chip unread" aria-label="未読">未読</span>}
+              <span className="notice-text">
+                <b>{top.title ? `${top.title}　` : `${top.author}　`}</b>
+                {noticesOpen ? "" : top.body}
+              </span>
+              <button
+                className="btn-link small notice-more"
+                aria-expanded={noticesOpen}
+                onClick={() => {
+                  const next = !noticesOpen;
+                  setNoticesOpen(next);
+                  if (next && unread.length > 0) onMarkRead(unread.map((n) => n.id));
+                }}
+              >
+                {noticesOpen ? "閉じる" : `開く${unread.length > 0 ? `（未読${unread.length}）` : dedupedNotices.length > 1 ? `（${dedupedNotices.length}件）` : ""}`}
+              </button>
+              <button className="notice-close" aria-label="お知らせを閉じる" title="閉じる" onClick={() => { if (unread.length > 0) onMarkRead(unread.map((n) => n.id)); onDismissNotices(); }}>
+                <IconX size={18} />
+              </button>
+            </div>
+            {noticesOpen && (
+              <ul className="notice-list">
+                {dedupedNotices.map((n) => (
+                  <li key={n.id} className={n.importance === "important" ? "important" : undefined}>
+                    <div className="notice-item-head">
+                      {n.importance === "important" && <span className="chip important">重要</span>}
+                      <b>{n.title ?? n.author}</b>
+                      <span className="tiny muted">{n.author}・{n.createdAt.slice(0, 10)}</span>
+                    </div>
+                    <p>{n.body}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })()}
 
       <section className="resume" aria-label={session ? "続きから" : "はじめる"}>
         <button
@@ -195,14 +236,16 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
             {SUBJECTS.map((s) => {
               const list = bySubject[s.id] ?? [];
               const target = bookFor(s.id);
-              const locked = !target;
+              const locked = s.id === "my" ? false : !target;
               const sub =
                 s.id === "math"
-                  ? "これから"
+                  ? target
+                    ? "中学〜3C・分野で選ぶ"
+                    : "教材がありません"
                   : s.id === "my"
-                    ? user
-                      ? "教材を取り込む"
-                      : "ログイン後に使えます"
+                    ? list.length > 0
+                      ? `${list.length}件・${list.map((b) => b.emoji ?? "").join("")}`
+                      : "自分で問題を作る"
                     : target
                       ? `${list.length > 1 ? `${list.length}冊・` : ""}${bookShortTitle(target)}`
                       : "教材がありません";
@@ -211,7 +254,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
                   key={s.id}
                   className={`subject-tile tone-${s.tone}`}
                   disabled={locked}
-                  onClick={() => target && onOpenBook(target.id)}
+                  onClick={() => (s.id === "my" ? onNavigate({ name: "mytests" }) : target && onOpenBook(target.id))}
                 >
                   <span className="subject-mark">{s.mark}</span>
                   <span className="subject-label">{s.label}</span>

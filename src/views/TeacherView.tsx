@@ -1,12 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, ApiError } from "../lib/api";
-
-interface ClassRow {
-  klass: string;
-  students: number;
-  activeWeek: number;
-  weakItems: Array<{ label: string; wrong: number }>;
-}
+import { api, ApiError, ClassSummary } from "../lib/api";
+import { Notice } from "../lib/types";
 
 interface DiffSummary {
   added: number;
@@ -17,10 +11,7 @@ interface DiffSummary {
   samples: { added: string[]; changed: string[]; removed: string[] };
 }
 
-const DEMO: ClassRow[] = [
-  { klass: "3-1", students: 32, activeWeek: 26, weakItems: [{ label: "曖昧 / 亜流", wrong: 18 }, { label: "催告 / 催促", wrong: 14 }, { label: "慣例 / 慣習", wrong: 11 }] },
-  { klass: "3-2", students: 31, activeWeek: 21, weakItems: [{ label: "顕著 / 顕著", wrong: 16 }, { label: "解釈 / 解釈", wrong: 10 }, { label: "抽選 / 抽選", wrong: 9 }] },
-];
+const SUBJECT_NAME: Record<string, string> = { kanji: "漢字", english: "英単語", math: "数学", my: "自作" };
 
 const SAMPLE = `{
   "book": {
@@ -50,9 +41,10 @@ function ResultBlock({ summary, committed }: { summary: DiffSummary; committed: 
   );
 }
 
-export function TeacherView() {
-  const [rows, setRows] = useState<ClassRow[]>(DEMO);
+export function TeacherView({ role }: { role: string }) {
+  const [rows, setRows] = useState<ClassSummary[]>([]);
   const [live, setLive] = useState(false);
+  const [subjectTab, setSubjectTab] = useState<string>("kanji");
 
   // 教材の取込（M1/M2/M4）
   const [text, setText] = useState(SAMPLE);
@@ -71,10 +63,9 @@ export function TeacherView() {
     let cancelled = false;
     (async () => {
       try {
-        const r = await fetch("/api/analytics/class");
-        const j = r.ok ? ((await r.json()) as { ok?: boolean; data?: { classes?: ClassRow[] } }) : null;
-        if (!cancelled && j?.ok && Array.isArray(j.data?.classes) && j.data.classes.length > 0) {
-          setRows(j.data.classes);
+        const r = await api.classAnalytics();
+        if (!cancelled) {
+          setRows(r.classes);
           setLive(true);
         }
       } catch {
@@ -140,7 +131,7 @@ export function TeacherView() {
       <div className="kicker">教員・管理者</div>
       <h1>クラスの状況</h1>
       <p className="lede">個人の記録の閲覧は監査ログに残ります。ランキングや評価には使いません。</p>
-      {!live && <div className="notice" style={{ marginTop: 16 }}>いまはサンプル表示です（APIのクラス集計が空のため）。</div>}
+      {live && rows.length === 0 && <div className="notice" style={{ marginTop: 16 }}>集計できるクラスがまだありません（仮アカウントは数えません）。</div>}
 
       <div className="panel" style={{ marginTop: 22 }}>
         <table className="wrong-table">
@@ -149,26 +140,52 @@ export function TeacherView() {
               <th>クラス</th>
               <th>人数</th>
               <th>今週 学習した人</th>
-              <th>よく間違える項目</th>
+              <th>今週 使っていない人</th>
+              <th>今週の解答数</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.klass}>
+              <tr key={`${r.grade}-${r.klass}`}>
                 <td style={{ fontWeight: 600 }}>{r.klass}</td>
                 <td className="num">{r.students}</td>
                 <td className="num">{r.activeWeek}</td>
-                <td>
-                  {r.weakItems.map((w) => (
-                    <div key={w.label} className="small">
-                      {w.label} <span className="muted num">×{w.wrong}</span>
-                    </div>
-                  ))}
-                </td>
+                <td className="num">{r.inactiveWeek}</td>
+                <td className="num">{r.answersWeek}</td>
               </tr>
             ))}
           </tbody>
         </table>
+      </div>
+
+      <div className="panel" style={{ marginTop: 18 }}>
+        <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
+          <h3>よく間違える項目</h3>
+          <span className="tiny muted">初回の誤答が多い順・5回以上出題されたもの（個人は含みません）</span>
+        </div>
+        <div className="seg" role="group" aria-label="教科" style={{ marginTop: 12 }}>
+          {["kanji", "english", "math"].map((sub) => (
+            <button key={sub} aria-pressed={subjectTab === sub} onClick={() => setSubjectTab(sub)}>{SUBJECT_NAME[sub]}</button>
+          ))}
+        </div>
+        {rows.length === 0 && <p className="small muted" style={{ marginTop: 12 }}>まだデータがありません。</p>}
+        {rows.map((r) => {
+          const list = r.weakItems.filter((w) => w.subject === subjectTab);
+          return (
+            <div key={`w-${r.grade}-${r.klass}`} style={{ marginTop: 14 }}>
+              <strong>{r.klass}</strong>
+              {list.length === 0 && <p className="small muted" style={{ margin: "4px 0 0" }}>この教科では、まだ集計できる項目がありません。</p>}
+              {list.map((w, i) => (
+                <div key={`${w.bookId}-${w.itemId}`} className="small" style={{ display: "flex", gap: 10, padding: "4px 0" }}>
+                  <span className="num muted" style={{ width: 22 }}>{i + 1}</span>
+                  <span style={{ flex: 1 }}>{w.prompt} <span className="tiny muted">{w.title}</span></span>
+                  <span className="num">誤答 {Math.round(w.wrongRate * 100)}%</span>
+                  <span className="tiny muted num">{w.asked}回</span>
+                </div>
+              ))}
+            </div>
+          );
+        })}
       </div>
 
       <div className="panel" style={{ marginTop: 18 }}>
@@ -237,12 +254,9 @@ export function TeacherView() {
         )}
       </div>
 
-      <div className="panel" style={{ marginTop: 18 }}>
-        <h3>お知らせを送る</h3>
-        <p className="small muted">お知らせの送信は公開時に接続します（P2）。</p>
-        <textarea className="input" rows={3} placeholder="例: 明日の小テストは p.97〜100 から出ます。" disabled />
-        <button className="btn" style={{ marginTop: 10 }} disabled>送信（公開時）</button>
-      </div>
+      <NoticeAdmin />
+
+      {role === "admin" && <ResearchExport />}
     </div>
   );
 }
@@ -257,4 +271,177 @@ function auditLabel(action: string): string {
     book_import: "教材を取り込んだ",
   };
   return map[action] ?? action;
+}
+
+/** お知らせの配信管理（作成・編集・削除・重要度）。生徒のホームに出る */
+function NoticeAdmin() {
+  const [list, setList] = useState<Notice[]>([]);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [important, setImportant] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const reload = () =>
+    api
+      .notices()
+      .then((r) => setList(r.notices))
+      .catch(() => setErr("お知らせを取得できませんでした。"));
+  useEffect(() => {
+    void reload();
+  }, []);
+
+  function reset() {
+    setEditing(null);
+    setTitle("");
+    setBody("");
+    setImportant(false);
+  }
+
+  async function save() {
+    setErr(null);
+    setMsg(null);
+    if (body.trim() === "") {
+      setErr("本文を入力してください。");
+      return;
+    }
+    setBusy(true);
+    try {
+      const payload = { title: title.trim() || undefined, body: body.trim(), importance: important ? ("important" as const) : ("normal" as const) };
+      if (editing) await api.updateNotice(editing, payload);
+      else await api.createNotice(payload);
+      setMsg(editing ? "お知らせを更新しました。" : "お知らせを送りました。");
+      reset();
+      await reload();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "送信に失敗しました。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: string) {
+    if (!window.confirm("このお知らせを削除します。生徒の画面からも消えます。よろしいですか？")) return;
+    try {
+      await api.deleteNotice(id);
+      if (editing === id) reset();
+      await reload();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "削除に失敗しました。");
+    }
+  }
+
+  return (
+    <div className="panel" style={{ marginTop: 18 }} id="notice-admin">
+      <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
+        <h3>お知らせの配信</h3>
+        <span className="tiny muted">生徒のホームに出ます</span>
+      </div>
+      {err && <div className="notice" style={{ marginTop: 10 }}>{err}</div>}
+      {msg && <div className="notice" style={{ marginTop: 10 }}>{msg}</div>}
+      <label style={{ display: "block", marginTop: 12 }}>
+        <span className="label">題名（任意・40文字まで）</span>
+        <input className="input" value={title} maxLength={40} onChange={(e) => setTitle(e.target.value)} />
+      </label>
+      <label style={{ display: "block", marginTop: 10 }}>
+        <span className="label">本文（500文字まで）</span>
+        <textarea className="input" rows={3} maxLength={500} value={body} onChange={(e) => setBody(e.target.value)} placeholder="例: 明日の小テストは p.97〜100 から出ます。" />
+      </label>
+      <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10 }}>
+        <input type="checkbox" checked={important} onChange={(e) => setImportant(e.target.checked)} />
+        <span className="small">重要（目立たせて先頭に出す）</span>
+      </label>
+      <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+        <button className="btn" onClick={() => void save()} disabled={busy}>{editing ? "更新する" : "送信する"}</button>
+        {editing && <button className="btn ghost" onClick={reset}>編集をやめる</button>}
+      </div>
+      <div style={{ marginTop: 16 }}>
+        {list.length === 0 && <p className="small muted">お知らせはまだありません。</p>}
+        {list.map((n) => (
+          <div key={n.id} className="mastery-row" style={{ gridTemplateColumns: "1fr auto", alignItems: "center" }}>
+            <span>
+              {n.importance === "important" && <span className="badge local" style={{ marginRight: 6 }}>重要</span>}
+              {n.title && <strong>{n.title}　</strong>}
+              {n.body}
+              <br />
+              <span className="tiny muted">{n.author}・{n.createdAt.replace("T", " ").slice(0, 16)}</span>
+            </span>
+            <span style={{ display: "flex", gap: 10 }}>
+              <button
+                className="btn-link small"
+                onClick={() => {
+                  setEditing(n.id);
+                  setTitle(n.title ?? "");
+                  setBody(n.body);
+                  setImportant(n.importance === "important");
+                }}
+              >
+                編集
+              </button>
+              <button className="btn-link small" onClick={() => void remove(n.id)}>削除</button>
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** 研究用データの書き出し（管理者のみ。同意した人だけ・仮名IDのみ。設計書 11.5） */
+function ResearchExport() {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  function download(name: string, mime: string, text: string) {
+    const url = URL.createObjectURL(new Blob([text], { type: mime }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function run(format: "json" | "csv") {
+    setErr(null);
+    setInfo(null);
+    if (!window.confirm("研究に同意した人の学習記録を、仮名IDにして書き出します。書き出しは監査ログに残ります（1日5回まで）。よろしいですか？")) return;
+    setBusy(true);
+    try {
+      const r = await api.exportResearch(format);
+      const stamp = new Date().toISOString().slice(0, 10);
+      if (format === "json") download(`research-${stamp}.json`, "application/json", JSON.stringify({ daily: r.daily, items: r.items }, null, 1));
+      else {
+        download(`research-daily-${stamp}.csv`, "text/csv;charset=utf-8", "\ufeff" + (r.dailyCsv ?? ""));
+        download(`research-items-${stamp}.csv`, "text/csv;charset=utf-8", "\ufeff" + (r.itemsCsv ?? ""));
+      }
+      setInfo(`${r.participants}人分を書き出しました。氏名・クラス・番号・メールは含まれません。`);
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "書き出しに失敗しました。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="panel" style={{ marginTop: 18 }} id="research-export">
+      <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
+        <h3>研究用データの書き出し</h3>
+        <span className="tiny muted">管理者のみ</span>
+      </div>
+      <p className="small muted" style={{ marginTop: 10 }}>
+        研究への協力に同意した人だけを、仮名ID（個人を特定できない番号）に置き換えて書き出します。成績の変化は「関連が見られた」と表現し、因果は断定しません。
+      </p>
+      {err && <div className="notice" style={{ marginTop: 10 }}>{err}</div>}
+      {info && <div className="notice" style={{ marginTop: 10 }}>{info}</div>}
+      <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+        <button className="btn ghost" onClick={() => void run("json")} disabled={busy}>JSONで書き出す</button>
+        <button className="btn ghost" onClick={() => void run("csv")} disabled={busy}>CSVで書き出す</button>
+      </div>
+    </div>
+  );
 }

@@ -389,7 +389,12 @@ export function normalizeWord(s: string): string {
 
 /** 分数・小数の同値を許す判定（設計書 6.4） */
 export function parseNumberLoose(s: string): number | null {
-  const t = s.trim().replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+  // 全角数字・全角マイナス（−／－／ー）・全角スラッシュを半角にそろえる
+  const t = s
+    .trim()
+    .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[−－ー]/g, "-")
+    .replace(/[／]/g, "/");
   const frac = t.match(/^(-?\d+)\s*\/\s*(\d+)$/);
   if (frac) {
     const d = Number(frac[2]);

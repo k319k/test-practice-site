@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AppData, Book, Direction } from "../lib/types";
 import { countWeak, getProgress } from "../lib/store";
 import { dirLabel } from "../lib/quiz";
+import { MATH_GROUPS, parseGen } from "../engine/math";
 
 interface Props {
   book: Book | null;
@@ -30,6 +31,36 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
     }
     return out;
   }, [book]);
+
+  // ── 数学：分野（中学数学・数学1A・2B・3C）や種類をまとめて選ぶ。何も選ばないのが初期状態 ──
+  const isMath = book?.subject === "math";
+  const mathTpls = useMemo(
+    () =>
+      isMath && book
+        ? book.items.map((it) => ({ no: it.no, name: it.prompt, groups: parseGen(it.gen)?.groups ?? [] }))
+        : [],
+    [isMath, book],
+  );
+  const [mathSel, setMathSel] = useState<Set<number>>(new Set());
+  const [mathListOpen, setMathListOpen] = useState(false);
+  const groupState = (gid: string) => {
+    const nos = mathTpls.filter((t) => t.groups.includes(gid)).map((t) => t.no);
+    const on = nos.filter((n) => mathSel.has(n)).length;
+    return { nos, on, state: on === 0 ? "none" : on === nos.length ? "all" : "some" } as const;
+  };
+  function toggleMathGroup(gid: string) {
+    const g = groupState(gid);
+    const next = new Set(mathSel);
+    if (g.state === "all") g.nos.forEach((n) => next.delete(n));
+    else g.nos.forEach((n) => next.add(n));
+    setMathSel(next);
+  }
+  function toggleMathOne(no: number) {
+    const next = new Set(mathSel);
+    if (next.has(no)) next.delete(no);
+    else next.add(no);
+    setMathSel(next);
+  }
 
   const [selected, setSelected] = useState<Set<number> | null>(null);
   const [rangeOpen, setRangeOpen] = useState(false);
@@ -69,6 +100,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
   const weakCount = countWeak(data, book.id, book.items.map((i) => String(i.no)), dir);
   // 範囲も苦手も、表示だけでなく出題の候補そのものを絞る（監査6回目・高1）
   const targetItems = book.items.filter((it) => {
+    if (isMath) return mathSel.has(it.no);
     if (mode === "weak") {
       const p = getProgress(data, book.id, String(it.no), dir);
       return !!p && p.err > 0;
@@ -90,7 +122,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
           <div className="kicker" style={{ marginTop: 14 }}>セット設定</div>
           <h1>{book.title}</h1>
           <p className="lede">
-            {book.items.length}項目から、未習・苦手・忘れかけを優先。
+            {isMath ? `${book.items.length}種類の計算。数値は毎回変わります。` : `${book.items.length}項目から、未習・苦手・忘れかけを優先。`}
           </p>
 
           {/* PC の縦768px級では2列に流して「はじめる」を画面内に収める（監査6回目・中） */}
@@ -107,6 +139,45 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
               <span className="seg-label">標準は10問</span>
             </div>
 
+            {isMath ? (
+              <div className="field">
+                <span className="label">分野</span>
+                <div className="seg" role="group" aria-label="分野をまとめて選ぶ" style={{ marginBottom: 10 }}>
+                  {MATH_GROUPS.filter((g) => groupState(g.id).nos.length > 0).map((g) => {
+                    const st = groupState(g.id);
+                    return (
+                      <button key={g.id} aria-pressed={st.state === "all"} data-state={st.state} onClick={() => toggleMathGroup(g.id)}>
+                        {g.name}
+                        <span className="num" style={{ marginLeft: 4, opacity: 0.75 }}>{st.on}/{st.nos.length}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="range-head">
+                  <button className="btn-link small" aria-expanded={mathListOpen} onClick={() => setMathListOpen((v) => !v)}>
+                    {mathListOpen ? "種類の一覧を閉じる" : "種類を個別に選ぶ"}
+                  </button>
+                  <button className="btn-link small" onClick={() => setMathSel(new Set())} disabled={mathSel.size === 0}>
+                    選択をすべて外す
+                  </button>
+                </div>
+                <span className="tiny muted">
+                  {mathSel.size === 0 ? "分野か種類を選ぶと、はじめられます（初期は何も選ばれていません）" : `${mathSel.size}種類を選択中`}
+                </span>
+                {mathListOpen && (
+                  <div className="range-wrap">
+                    <div className="range-grid" role="group" aria-label="数学の種類">
+                      {mathTpls.map((t) => (
+                        <button key={t.no} className="range-chip" aria-pressed={mathSel.has(t.no)} onClick={() => toggleMathOne(t.no)}>
+                          <span>{t.name}</span>
+                          <span className="c">{t.groups.map((gid) => MATH_GROUPS.find((g) => g.id === gid)?.name ?? gid).join("・")}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
             <div className="field">
               <span className="label">範囲</span>
               <div className="seg" role="group" aria-label="出題範囲" style={{ marginBottom: 10 }}>
@@ -154,6 +225,9 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
               )}
             </div>
 
+            )}
+
+            {!isMath && (
             <div className="field">
               <span className="label">出題の向き</span>
               <div className="seg" role="group" aria-label="出題の向き">
@@ -161,6 +235,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
                 <button aria-pressed={dir === "rev"} onClick={() => setDir("rev")}>{dirLabel(book.subject, "rev")}</button>
               </div>
             </div>
+            )}
 
             <div className="field">
               <span className="label">解答のしかた</span>
@@ -187,7 +262,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
               </div>
               <div>
                 <dt>範囲</dt>
-                <dd>{mode === "weak" ? "苦手だけ" : selected ? `${selected.size}区切り` : "全体"}</dd>
+                <dd>{isMath ? `${mathSel.size}種類` : mode === "weak" ? "苦手だけ" : selected ? `${selected.size}区切り` : "全体"}</dd>
               </div>
               <div>
                 <dt>向き</dt>
@@ -208,7 +283,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
                 disabled={!canStart}
                 onClick={() => onStart(book.id, size, dir, typed, targetItems.map((i) => String(i.no)))}
               >
-                {canStart ? `${size}問をはじめる` : "選んだ範囲に問題がありません"}
+                {canStart ? `${size}問をはじめる` : isMath ? "分野か種類を選んでください" : "選んだ範囲に問題がありません"}
               </button>
             </div>
             <p className="tiny muted setup-note">
