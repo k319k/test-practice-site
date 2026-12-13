@@ -891,7 +891,7 @@ h3 { font-size: 16px; }
 @media (min-width: 900px) {
   .home-cols {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
     grid-template-areas: "stats activity" "subjects subjects";
     gap: 16px 20px;
     align-items: stretch;
@@ -903,11 +903,7 @@ h3 { font-size: 16px; }
   .home-subjects .rule-head { margin-bottom: 4px; }
   .home-subjects .subject-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
-/* 28マスは PC 幅から1行に。1024 で2段にすると統計カードとの高さが合わず、
-   片方だけ背が余る（監査16回目）。900 でも1マス約12pxで判別できる */
-@media (min-width: 900px) {
-  .home-activity .streak-squares { grid-template-columns: repeat(28, minmax(0, 1fr)); max-width: none; }
-}
+/* 28マスは曜日が縦に揃う7列。横1列に28個並べると何曜日か読めない（実測で指摘） */
 
 /* 教材一覧は全幅。1列に積むと縦に長いので、幅に応じて流す */
 .book-shelf { margin-top: 26px; }
@@ -1039,8 +1035,10 @@ h3 { font-size: 16px; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .toast.err { background: var(--red); }
 
-.footer { margin-top: auto; border-top: 1px solid var(--rule); padding: 14px 20px; color: var(--ink-faint); font-size: 11px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.footer { margin-top: auto; border-top: 1px solid var(--rule); padding: 14px 20px; color: var(--ink-faint); font-size: 11px; display: flex; align-items: center; justify-content: flex-end; gap: 14px; flex-wrap: wrap; }
 .footer-status { display: inline-flex; align-items: center; gap: 8px; }
+.footer-status::before { content: ""; width: 7px; height: 7px; border-radius: 999px; flex: none; background: var(--green); }
+.footer-status[data-online="false"]::before { background: var(--red); }
 
 .login-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--rule); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
 .login-grid > section { padding: 20px; }
@@ -1580,24 +1578,33 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .home-start {
   max-width: none; min-height: 64px;
   padding: 11px 16px 11px 14px;
-  border-radius: 16px;
-  box-shadow: 0 3px 0 var(--blue-deep), 0 12px 24px -16px rgba(37, 99, 235, 0.9);
+  border-radius: 12px;
+  justify-content: space-between;
+  box-shadow: 0 3px 0 var(--blue-deep);
 }
+.home-start-text { flex: 1 1 auto; }
 .home-play {
   width: 44px; height: 44px; flex: none; border-radius: 999px;
   background: rgba(255, 255, 255, 0.18);
   display: grid; place-items: center; font-size: 15px; padding-left: 3px;
 }
-.home-start-title { font-size: 17px; }
+/* 右端の矢印。全幅でも「右側まで押せる」と分かるようにする */
+.home-go {
+  flex: none; width: 40px; height: 40px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  display: grid; place-items: center; font-size: 18px; line-height: 1;
+}
+.home-start-title { font-size: 16px; }
 .home-start-sub { font-size: 12px; }
 
 /* お知らせは開始ボタンの下。淡い琥珀の帯で「別枠の案内」と分かるようにし、
    重要だけ左の赤線を足す（開始ボタンより弱いまま） */
 .notice-announce {
-  margin: 12px 0 0; padding: 8px 12px 8px 14px;
+  margin: 12px 0 0; padding: 12px 14px 12px 16px;
   background: var(--amber-pale); border-color: var(--amber-line); color: var(--amber-ink);
   font-size: 12.5px;
 }
+.notice-announce .notice-line { min-height: 28px; gap: 10px; }
 .notice-announce .notice-text b { color: var(--amber-ink); }
 .notice-announce.important { border-color: var(--amber-line); box-shadow: inset 3px 0 0 var(--red); }
 .notice-announce .notice-close { color: var(--amber-ink); }
@@ -1611,11 +1618,17 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .week-line b { font-size: 17px; }
 .home-cols .stat, .home-cols .panel { border: 0; background: var(--card); }
 .home-cols .stat { padding: 14px 16px; }
+/* 4週カレンダーは縦に伸びる。統計2枚を横に置くとカードだけが引き伸ばされるので、
+   PC では縦に積み、全体の高さを揃える */
+@media (min-width: 900px) {
+  .home-stats { grid-template-columns: 1fr; }
+}
 
-/* 教科タイルは枠線をやめ、面の色で示す。高さを詰めて空白を残さない */
-.subject-tile { min-height: 88px; padding: 12px 14px; border-color: transparent; gap: 1px; }
-.subject-mark { font-size: 26px; }
-.subject-label { font-size: 14.5px; margin-top: 2px; }
+/* 教科タイルは枠線をやめ、面の色で示す。高さを詰めて文字下の空白を残さない */
+.subject-tile { min-height: 0; padding: 8px 14px; border-color: transparent; gap: 0; }
+.subject-mark { font-size: 21px; line-height: 1.15; }
+.subject-label { font-size: 14px; margin-top: 2px; line-height: 1.25; }
+.subject-sub { font-size: 10px; line-height: 1.3; margin-top: 1px; }
 .tone-my { background: var(--violet-pale); border-color: transparent; }
 .tone-my .subject-mark, .tone-my .subject-label { color: var(--violet-ink); }
 
@@ -1636,7 +1649,72 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .home-cols .stat { padding: 12px 13px; }
 }
 
-/* 広い画面では本文も広げる（左右の余白を詰める）。読みやすさのため 1280px まで */
-@media (min-width: 1500px) {
-  .app > main, .app > .footer { max-width: 1280px; }
+/* 28日は7列（曜日）×4行。行ラベルで何週前か、列で曜日が分かる */
+/* カードは右列の幅いっぱい。マスは 20〜34px の範囲で幅に合わせて伸ばし、
+   右に余白が溜まらないようにする */
+.streak-body { display: flex; gap: 18px; align-items: flex-start; margin-top: 10px; }
+.streak-cal { flex: 1 1 195px; min-width: 0; max-width: 300px; }
+.streak-head, .streak-row {
+  display: grid; grid-template-columns: 30px repeat(7, minmax(0, 1fr));
+  gap: 4px; align-items: center;
 }
+.streak-head { font-size: 10px; line-height: 1.2; color: var(--ink-faint); text-align: center; }
+.streak-grid { display: grid; gap: 4px; margin-top: 4px; }
+.streak-row-label { font-size: 10px; color: var(--ink-faint); text-align: right; white-space: nowrap; }
+.streak-side { min-width: 96px; padding-top: 2px; }
+.streak-side-k { font-size: 10px; font-weight: 700; letter-spacing: 0.06em; color: var(--ink-faint); }
+.streak-side-v { font-size: 26px; font-weight: 700; line-height: 1.15; color: var(--ink); }
+.streak-side-v .u { font-size: 11px; font-weight: 600; margin-left: 3px; color: var(--ink-soft); }
+.streak-side-sub { font-size: 11px; }
+.streak-legend { display: grid; gap: 5px; margin-top: 10px; font-size: 10.5px; color: var(--ink-faint); }
+.streak-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.lg-on, .lg-today { width: 11px; height: 11px; border-radius: 4px; display: inline-block; flex: none; }
+.lg-on { background: var(--green); }
+.lg-today { border: 2px solid var(--blue-ink); background: var(--sq-off); }
+.sq { border-radius: 4px; }
+.sq-blank { aspect-ratio: 1 / 1; }
+@media (max-width: 359px) {
+  .streak-body { flex-wrap: wrap; gap: 8px; }
+  .streak-side { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .streak-side-k, .streak-side-v, .streak-side-sub { display: inline; }
+  .streak-legend { display: none; }
+}
+
+@media (max-width: 359px) {
+  .subject-mark { font-size: 21px; }
+  .subject-tile { padding: 8px 11px 9px; }
+}
+
+/* ホームだけ本文を広げる。他の画面の読み幅は変えない（:has 非対応でも 1120 のまま） */
+@media (min-width: 1200px) {
+  .app > main:has(.home-page) { max-width: 1240px; }
+  .app:has(.home-page) > .footer { max-width: 1240px; }
+}
+@media (min-width: 1500px) {
+  .app > main:has(.home-page) { max-width: 1360px; }
+  .app:has(.home-page) > .footer { max-width: 1360px; }
+}
+@media (min-width: 1800px) {
+  .app > main:has(.home-page) { max-width: 1520px; }
+  .app:has(.home-page) > .footer { max-width: 1520px; }
+}
+
+/* 左下のフッターは 1024px 以上では出さない。端末の状態はサイドバー足元の
+   1行にまとめ、サイト名はサイドバーとヘッダーに任せる（散らばる指摘） */
+@media (min-width: 1024px) {
+  .app > .footer { display: none; }
+  .topbar-end .sync-pending { display: none; }
+}
+/* サイドバー足元の状態1行。緑の点は接続、琥珀は未送信 */
+.sidenav-status {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 8px; font-size: 11px; line-height: 1.4; color: var(--ink-soft);
+  white-space: normal;
+}
+.sidenav-status::before {
+  content: ""; width: 7px; height: 7px; border-radius: 999px; flex: none;
+  background: var(--green);
+}
+.sidenav-status[data-online="false"]::before { background: var(--red); }
+.sidenav-status.has-queue { color: var(--amber-ink); }
+.sidenav-status.has-queue::before { background: var(--amber); }

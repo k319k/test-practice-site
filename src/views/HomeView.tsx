@@ -75,15 +75,24 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
   }, [books, data]);
 
   const squares = useMemo(() => {
-    const out: Array<{ key: string; on: boolean; today: boolean }> = [];
-    const cursor = new Date();
-    for (let i = 27; i >= 0; i--) {
-      const d = new Date(cursor);
-      d.setDate(d.getDate() - i);
+    // 4週間（日曜始まり）×7列。曜日が縦に揃い、何週前かも行で読める。
+    // 未来の日は空きマスにして、28日をただ横一列に並べない。
+    const out: Array<{ key: string; on: boolean; today: boolean; blank?: boolean }> = [];
+    const today = new Date();
+    const todayK = todayKey(today.getTime());
+    const start = new Date(today);
+    start.setDate(start.getDate() - start.getDay() - 21);
+    for (let i = 0; i < 28; i++) {
+      const d = new Date(start);
+      d.setDate(d.getDate() + i);
       const key = todayKey(d.getTime());
+      if (key > todayK) {
+        out.push({ key, on: false, today: false, blank: true });
+        continue;
+      }
       const log = data.daily[key];
       const n = log ? log.cntChoice + log.cntTyped + log.cntSelf : 0;
-      out.push({ key, on: n > 0, today: i === 0 });
+      out.push({ key, on: n > 0, today: key === todayK });
     }
     return out;
   }, [data.daily]);
@@ -130,6 +139,9 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
                     ? `${subjectLabel(lastBook.subject)}　${bookShortTitle(lastBook)}${user ? "" : "　・体験中（サンプル問題）"}`
                     : "教材を読み込んでください"}
             </span>
+          </span>
+          <span className="home-go" aria-hidden>
+            →
           </span>
         </button>
       </section>
@@ -210,22 +222,47 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
             PC は grid-area で「統計＋28日」の1段目、教科を2段目に置く */}
         <div className="panel home-activity">
           <div className="rule-head" style={{ borderBottom: 0, paddingBottom: 0 }}>
-            <h3>直近28日</h3>
+            <h3>直近4週間</h3>
             <span className="tiny muted activity-today">
               今日 <b className="num">{todayCount}</b>問
             </span>
           </div>
-          <div className="streak-squares" aria-hidden style={{ marginTop: 10 }}>
-            {squares.map((s) => (
-              <span key={s.key} className={`sq ${s.on ? "on" : ""} ${s.today ? "today" : ""}`} title={s.key} />
-            ))}
-          </div>
-          {/* 以前は下に独立した「今週」の節を置いていた。同じ数字を2か所に
-              出さないよう、28日のカードの足元に1行だけ添える */}
-          <div className="week-line">
-            <span>今週</span>
-            <b className="num">{week.count}問</b>
-            <span className="tiny muted">{week.days}日学習</span>
+          <div className="streak-body">
+            <div className="streak-cal">
+              <div className="streak-head" aria-hidden>
+                <span />
+                {["日", "月", "火", "水", "木", "金", "土"].map((d) => (
+                  <span key={d}>{d}</span>
+                ))}
+              </div>
+              <div className="streak-grid" aria-hidden>
+                {["3週前", "2週前", "先週", "今週"].map((label, wi) => (
+                  <div className="streak-row" key={label}>
+                    <span className="streak-row-label">{label}</span>
+                    {squares.slice(wi * 7, wi * 7 + 7).map((s) =>
+                      s.blank ? (
+                        <span key={s.key} className="sq-blank" />
+                      ) : (
+                        <span key={s.key} className={`sq ${s.on ? "on" : ""} ${s.today ? "today" : ""}`} title={s.key} />
+                      ),
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+            {/* カレンダーの右に今週の数字と凡例。広いカードの右半分を空けない */}
+            <div className="streak-side">
+              <div className="streak-side-k">今週</div>
+              <div className="streak-side-v num">
+                {week.count}
+                <span className="u">問</span>
+              </div>
+              <div className="streak-side-sub tiny muted">{week.days}日学習</div>
+              <div className="streak-legend" aria-hidden>
+                <span><i className="lg-on" />学習した日</span>
+                <span><i className="lg-today" />今日</span>
+              </div>
+            </div>
           </div>
         </div>
 

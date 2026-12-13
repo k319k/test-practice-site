@@ -821,11 +821,19 @@ export function App() {
             ))}
           </nav>
           <div className="sidenav-foot">
-            {data.queue.length > 0 && (
-              <span className="sync-pending" role="status" title="端末に保存済みです。つながると自動で送ります">
-                同期待ち {data.queue.length}件（自動保存済み）
-              </span>
-            )}
+            {/* 端末の状態はこの1行にまとめる。フッターにも出すと散らばる（指摘） */}
+            <span
+              className={`sidenav-status ${data.queue.length > 0 ? "has-queue" : ""}`}
+              role="status"
+              data-online={online ? "true" : "false"}
+              title={data.queue.length > 0 ? "端末に保存済みです。つながると自動で送ります" : undefined}
+            >
+              {data.queue.length > 0
+                ? `同期待ち ${data.queue.length}件（自動保存済み）`
+                : online
+                  ? "オンライン"
+                  : "オフライン（自動で送信します）"}
+            </span>
             <div className="sidenav-foot-row">
               {me ? (
                 <button className="sidenav-user" title="アカウントと端末" onClick={() => navigate({ name: "devices" })}>
@@ -1005,11 +1013,10 @@ export function App() {
         )}
       </main>
 
-      {/* 端末の状態だけを残す。未送信の件数は「端末」画面で見られるので、
-          フッターには出さない（意味が伝わりにくいとの指摘） */}
+      {/* 端末の状態はサイドバー（1024px以上）に出す。狭い画面だけ下に1行残す。
+          サイト名はヘッダーとサイドバーにあり、ここに繰り返さない */}
       <footer className="footer">
-        <span>テスト等練習サイト</span>
-        <span className="footer-status">
+        <span className="footer-status" data-online={online ? "true" : "false"}>
           {online ? "オンライン" : "オフライン（つながったら自動で送信します）"}
         </span>
       </footer>
