@@ -104,13 +104,13 @@ for (const { w, kind } of WIDTHS) {
         const rows = [...document.querySelectorAll(".book-list.shelf .book-row")];
         return new Set(rows.map((r) => Math.round(r.getBoundingClientRect().top))).size;
       })(),
-      // 空きマスの境界が面から見えるか（コントラスト比は Node 側で計算）
-      sqColors: (() => {
+      // 空きマスは枠線を持たず、面の塗りで見える（DESIGN §9-2）
+      sqFace: (() => {
         const sq = document.querySelector(".sq:not(.on)");
         if (!sq) return null;
         const cs = getComputedStyle(sq);
         const card = sq.closest(".home-activity");
-        return { line: cs.borderTopColor, bg: cs.backgroundColor, panel: getComputedStyle(card).backgroundColor };
+        return { border: parseFloat(cs.borderTopWidth), bg: cs.backgroundColor, panel: getComputedStyle(card).backgroundColor };
       })(),
       sections: [...document.querySelectorAll(".home-overview > *")].map((e) => e.className),
       small,
@@ -132,14 +132,17 @@ for (const { w, kind } of WIDTHS) {
   check(`${w} 統計の足元の空白は40px以下`, home.statsGap <= 40, `gap=${home.statsGap}`);
   // 320 でもサイト名を省略しない
   check(`${w} サイト名が省略されない`, home.titleFits === true);
-  // 教材は 1000 以上で1段、560〜999 は2×2、それ未満は1列
-  const shelfRows = w >= 1000 ? 1 : w >= 480 ? 2 : 4;
+  // 教材は 1260 以上で1段（4列・1列300px以上）、560〜1259 は2段、
+  // それ未満は1列。1200〜1259で4列にすると書名が2行に折れる
+  const shelfRows = w >= 1260 ? 1 : w >= 480 ? 2 : 4;
   check(`${w} 教材は${shelfRows}段`, home.shelfRows === shelfRows, `rows=${home.shelfRows}`);
-  // 28日の空きマスが背景に埋もれない（境界3:1以上）
+  // 28日の空きマスは枠線を使わない（DESIGN §9-2 に枠の記述がない）。
+  // 面の塗りだけでマスの位置が分かること
+  check(`${w} 28日の空きマスは枠線0`, home.sqFace?.border === 0, `border=${home.sqFace?.border}`);
   check(
-    `${w} 28日の空きマスが3:1以上`,
-    !!home.sqColors && contrast(home.sqColors.line, home.sqColors.panel) >= 3,
-    home.sqColors ? contrast(home.sqColors.line, home.sqColors.panel).toFixed(2) : "no square",
+    `${w} 28日の空きマスが面で見える`,
+    !!home.sqFace && contrast(home.sqFace.bg, home.sqFace.panel) >= 1.1,
+    home.sqFace ? contrast(home.sqFace.bg, home.sqFace.panel).toFixed(2) : "no square",
   );
   // 統計2枚と28日が連続し、教科の見出しで分断されない
   check(

@@ -65,14 +65,13 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
     return [...others, ...kanji];
   }, [books]);
 
-  // 右の列に置く「苦手が残っている教材」。全部並べると縦に伸びるだけなので上位3件
-  const weakBooks = useMemo(() => {
-    return books
-      .map((b) => ({ book: b, weak: countWeak(data, b.id, b.items.map((it) => String(it.no)), data.settings.dir) }))
-      .filter((r) => r.weak > 0)
-      .sort((a, b) => b.weak - a.weak)
-      .slice(0, 3);
-  }, [books, data]);
+  // 苦手が残っている教材の数。独立した一覧は作らず、教材一覧の見出しに
+  // バッジとしてだけ出す（同じ教材リンクを2か所に並べない）
+  const weakCount = useMemo(
+    () =>
+      books.filter((b) => countWeak(data, b.id, b.items.map((it) => String(it.no)), data.settings.dir) > 0).length,
+    [books, data],
+  );
 
   const squares = useMemo(() => {
     // 4週間（日曜始まり）×7列。曜日が縦に揃い、何週前かも行で読める。
@@ -125,9 +124,6 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
           onClick={() => (session ? onResume() : lastBook && onOpenBook(lastBook.id))}
           disabled={booting || (!session && !lastBook)}
         >
-          <span className="home-play" aria-hidden>
-            ▶
-          </span>
           <span className="home-start-text">
             <span className="home-start-title">{session ? "続きから始める" : "続けて学習する"}</span>
             <span className="home-start-sub">
@@ -153,7 +149,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
         const unread = dedupedNotices.filter((n) => n.read !== true);
         const important = top.importance === "important";
         return (
-          <div className={`notice notice-announce${important ? " important" : ""}`} role="region" aria-label="お知らせ">
+          <div className={`notice notice-announce${important ? " important" : ""}`} role="region" aria-label={important ? "重要なお知らせ" : "お知らせ"}>
             <div className="notice-line">
               {important && <span className="chip important">重要</span>}
               {top.read !== true && <span className="chip unread" aria-label="未読">未読</span>}
@@ -164,13 +160,20 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
               <button
                 className="btn-link small notice-more"
                 aria-expanded={noticesOpen}
+                aria-label={noticesOpen ? "お知らせを閉じる" : `お知らせを開く${unread.length > 0 ? `（未読${unread.length}件）` : ""}`}
                 onClick={() => {
                   const next = !noticesOpen;
                   setNoticesOpen(next);
                   if (next && unread.length > 0) onMarkRead(unread.map((n) => n.id));
                 }}
               >
-                {noticesOpen ? "閉じる" : `開く${unread.length > 0 ? `（未読${unread.length}）` : dedupedNotices.length > 1 ? `（${dedupedNotices.length}件）` : ""}`}
+                {noticesOpen ? "閉じる" : "開く"}
+                {!noticesOpen && unread.length > 0 && (
+                  <span className="notice-more-count">（未読{unread.length}）</span>
+                )}
+                {!noticesOpen && unread.length === 0 && dedupedNotices.length > 1 && (
+                  <span className="notice-more-count">（{dedupedNotices.length}件）</span>
+                )}
               </button>
               <button className="notice-close" aria-label="お知らせを閉じる" title="閉じる" onClick={() => { if (unread.length > 0) onMarkRead(unread.map((n) => n.id)); onDismissNotices(); }}>
                 <IconX size={18} />
@@ -305,35 +308,18 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
         </section>
       </div>
 
-      {/* 苦手があるときだけ出す。無い日に空の見出しを置かない */}
-      {weakBooks.length > 0 && (
-        <section className="home-weak" aria-labelledby="weak-head">
-          <div className="rule-head">
-            <h2 id="weak-head">苦手が残っている</h2>
-            <span className="tiny muted">{weakBooks.length}冊</span>
-          </div>
-          <div className="book-list weak">
-            {weakBooks.map(({ book, weak }) => (
-              <button className="book-row" key={book.id} onClick={() => onOpenBook(book.id)}>
-                <span className="book-mark">{bookMark(book.subject)}</span>
-                <span className="name">{book.title}</span>
-                <span className="sub">苦手 {weak}項目</span>
-                <IconChevron className="row-go" />
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-
       {/* 教材一覧は全幅に置く。右の細い列に積むと、PC では右だけが長く伸びて
           左が途中で終わる（実測で確認）。横に並べれば一覧性も上がる */}
       <section className="book-shelf" aria-labelledby="shelf-head">
         <div className="rule-head">
           <h2 id="shelf-head">教材から選ぶ</h2>
-          <span className="tiny muted">{books.length}冊</span>
+          <span className="shelf-meta">
+            {weakCount > 0 && <span className="weak-badge">苦手 {weakCount}冊</span>}
+            <span className="tiny muted">{books.length}冊</span>
+          </span>
         </div>
 
-        <div className="book-list shelf">
+        <div className={`book-list shelf${showAllBooks ? " show-all" : ""}`}>
           {(showAllBooks ? recentBooks : recentBooks.slice(0, 4)).map((b, i) => {
             const weak = countWeak(
               data,
@@ -363,14 +349,6 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
       </section>
     </div>
   );
-}
-
-/** 教科の印。教材一覧のローマ数字と混ざらないよう、右の列では教科で示す */
-function bookMark(subject: string) {
-  if (subject === "kanji") return "字";
-  if (subject === "english") return "A";
-  if (subject === "math") return "∑";
-  return "✎";
 }
 
 function roman(n: number) {
