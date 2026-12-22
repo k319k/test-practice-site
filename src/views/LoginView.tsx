@@ -70,7 +70,7 @@ export function LoginView({ onSuccess, onGuest }: Props) {
       {/* ゲスト入口はフォームより上に置く。下に置くと 390×844 で下タブの裏に潜り、
           アカウントなしの人が最初の画面で先へ進めない（でしー監査 2026-12-22・高2） */}
       <button className="btn ghost block login-guest" onClick={onGuest}>
-        ログインせずにゲストで試す（記録は残りません）
+        ゲストで試す（記録は残りません）
       </button>
 
       <div className="login-grid" style={{ marginTop: 16 }}>

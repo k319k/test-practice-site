@@ -59,7 +59,7 @@ export function RankingView({ online, user, localDaily, onBack, onLogin }: Props
   const local = periodCount({ daily: localDaily } as AppData, period === "month" ? 30 : 7);
 
   return (
-    <div className="page page-narrow">
+    <div className="page page-narrow ranking-page">
       <button className="page-back" onClick={onBack}>
         <span aria-hidden>←</span> ホームへ
       </button>
@@ -90,7 +90,7 @@ export function RankingView({ online, user, localDaily, onBack, onLogin }: Props
       {!online && <div className="notice" style={{ marginTop: 16 }}>オフラインのため、いまはこの端末の記録だけ表示しています。</div>}
       {/* エラーは表の中の1文に寄せる。同じことを2か所で言わない（監査5回目・中） */}
 
-      <div className="panel" style={{ marginTop: 18 }}>
+      <div className="panel ranking-panel">
         {loading && <p className="small muted">読み込み中…</p>}
         {!loading && tab === "class" && (
           rows.length > 0 ? (

@@ -747,7 +747,8 @@ h3 { font-size: 16px; }
   .choices { grid-template-columns: 1fr; }
   .result-actions .result-action { white-space: normal; }
   .book-list { grid-template-columns: 1fr; }
-  .stat-strip { grid-template-columns: 1fr; }
+  /* 320でも見出しを短縮した3枚は横並びに収まる。縦積み（227.8px）だと
+     空状態の文が下タブの裏に潜る（監査2回目・中4） */
 }
 
 /* 320px 級（iPhone SE 第1世代）は、ヘッダーの文字と余白を詰めて
@@ -889,24 +890,27 @@ h3 { font-size: 16px; }
    2カラムで教科を左に詰めると、右半分と教科の下に大きな空白ができる */
 .home-cols { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
 .home-subjects { margin-top: 10px; }
+/* 900px 以上は左に統計、右に4週カード。右カラムはカレンダー(296px上限)と
+   今週の数字が収まる幅に止める（508-32=476で間隔60px、1200px以上は
+   520-48=472で間隔56px）。左の統計が残り幅いっぱいを受け持つ */
 @media (min-width: 900px) {
   .home-cols {
     display: grid;
-    grid-template-columns: minmax(280px, 320px) minmax(0, 1fr);
+    grid-template-columns: minmax(260px, 1fr) minmax(0, 508px);
     grid-template-areas: "stats activity" "subjects subjects";
     gap: 16px 20px;
     align-items: stretch;
   }
-  /* 28日カードの中身は470px。右カラムいっぱい（1920で1076px）まで伸ばすと
-     左右に303px、下に94pxの空白ができる（でしー監査r6・中）。中身+余白で止める。
-     512pxなら中身470に対して左右21px（受入は24px以下） */
-  .home-activity { max-width: 512px; align-self: start; }
   .home-stats { grid-area: stats; margin-top: 0; }
   .home-activity { grid-area: activity; display: flex; flex-direction: column; }
   .home-activity .week-line { margin-top: auto; }
   .home-subjects { grid-area: subjects; margin-top: 6px; }
   .home-subjects .rule-head { margin-bottom: 4px; }
   .home-subjects .subject-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (min-width: 1200px) {
+  .home-cols { grid-template-columns: minmax(280px, 1fr) minmax(0, 520px); }
+  .home-activity { padding-left: 24px; padding-right: 24px; }
 }
 /* 28マスは曜日が縦に揃う7列。横1列に28個並べると何曜日か読めない（実測で指摘） */
 
@@ -1650,10 +1654,11 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 /* 28日は7列（曜日）×4行。行ラベルで何週前か、列で曜日が分かる */
 /* カードは右列の幅いっぱい。マスは 20〜34px の範囲で幅に合わせて伸ばし、
    右に余白が溜まらないようにする */
+/* マスは20〜34px（DESIGN §9-2）。カレンダー幅の上限は 30 + 7*34 + 7*4 = 296px */
 .streak-body { display: flex; gap: 18px; align-items: flex-start; margin-top: 10px; }
-.streak-cal { flex: 1 1 195px; min-width: 0; max-width: 292px; }
+.streak-cal { flex: 1 1 195px; min-width: 0; max-width: 296px; }
 .streak-head, .streak-row {
-  display: grid; grid-template-columns: 30px repeat(7, minmax(0, 1fr));
+  display: grid; grid-template-columns: 30px repeat(7, minmax(0, 34px));
   gap: 4px; align-items: center;
 }
 .streak-head { font-size: 10px; line-height: 1.2; color: var(--ink-faint); text-align: center; }
@@ -1671,12 +1676,6 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .lg-today { border: 0; background: var(--blue-ink); border-radius: 999px; }
 .sq { border-radius: 4px; }
 .sq-blank { aspect-ratio: 1 / 1; }
-@media (max-width: 359px) {
-  .streak-body { flex-wrap: wrap; gap: 8px; }
-  .streak-side { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-  .streak-side-k, .streak-side-v, .streak-side-sub { display: inline; }
-  .streak-legend { display: none; }
-}
 
 @media (max-width: 359px) {
   .subject-mark { font-size: 21px; }
@@ -1736,18 +1735,6 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   }
 }
 
-/* 900〜1279 は本文が 720〜1040px しかない。28日カードの右に数字を並べたまま
-   だとマスが 11px まで潰れるので、数字はカレンダーの下へ回す（監査3・1） */
-@media (min-width: 900px) and (max-width: 1279px) {
-  .streak-body { flex-wrap: wrap; row-gap: 10px; }
-  .streak-cal { max-width: 292px; flex: 1 1 100%; }
-  .streak-side {
-    display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px;
-    width: 100%; min-width: 0;
-  }
-  .streak-side-k, .streak-side-v, .streak-side-sub { display: inline; }
-  .streak-legend { display: none; }
-}
 /* 教材は4列固定だと1024で1列164px、書名70pxで語の途中に折れる。
    4列は1列300px以上を確保できる1260px以上。900〜1259は2列（2×2）で、
    先頭4冊が3+1に割れないようにする。開いた全冊は幅なりに3列まで流す
@@ -1768,19 +1755,6 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
      60〜190pxの空きが出る（でしー監査r6・中） */
   .home-activity { order: 3; width: 100%; }
 }
-/* 480〜899pxは28日の数字をカレンダーの下へ回す。横に並べたままだと
-   820でカード780に対し中身406（左右187px）になる（でしー監査r6・中）。
-   カレンダーは34px上限のまま中央、数字と凡例は1行にまとめて中央に置く */
-@media (min-width: 480px) and (max-width: 899px) {
-  .streak-body { flex-wrap: wrap; row-gap: 8px; justify-content: center; }
-  .streak-cal { flex: 0 1 292px; max-width: 292px; }
-  .streak-side {
-    display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px;
-    width: 100%; min-width: 0; justify-content: center;
-  }
-  .streak-side-k, .streak-side-v, .streak-side-sub { display: inline; }
-  .streak-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 0; }
-}
 /* 776〜899pxは棚の内側が736pxを超え、auto-fill 240px だと3列になり
    4冊が3+1に割れる（でしー監査r6・中）。900〜1259と同じ2列に固定する */
 @media (min-width: 561px) and (max-width: 899px) {
@@ -1788,21 +1762,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 }
 
 @media (max-width: 899px) {
-  .streak-head, .streak-row { grid-template-columns: 30px repeat(7, minmax(0, 34px)); }
   .streak-head, .streak-row-label { font-size: 10.5px; }
-}
-@media (max-width: 479px) {
-  .streak-body { flex-direction: column; align-items: stretch; gap: 10px; }
-  /* 390/430はカレンダーが292pxで、カードの右に30〜70px余る（監査r6・軽微） */
-  .streak-head, .streak-row { justify-content: center; }
-  .streak-cal { max-width: 100%; width: 100%; flex: 0 0 auto; }
-  .streak-side {
-    display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px;
-    width: 100%; min-width: 0; padding-top: 0;
-  }
-  .streak-side-k, .streak-side-v, .streak-side-sub { display: inline; }
-  .streak-side-v { font-size: 28px; }
-  .streak-legend { display: none; }
 }
 /* 320の初見で教科タイルの1段目まで残す。下タブには本文を潜らせない */
 @media (max-height: 660px) and (max-width: 560px) {
@@ -1847,12 +1807,6 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .home-stats .stat { padding: 14px 16px; }
   .stat .v { font-size: 36px; }
 }
-/* 広い2カラムではカレンダーと数字を中央にまとめる。左右へ振り分けると
-   カードの中間に200px以上の空白ができる（利用者の指摘） */
-@media (min-width: 900px) {
-  .streak-body { justify-content: center; gap: 28px; }
-  .streak-side { min-width: 150px; }
-}
 /* 教科は教材リストより大きく、面の色で押せる場所を示す（利用者の指摘）。
    教材は数字と罫線の一覧にして、カードの連続に見せない */
 @media (min-width: 900px) {
@@ -1884,17 +1838,12 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
    6 主ボタン副題のコントラスト / 7 1024のお知らせ折り返し
    8 ログイン選択カードの高さと押しやすさ / 9 320の折り返し / 10 内部文書の文言 */
 
-/* 1・3: 4週カードは右カラムいっぱいに広げ（900px 以上の max-width:512px を解除）、
-   カードの実際の幅に応じて中身の並べ方を決める。カレンダーと今週の数字は
-   横に並べ、狭いカード（1024付近・モバイル）では縦に積んで幅いっぱい使う。
-   広い画面でもマスが大きくなりすぎないよう 620px で止め、左右余白は 24px に揃える */
-@media (min-width: 900px) {
-  .home-cols .home-activity { max-width: none; align-self: stretch; }
-}
+/* 監査2回目: 4週カードの中身はカードの内容幅に応じて切り替える。
+   狭い（420px未満）ときはカレンダーの下に今週の数字、広いときは横並び */
 .home-activity { container-name: home-activity; container-type: inline-size; }
-@container home-activity (max-width: 479px) {
+@container home-activity (max-width: 419px) {
   .streak-body { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 10px; }
-  .streak-cal { flex: 0 0 auto; width: 100%; max-width: 100%; }
+  .streak-cal { flex: 0 0 auto; width: 100%; max-width: 296px; margin-left: auto; margin-right: auto; }
   .streak-head, .streak-row { justify-content: center; }
   .streak-side {
     display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px;
@@ -1904,23 +1853,19 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .streak-side-v { font-size: 28px; }
   .streak-legend { display: none; }
 }
-@container home-activity (min-width: 480px) {
+@container home-activity (min-width: 420px) {
   .streak-body {
     flex-direction: row; flex-wrap: nowrap; justify-content: space-between;
-    align-items: flex-start; gap: 18px;
+    align-items: flex-start; gap: 12px;
   }
-  .streak-cal { flex: 1 1 0; width: auto; max-width: 620px; min-width: 0; }
+  .streak-cal { flex: 0 1 296px; width: auto; max-width: 296px; min-width: 0; }
   .streak-side {
-    display: block; width: auto; min-width: 96px; flex: 0 0 auto;
+    display: block; width: auto; min-width: 120px; flex: 0 0 auto;
     padding-top: 2px; text-align: right;
   }
+  .streak-side-k, .streak-side-v, .streak-side-sub { display: block; }
   .streak-legend { display: grid; gap: 5px; }
   .streak-legend span { justify-content: flex-end; }
-}
-@media (min-width: 1280px) {
-  .home-cols .home-activity { padding-left: 24px; padding-right: 24px; }
-  .home-activity .streak-body { gap: 24px; }
-  .home-activity .streak-side { min-width: 120px; }
 }
 
 /* 2: ゲスト入口はフォームの上。390×844 でもスクロールなしでタブの上に見える */
@@ -1929,15 +1874,17 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   font-size: 12.5px; line-height: 1.4; white-space: normal;
 }
 
-/* 3: 480〜899px は4週カードを中身に合う幅（360px）に絞って中央に置く。
-   カレンダー 296px との左右の余白を各 32px（カード端から）に抑える */
+/* 3: 480〜899px（1カラムのまま）は4週カードを左端に揃え、中身が収まる
+   508pxで止める（中央に浮かせない）。760〜899pxは左右余白24pxで520px */
 @media (min-width: 480px) and (max-width: 899px) {
-  .home-activity {
-    width: 100%; max-width: 360px; margin-left: auto; margin-right: auto; align-self: center;
-  }
+  .home-activity { max-width: 508px; margin-left: 0; margin-right: auto; align-self: flex-start; }
+}
+@media (min-width: 760px) and (max-width: 899px) {
+  .home-activity { max-width: 520px; padding-left: 24px; padding-right: 24px; }
 }
 
 /* 4: ランキングの2組の切替に見出しを付け、空状態に次の一歩のボタンを置く */
+.ranking-panel { margin-top: 18px; }
 .seg-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .seg-heading {
   padding-left: 2px; font-size: 11px; line-height: 1.3; font-weight: 700;
@@ -1996,10 +1943,25 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .quiz-dir-compact { display: none; }
 @media (max-width: 360px) {
   .home-start { gap: 10px; padding-left: 14px; padding-right: 14px; }
-  .home-start-sub { font-size: 11.5px; white-space: nowrap; }
+  .home-start-sub { font-size: 12px; white-space: nowrap; }
   .home-start-sample { display: none; }
   .home-go { width: 34px; height: 34px; font-size: 16px; }
   .quiz-dir-full { display: none; }
   .quiz-dir-compact { display: inline; }
+}
+
+/* 監査2回目: ランキング320×640の初見で「ログインして参加する」が
+   下タブの上に収まるよう、狭い幅だけ縦の間隔を詰める（文字と44pxの
+   押せる高さは変えない） */
+@media (max-width: 359px) {
+  .ranking-page .lede { line-height: 1.5; }
+  /* 期間・範囲は320でも横に並べる（ボタンは44px・文字は14pxのまま） */
+  .ranking-page .seg-row { margin-top: 8px; column-gap: 12px; row-gap: 6px; }
+  .ranking-page .seg { padding: 2px; }
+  .ranking-page .seg button { padding: 6px 10px; min-width: 48px; }
+  .ranking-page .ranking-panel { margin-top: 8px; padding: 12px 14px 14px; }
+  .ranking-page .ranking-empty { gap: 6px; padding-top: 0; }
+  .ranking-page .ranking-empty p { line-height: 1.5; }
+  .ranking-page .ranking-empty-actions { margin-top: 0; }
 }
 
