@@ -1925,8 +1925,8 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .home-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: auto; align-self: start; }
 }
 
-/* 1500〜1599pxは教科タイルが148〜172pxと狭い。左右パディングを14→12pxにして
-   内容幅を122px以上にし、最長の副題「中学〜3C・分野で選ぶ」112.4pxに
+/* 1500〜1599pxは教科タイルが148〜172pxと狭い。既定の左右パディング16pxを12pxに
+   詰めて内容幅を122px以上にし、最長の副題「中学〜3C・分野で選ぶ」112.4pxに
    9px以上の余裕を確保する（フォント差で省略・切り取りにならないように） */
 @media (min-width: 1500px) and (max-width: 1599px) {
   .subject-tile { padding-left: 12px; padding-right: 12px; }
