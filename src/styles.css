@@ -1878,3 +1878,128 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
 }
 
+/* ── デザイン監査 2026-12-22（でしー）対応 ─────────────
+   1 右カラムの空白 / 2 ログインのゲスト入口 / 3 タブレットの4週カード
+   4 ランキングの空状態と切替の見出し / 5 記録の空グラフと見出し
+   6 主ボタン副題のコントラスト / 7 1024のお知らせ折り返し
+   8 ログイン選択カードの高さと押しやすさ / 9 320の折り返し / 10 内部文書の文言 */
+
+/* 1・3: 4週カードは右カラムいっぱいに広げ（900px 以上の max-width:512px を解除）、
+   カードの実際の幅に応じて中身の並べ方を決める。カレンダーと今週の数字は
+   横に並べ、狭いカード（1024付近・モバイル）では縦に積んで幅いっぱい使う。
+   広い画面でもマスが大きくなりすぎないよう 620px で止め、左右余白は 24px に揃える */
+@media (min-width: 900px) {
+  .home-cols .home-activity { max-width: none; align-self: stretch; }
+}
+.home-activity { container-name: home-activity; container-type: inline-size; }
+@container home-activity (max-width: 479px) {
+  .streak-body { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 10px; }
+  .streak-cal { flex: 0 0 auto; width: 100%; max-width: 100%; }
+  .streak-head, .streak-row { justify-content: center; }
+  .streak-side {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px;
+    width: 100%; min-width: 0; padding-top: 0; text-align: left;
+  }
+  .streak-side-k, .streak-side-v, .streak-side-sub { display: inline; }
+  .streak-side-v { font-size: 28px; }
+  .streak-legend { display: none; }
+}
+@container home-activity (min-width: 480px) {
+  .streak-body {
+    flex-direction: row; flex-wrap: nowrap; justify-content: space-between;
+    align-items: flex-start; gap: 18px;
+  }
+  .streak-cal { flex: 1 1 0; width: auto; max-width: 620px; min-width: 0; }
+  .streak-side {
+    display: block; width: auto; min-width: 96px; flex: 0 0 auto;
+    padding-top: 2px; text-align: right;
+  }
+  .streak-legend { display: grid; gap: 5px; }
+  .streak-legend span { justify-content: flex-end; }
+}
+@media (min-width: 1280px) {
+  .home-cols .home-activity { padding-left: 24px; padding-right: 24px; }
+  .home-activity .streak-body { gap: 24px; }
+  .home-activity .streak-side { min-width: 120px; }
+}
+
+/* 2: ゲスト入口はフォームの上。390×844 でもスクロールなしでタブの上に見える */
+.login-guest {
+  margin-top: 16px; padding: 10px 12px; min-height: 48px;
+  font-size: 12.5px; line-height: 1.4; white-space: normal;
+}
+
+/* 3: 480〜899px は4週カードを中身に合う幅（360px）に絞って中央に置く。
+   カレンダー 296px との左右の余白を各 32px（カード端から）に抑える */
+@media (min-width: 480px) and (max-width: 899px) {
+  .home-activity {
+    width: 100%; max-width: 360px; margin-left: auto; margin-right: auto; align-self: center;
+  }
+}
+
+/* 4: ランキングの2組の切替に見出しを付け、空状態に次の一歩のボタンを置く */
+.seg-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.seg-heading {
+  padding-left: 2px; font-size: 11px; line-height: 1.3; font-weight: 700;
+  letter-spacing: 0.06em; color: var(--ink-faint);
+}
+.seg-row { align-items: flex-start; gap: 14px 24px; }
+.ranking-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 6px 0 2px; }
+.ranking-empty h2 { font-size: 16px; line-height: 1.4; }
+.ranking-empty p { margin: 0; max-width: 60ch; font-size: 13.5px; line-height: 1.65; color: var(--ink-soft); }
+.ranking-empty-actions { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; margin-top: 6px; }
+.ranking-empty-actions:empty { display: none; }
+.ranking-empty-actions .btn { flex: 1 1 180px; }
+
+/* 5: 記録の14日グラフ。0件のときは空白にせず、意味を中央に書く */
+.bar-chart.is-empty { display: block; }
+.chart-empty {
+  min-height: 132px; margin: 0; padding: 16px;
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  border: 1px dashed var(--rule-strong); border-radius: var(--radius);
+  background: var(--surface); color: var(--ink-soft); font-size: 13px; line-height: 1.7;
+}
+.stat-strip .stat .k { white-space: nowrap; }
+/* 見出しと補足が同じ行に収まらない狭い幅では、補足を次の行へ送って
+   見出しの末尾1文字だけが折り返さないようにする（記録のグラフ見出し等） */
+.rule-head { flex-wrap: wrap; row-gap: 4px; }
+/* お知らせの「未読」「重要」を2行に割らない。本文側を折り返す */
+.notice-announce .chip { flex: none; white-space: nowrap; }
+
+/* 6: 主ボタンの副題。白 12px を不透明度 1 にすると青地 #2563eb で 5.17:1 */
+.home-start-sub { opacity: 1; }
+
+/* 7: 1024px 付近ではお知らせの「（未読N）」を隠して本文幅を確保する（未読チップは残る） */
+@media (max-width: 1279px) {
+  .notice-announce .notice-more-count { display: none; }
+}
+
+/* 8: ログインの2つの選択カード。同じ高さでボタンを下端揃えにし、枠と選択色で
+   押せること・どちらを選んでいるかを示す */
+.login-grid { align-items: stretch; }
+.login-grid > section { display: flex; flex-direction: column; }
+.login-grid > section > h3 { margin-bottom: 2px; }
+.login-grid > section > p { margin: 0 0 14px; }
+.login-grid > section > .btn { margin-top: auto; }
+.login-grid .btn.ghost {
+  background: var(--surface); color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--rule-strong), 0 var(--press-h) 0 var(--rule-strong);
+}
+.login-grid .btn.ghost:hover { background: var(--blue-pale); color: var(--blue-ink); }
+.login-grid .btn.ghost[aria-pressed="true"] {
+  background: var(--blue-tint); color: var(--blue-ink);
+  box-shadow: inset 0 0 0 1.5px var(--blue), 0 var(--press-h) 0 rgba(30, 64, 175, 0.55);
+}
+
+/* 9: 320px では主ボタン副題の「（サンプル問題）」を省き、出題の向きは矢印なしの表記にする */
+.quiz-dir-full { display: inline; }
+.quiz-dir-compact { display: none; }
+@media (max-width: 360px) {
+  .home-start { gap: 10px; padding-left: 14px; padding-right: 14px; }
+  .home-start-sub { font-size: 11.5px; white-space: nowrap; }
+  .home-start-sample { display: none; }
+  .home-go { width: 34px; height: 34px; font-size: 16px; }
+  .quiz-dir-full { display: none; }
+  .quiz-dir-compact { display: inline; }
+}
+

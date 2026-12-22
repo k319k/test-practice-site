@@ -1007,7 +1007,13 @@ export function App() {
         {route.name === "teacher" && <TeacherView role={me?.role ?? "student"} />}
 
         {route.name === "ranking" && (
-          <RankingView online={online} user={me} localDaily={data.daily} onBack={() => navigate({ name: "home" })} />
+          <RankingView
+            online={online}
+            user={me}
+            localDaily={data.daily}
+            onBack={() => navigate({ name: "home" })}
+            onLogin={() => navigate({ name: "login" })}
+          />
         )}
         </>
         )}

@@ -8,11 +8,12 @@ interface Props {
   user: UserInfo | null;
   localDaily: Record<string, DailyLog>;
   onBack: () => void;
+  onLogin: () => void;
 }
 
 type Period = "week" | "month";
 
-export function RankingView({ online, user, localDaily, onBack }: Props) {
+export function RankingView({ online, user, localDaily, onBack, onLogin }: Props) {
   const [tab, setTab] = useState<"class" | "personal">("class");
   const [period, setPeriod] = useState<Period>("week");
   const [rows, setRows] = useState<Array<{ klass: string; avg: number; people?: number }>>([]);
@@ -70,13 +71,19 @@ export function RankingView({ online, user, localDaily, onBack }: Props) {
 
       {/* 期間と種類は別のスイッチ。横に並べるときも、折り返すときも間を空ける */}
       <div className="seg-row">
-        <div className="seg" role="group" aria-label="期間">
-          <button aria-pressed={period === "week"} onClick={() => setPeriod("week")}>週間</button>
-          <button aria-pressed={period === "month"} onClick={() => setPeriod("month")}>月間</button>
+        <div className="seg-field">
+          <span className="seg-heading" id="ranking-period-label">期間</span>
+          <div className="seg" role="group" aria-labelledby="ranking-period-label">
+            <button aria-pressed={period === "week"} onClick={() => setPeriod("week")}>週間</button>
+            <button aria-pressed={period === "month"} onClick={() => setPeriod("month")}>月間</button>
+          </div>
         </div>
-        <div className="seg" role="group" aria-label="ランキングの種類">
-          <button aria-pressed={tab === "class"} onClick={() => setTab("class")}>クラス対抗</button>
-          <button aria-pressed={tab === "personal"} onClick={() => setTab("personal")}>個人</button>
+        <div className="seg-field">
+          <span className="seg-heading" id="ranking-kind-label">範囲</span>
+          <div className="seg" role="group" aria-labelledby="ranking-kind-label">
+            <button aria-pressed={tab === "class"} onClick={() => setTab("class")}>クラス対抗</button>
+            <button aria-pressed={tab === "personal"} onClick={() => setTab("personal")}>個人</button>
+          </div>
         </div>
       </div>
 
@@ -109,13 +116,24 @@ export function RankingView({ online, user, localDaily, onBack }: Props) {
               </tbody>
             </table>
           ) : (
-            <p className="small muted">
-              {!user
-                ? "ログインすると、クラス対抗ランキングが表示されます。"
-                : err
-                  ? "集計を読み込めませんでした。時間をおいて開いてください。"
-                  : "まだクラスの集計がありません（1時間ごとに更新）。"}
-            </p>
+            <div className="ranking-empty">
+              <h2>{!user ? "ランキングに参加するには" : err ? "集計を読み込めませんでした" : "まだクラスの集計がありません"}</h2>
+              <p>
+                {!user
+                  ? "ログインすると、クラス対抗ランキングが表示されます。成績や評価には使いません。"
+                  : err
+                    ? "時間をおいて、もう一度開いてください。"
+                    : "集計は1時間ごとに更新されます。学習が集まるとここに表示されます。"}
+              </p>
+              <div className="ranking-empty-actions">
+                {!user && (
+                  <button className="btn" onClick={onLogin}>ログインして参加する</button>
+                )}
+                {(!user || !err) && (
+                  <button className="btn ghost" onClick={onBack}>ホームで学習を始める</button>
+                )}
+              </div>
+            </div>
           )
         )}
 
@@ -140,9 +158,20 @@ export function RankingView({ online, user, localDaily, onBack }: Props) {
               </tbody>
             </table>
           ) : (
-            <p className="small muted">
-              {!user ? "ログインすると、個人ランキングが表示されます。" : "参加者はまだいません。個人ランキングは設定で参加した人だけ表示されます。"}
-            </p>
+            <div className="ranking-empty">
+              <h2>{!user ? "ランキングに参加するには" : "参加者はまだいません"}</h2>
+              <p>
+                {!user
+                  ? "ログインすると、個人ランキングが表示されます。ニックネームで参加した人だけが対象です。"
+                  : "個人ランキングは、設定で参加した人だけに表示されます。ニックネームを登録すると参加できます。"}
+              </p>
+              <div className="ranking-empty-actions">
+                {!user && (
+                  <button className="btn" onClick={onLogin}>ログインして参加する</button>
+                )}
+                <button className="btn ghost" onClick={onBack}>ホームで学習を始める</button>
+              </div>
+            </div>
           )
         )}
 

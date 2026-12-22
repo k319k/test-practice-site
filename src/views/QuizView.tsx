@@ -278,6 +278,8 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
   const position = settings.canvasPosition === "auto" ? (isMath && wide ? "right" : "overlay") : settings.canvasPosition;
   const sideClass = (problem.mode === "writing" || showScratch) && position !== "overlay" ? ` side-${position}` : "";
   const isLast = quiz.session.servedCount >= total && quiz.session.pendingRetries === 0;
+  const dirText = problem.label ?? dirLabel(subject, quiz.dir);
+  const dirShort = dirText === "問題 → 答え" ? "一問一答" : dirText.replace(/\s*→\s*/g, "");
 
   return (
     <div className={`page quiz-shell ${phase.kind === "feedback" ? "has-feedback" : ""}`}>
@@ -290,7 +292,9 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
         <div className="quiz-top-main">
           <div className="quiz-meta">
             <span className="quiz-dir">
-              {problem.label ?? dirLabel(subject, quiz.dir)}
+              {/* 320px では「読み → 書き」が「書／き」で折り返すため、矢印を省いた表記に切り替える */}
+              <span className="quiz-dir-full">{dirText}</span>
+              <span className="quiz-dir-compact">{dirShort}</span>
               {problem.retry && <span className="chip retry">復習</span>}
             </span>
             <span className="quiz-count num">{Math.min(counted + 1, total)}/{total}</span>

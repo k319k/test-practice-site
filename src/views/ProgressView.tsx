@@ -26,6 +26,7 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
   }, [data.daily]);
 
   const maxN = Math.max(10, ...days.map((d) => d.n));
+  const total14 = days.reduce((sum, d) => sum + d.n, 0);
 
   // 苦手（err > 0）の上位
   const weakAll = useMemo(() => {
@@ -69,15 +70,15 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
 
       <div className="stat-strip" style={{ marginTop: 22 }}>
         <div className="stat">
-          <div className="k">今週 学習した日</div>
+          <div className="k">学習日</div>
           <div className="v num">{week.days}<span className="u">日</span></div>
         </div>
         <div className="stat">
-          <div className="k">今週 解いた問題</div>
+          <div className="k">解答数</div>
           <div className="v num">{week.count}<span className="u">問</span></div>
         </div>
         <div className="stat">
-          <div className="k">苦手として記録</div>
+          <div className="k">苦手</div>
           <div className="v num">{weakAll.length}<span className="u">件</span></div>
         </div>
       </div>
@@ -87,17 +88,25 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
           <h3>直近14日の解答数</h3>
           <span className="tiny muted">棒 = 解答数 / 青 = 初回正解</span>
         </div>
-        <div className="bar-chart" role="img" aria-label="直近14日の解答数">
-          {days.map((d) => (
-            <div className="bar-col" key={d.key}>
-              <div className="bar-track">
-                {/* 0 の日は棒を出さない。min-height で底に線が並ぶと棒に見えない */}
-                {d.n > 0 && <div className="bar-total" style={{ height: `${(d.n / maxN) * 100}%` }} />}
-                {d.correct > 0 && <div className="bar-correct" style={{ height: `${(d.correct / maxN) * 100}%` }} />}
+        <div
+          className={`bar-chart${total14 === 0 ? " is-empty" : ""}`}
+          role={total14 === 0 ? undefined : "img"}
+          aria-label={total14 === 0 ? undefined : "直近14日の解答数"}
+        >
+          {total14 === 0 ? (
+            <p className="chart-empty">まだ記録がありません。<br />1セット解くとここに棒が出ます。</p>
+          ) : (
+            days.map((d) => (
+              <div className="bar-col" key={d.key}>
+                <div className="bar-track">
+                  {/* 0 の日は棒を出さない。min-height で底に線が並ぶと棒に見えない */}
+                  {d.n > 0 && <div className="bar-total" style={{ height: `${(d.n / maxN) * 100}%` }} />}
+                  {d.correct > 0 && <div className="bar-correct" style={{ height: `${(d.correct / maxN) * 100}%` }} />}
+                </div>
+                <span className="bar-label">{d.label}</span>
               </div>
-              <span className="bar-label">{d.label}</span>
-            </div>
-          ))}
+            ))
+          )}
         </div>
       </div>
 

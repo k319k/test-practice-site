@@ -67,7 +67,13 @@ export function LoginView({ onSuccess, onGuest }: Props) {
         パスワードは使いません。登録した個人メールに届く6桁のコードでログインします。学校のChromebookでは学校アカウントで自動的にログインします。
       </p>
 
-      <div className="login-grid" style={{ marginTop: 24 }}>
+      {/* ゲスト入口はフォームより上に置く。下に置くと 390×844 で下タブの裏に潜り、
+          アカウントなしの人が最初の画面で先へ進めない（でしー監査 2026-12-22・高2） */}
+      <button className="btn ghost block login-guest" onClick={onGuest}>
+        ログインせずにゲストで試す（記録は残りません）
+      </button>
+
+      <div className="login-grid" style={{ marginTop: 16 }}>
         <section>
           <h3>登録済みの方</h3>
           <p className="small muted">個人メールにコードを送ります。</p>
@@ -153,10 +159,6 @@ export function LoginView({ onSuccess, onGuest }: Props) {
         </div>
       )}
 
-      <hr className="hr" />
-      <button className="btn-link small" onClick={onGuest}>
-        ログインせずにゲストで試す（記録は残りません）
-      </button>
     </div>
   );
 }

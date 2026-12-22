@@ -244,7 +244,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
                 <button aria-pressed={typed} onClick={() => setTyped(true)}>選択＋入力</button>
               </div>
               <p className="tiny muted field-note">
-                習熟すると入力式に進みます（設計書 5.5）。
+                慣れてきたら入力式に進みます。
               </p>
             </div>
           </div>
@@ -287,7 +287,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
               </button>
             </div>
             <p className="tiny muted setup-note">
-              起動から2操作以内。途中でやめても、解いた分は記録されます。
+              途中でやめても、解いた分は記録されます。
             </p>
           </div>
 

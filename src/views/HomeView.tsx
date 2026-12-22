@@ -132,8 +132,9 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
                 : session && lastBook
                   ? `${bookShortTitle(lastBook)}　${answered}/${session.size}問まで進んでいます`
                   : lastBook
-                    ? `${subjectLabel(lastBook.subject)}　${bookShortTitle(lastBook)}${user ? "" : "　・体験中（サンプル問題）"}`
+                    ? `${subjectLabel(lastBook.subject)}　${bookShortTitle(lastBook)}${user ? "" : "　・体験中"}`
                     : "教材を読み込んでください"}
+              {!booting && !session && lastBook && !user && <span className="home-start-sample">（サンプル問題）</span>}
             </span>
           </span>
           <span className="home-go" aria-hidden>
