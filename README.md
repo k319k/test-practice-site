@@ -48,6 +48,12 @@ npm run build            # dist を作る
 
 ## デプロイ
 
+`main` への push で GitHub Actions（`.github/workflows/deploy.yml`）が
+テスト・型チェック・`npm run deploy` を実行する。事前に GitHub リポジトリの
+Settings → Secrets and variables → Actions に `CLOUDFLARE_API_TOKEN` を登録する。
+
+手元から実行する場合:
+
 ```sh
 CLOUDFLARE_API_TOKEN=... npm run deploy
 ```
