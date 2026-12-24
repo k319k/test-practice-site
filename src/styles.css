@@ -386,7 +386,8 @@ a { color: var(--ai); text-underline-offset: 3px; }
   display: flex; align-items: flex-end; justify-content: center;
 }
 .sheet-panel {
-  width: min(600px, 100%);
+  position: fixed; left: 0; right: 0; bottom: 0; margin-inline: auto; min-width: 0;
+  width: min(600px, 100vw);
   max-height: 86vh;
   display: flex; flex-direction: column;
   background: var(--card);
@@ -403,7 +404,9 @@ a { color: var(--ai); text-underline-offset: 3px; }
 @media (min-width: 561px) {
   .sheet-backdrop { align-items: center; padding: 24px; }
   .sheet-panel {
-    width: min(600px, 100%);
+    left: 50%; right: auto; top: 50%; bottom: auto;
+    translate: -50% -50%;
+    width: min(600px, calc(100vw - 48px));
     max-height: min(86vh, 720px);
     border: 1px solid var(--rule);
     border-radius: var(--radius-lg);
@@ -1416,13 +1419,15 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 
 /* ── 設定シートのタブ・行・プリセット ───────────────── */
 .sheet-tabs {
-  display: flex; gap: 4px; padding: 8px 14px 0;
-  border-bottom: 1px solid var(--rule); overflow-x: auto;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
+  min-width: 0; padding: 8px 14px 0;
+  border-bottom: 1px solid var(--rule);
 }
 .sheet-tab {
-  flex: none; min-height: 44px; padding: 8px 12px;
+  min-width: 0; min-height: 44px; padding: 6px 2px;
   border: 0; border-bottom: 2px solid transparent; background: none;
-  color: var(--ink-faint); font-size: 13px; font-weight: 700;
+  color: var(--ink-faint); font-size: 13px; font-weight: 700; line-height: 1.2;
+  white-space: normal; overflow-wrap: anywhere;
 }
 .sheet-tab:hover { color: var(--ink); }
 .sheet-tab.on { color: var(--blue-ink); border-bottom-color: var(--blue); }
@@ -1443,6 +1448,8 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 }
 .seg.mini { padding: 3px; gap: 3px; }
 .seg.mini button { min-width: 44px; min-height: 44px; padding: 6px 10px; font-size: 12.5px; }
+.set-row.col > .seg { width: 100%; min-width: 0; }
+.set-row.col > .seg button { flex: 0 1 auto; }
 
 .preset-save { display: flex; gap: 8px; }
 .preset-save .input { flex: 1; min-width: 0; }

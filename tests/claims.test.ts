@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canTouchClaim, inRanking, sameFamilyName } from "../worker/claims";
+import { canTouchClaim, inRanking, matchesRosterIdentity, sameFamilyName } from "../worker/claims";
 
 /**
  * 設計書 10.3 / T-S16: 仮アカウントの可視範囲と「自分です」の判定。
@@ -40,6 +40,24 @@ describe("仮アカウントの統合・破棄の範囲（10.3 / T-S16）", () =
   });
   it("姓が空の仮アカウントは触れない", () => {
     expect(canTouchClaim(me, { grade: "3", klass: "1", name: null })).toBe(false);
+  });
+});
+
+describe("個人端末の仮登録名簿照合（10.3）", () => {
+  const input = { grade: "3", klass: "1", schoolNo: "D1", familyName: "佐藤" };
+  const roster = { grade: "3", klass: "3-1", schoolNo: "D1", name: "佐藤太郎" };
+
+  it("番号・学年・組・姓が一致する", () => {
+    expect(matchesRosterIdentity(input, roster)).toBe(true);
+  });
+  it("番号が別人なら他項目が一致しても不可", () => {
+    expect(matchesRosterIdentity({ ...input, schoolNo: "D2" }, roster)).toBe(false);
+  });
+  it("学年または組が一致しなければ不可", () => {
+    expect(matchesRosterIdentity({ ...input, klass: "2" }, roster)).toBe(false);
+  });
+  it("姓が一致しなければ不可", () => {
+    expect(matchesRosterIdentity({ ...input, familyName: "鈴木" }, roster)).toBe(false);
   });
 });
 

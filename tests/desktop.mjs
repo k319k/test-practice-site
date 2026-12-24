@@ -214,6 +214,31 @@ for (const { w, kind } of WIDTHS) {
     check(`${w} ライトでも横溢れ0`, after.docW <= w && after.over === 0, JSON.stringify(after));
     await page.locator(".theme-opt", { hasText: "自動" }).click();
     await page.waitForTimeout(150);
+  } else {
+    await page.locator(".tab", { hasText: "設定" }).click();
+    await page.getByRole("tab", { name: "表示" }).click();
+    await page.locator(".theme-opt", { hasText: "ダーク" }).click();
+    await page.locator(".theme-opt", { hasText: "自動" }).click();
+  }
+
+  const sheet = await page.evaluate(() => {
+    const panel = document.querySelector(".sheet-panel");
+    const tabs = document.querySelector(".sheet-tabs");
+    const r = panel.getBoundingClientRect();
+    return {
+      left: r.left,
+      right: r.right,
+      top: r.top,
+      bottom: r.bottom,
+      docWidth: document.documentElement.scrollWidth,
+      tabWidth: tabs.clientWidth,
+      tabScrollWidth: tabs.scrollWidth,
+    };
+  });
+  check(`${w} 設定シートが画面内`, sheet.left >= -1 && sheet.right <= w + 1 && sheet.top >= -1 && sheet.bottom <= 901, JSON.stringify(sheet));
+  check(`${w} 設定タブの横はみ出し0`, sheet.tabScrollWidth <= sheet.tabWidth + 1 && sheet.docWidth <= w + 1, JSON.stringify(sheet));
+  if (kind === "desk") {
+    check(`${w} 設定シートは中央`, Math.abs((sheet.left + sheet.right) / 2 - w / 2) <= 1, JSON.stringify(sheet));
   }
 
   check(`${w} JSエラー0`, errors.length === 0, errors.join(" / "));

@@ -88,10 +88,13 @@ node scripts/migrate-legacy.mjs --in old.csv  # 旧サイトの進捗を項目ID
 ## 認証（P1）
 
 - 個人メールに届く6桁コードでログイン（PINは使いません）。
-- 学校アカウント（Google ID トークン）は `/api/auth/school` で受けます。
-  `GOOGLE_CLIENT_ID` と `SCHOOL_DOMAIN` を設定すると有効になります。初回は名簿の
+- Chromebookは、[`apps-script/`](./apps-script/) のHtmlService中継を入口にすると、学校アカウントのIDトークンを受け取り、起動時に `/api/auth/school` へ送って自動ログインします。Apps Scriptプロジェクトへ `Code.gs` と `Index.html` を追加し、スクリプトプロパティ `APP_URL` にこのサイトのHTTPS URLを設定して、「アクセスしているユーザーとして実行」・学校ドメイン内限定のウェブアプリとしてデプロイします。ChromebookではそのウェブアプリURLを開きます。通常のCloudflare配信URLには中継がないため、直接開いた場合は自動ログインできません。
+- `/api/auth/school` は Google ID トークンを受けます。
+  `GOOGLE_CLIENT_ID`（中継GASが返すトークンの `aud`）と `SCHOOL_DOMAIN` を設定すると有効になります。初回は名簿の
   メール（`users.school_email_hash` の SHA-256）で照合し、以後は不変の `google_sub` で
   紐づけます。名簿に別の sub が付いている行は上書きしません（409）。
+- Chromebookでの個人メール登録は、メールアドレスを2回入力して保存するだけで、確認コードは送信しません。個人端末からそのメールでログイン要求したときに確認コードを送ります。
+- 個人端末から先に使う場合は、学年・組・番号・姓を名簿と照合し、個人メールの確認コードが届いてから仮アカウントを利用できます。後日Chromebookで自動ログインすると、該当する仮アカウントがある場合は端末画面へ移動し、本人のアカウントを選んで記録を統合できます。
 - セッションは HttpOnly Cookie、SameSite=Strict、30日（絶対90日）。端末は5台まで。
 - 動作確認用に `DEMO_EMAILS` に列挙した宛先だけ、応答に `devCode` を返します。
   **本番の `wrangler.jsonc` には入れない**（入れると誰でもその宛先でログインできる）。

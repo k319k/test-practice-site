@@ -1,7 +1,7 @@
 import { applyAnswer, clampAnswerMs, computeWeight, emptyState, timeSuspicious } from "../src/engine/scoring";
 import type { ItemState, QuestionMode } from "../src/engine/types";
 import { diffBook, makeDistractors, summarizeDiff, validateImportBook, type ExistingItem } from "./import";
-import { canTouchClaim } from "./claims";
+import { canTouchClaim, matchesRosterIdentity } from "./claims";
 import { assertSafeTables, retentionPlan } from "./retention";
 import { decideRosterLink } from "./roster";
 import { deviceNameFromUA } from "./device";
@@ -915,7 +915,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   // ── POST /api/auth/email/start ──
   if (path === "/api/auth/email/start" && method === "POST") {
     if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
-    const body = (await req.json().catch(() => null)) as { email?: string; code2?: string } | null;
+    const body = (await req.json().catch(() => null)) as { email?: string } | null;
     const email = (body?.email ?? "").trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return fail("invalid_email", "メールアドレスの形が正しくありません", 400);
     const ip = req.headers.get("cf-connecting-ip") ?? "local";
@@ -928,7 +928,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const code = sixDigits();
     // 登録の有無を応答で分けない
     if (auth) {
-      await env.DB.prepare("UPDATE email_auth SET code_hash=?, expires_at=?, attempts=0, status='verified', last_sent_at=? WHERE id=?")
+      await env.DB.prepare("UPDATE email_auth SET code_hash=?, expires_at=?, attempts=0, last_sent_at=? WHERE id=?")
         .bind(await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO(), auth.id)
         .run();
       // デモ用（開発のみ）はコードを返す。本番はメールを送れないなら「送った」と言わない
@@ -960,7 +960,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     if (!inc.meta.changes) return fail("too_many", "試行回数の上限です", 429);
     if ((await sha256(code)) !== auth.code_hash) return fail("invalid_code", "コードが正しくないか、期限が切れています", 400);
 
-    await env.DB.prepare("UPDATE email_auth SET code_hash=NULL, expires_at=NULL WHERE id=?").bind(auth.id).run();
+    await env.DB.prepare("UPDATE email_auth SET code_hash=NULL, expires_at=NULL, status='verified' WHERE id=?").bind(auth.id).run();
     // 仮アカウントは「仮」のまま（10.3）。Chromebook で「自分です」を選ぶまで
     // ランキングとクラス集計には入れない。統合時に本人の記録へ合算する。
     const u = await env.DB.prepare("SELECT id, name, nickname, grade, klass, role, status, rank_opt_in FROM users WHERE id=?").bind(auth.user_id).first<Record<string, unknown>>();
@@ -990,15 +990,18 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   // ── POST /api/auth/claim/start ──
   if (path === "/api/auth/claim/start" && method === "POST") {
     if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
-    const body = (await req.json().catch(() => null)) as { grade?: string; klass?: string; familyName?: string; email?: string } | null;
+    const body = (await req.json().catch(() => null)) as { grade?: string; klass?: string; schoolNo?: string; familyName?: string; email?: string } | null;
     const email = (body?.email ?? "").trim().toLowerCase();
     const grade = (body?.grade ?? "").trim();
     const klass = (body?.klass ?? "").trim();
+    const schoolNo = (body?.schoolNo ?? "").trim();
     const familyName = (body?.familyName ?? "").trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("invalid_email", "メールアドレスの形が正しくありません", 400);
+    if (!grade || !klass || !schoolNo || schoolNo.length > 32) return fail("invalid_student", "学年・組・番号を入力してください", 400);
     if (!familyName || familyName.length > 40) return fail("invalid_name", "姓を入力してください", 400);
     const ip = req.headers.get("cf-connecting-ip") ?? "local";
     if (!(await rateLimit(env, `claim:ip:${ip}`, 10, 3600))) return fail("rate_limited", "試行が多すぎます。時間をおいてください", 429);
+    if (!(await rateLimit(env, `claim:school-no:${schoolNo}`, 5, 86400))) return fail("rate_limited", "試行が多すぎます。時間をおいてください", 429);
     // 送れないメールで仮ユーザーを作ると、コードが来ないまま「登録済み」だけ残る。
     // 行を作る前に止める（監査指摘）。
     if (!canDeliverCode(env, email)) return fail("mail_unavailable", MAIL_UNAVAILABLE, 503);
@@ -1006,22 +1009,36 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const exists = await env.DB.prepare("SELECT 1 FROM email_auth WHERE email_hash=?").bind(hash).first();
     if (exists) return fail("already_registered", "このメールは登録済みです。「登録済みの方」からログインしてください", 409);
 
-    // 名簿の照合は手がかりに使うだけ。名簿と一致しても「仮」のまま作る（10.3:
-    // Chromebook で「自分です」を選ぶまで、ランキングとクラス集計には入れない）。
-    const roster = await env.DB.prepare("SELECT id FROM users WHERE grade=? AND klass=? AND name LIKE ? AND status='active' LIMIT 1")
-      .bind(grade, klass, `${familyName}%`)
-      .first<{ id: string }>();
+    const roster = await env.DB.prepare(
+      "SELECT id, school_no, grade, klass, name FROM users WHERE school_no=? AND status='active' LIMIT 1",
+    )
+      .bind(schoolNo)
+      .first<{ id: string; school_no: string | null; grade: string | null; klass: string | null; name: string | null }>();
+    if (!roster || !matchesRosterIdentity({ grade, klass, schoolNo, familyName }, {
+      schoolNo: roster.school_no,
+      grade: roster.grade,
+      klass: roster.klass,
+      name: roster.name,
+    })) {
+      return fail("roster_mismatch", "学年・組・番号・姓を名簿と照合できませんでした。入力内容を確認してください", 403);
+    }
+    // 照合できても「仮」のまま作る。Chromebook で本人が選ぶまで記録を統合しない（10.3）。
     const userId = uuid();
     const name = familyName;
     await env.DB.prepare("INSERT INTO users (id, status, grade, klass, name, role, rank_opt_in) VALUES (?,?,?,?,?,?,0)")
-      .bind(userId, "provisional", grade, klass, name, "student")
+      .bind(userId, "provisional", roster.grade, roster.klass, name, "student")
       .run();
-    void roster;
     const code = sixDigits();
     await env.DB.prepare("INSERT INTO email_auth (id, user_id, email_enc, email_hash, status, code_hash, expires_at, last_sent_at) VALUES (?,?,?,?,?,?,?,?)")
-      .bind(uuid(), userId, maskEmail(email), hash, "verified", await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO())
+      .bind(uuid(), userId, maskEmail(email), hash, "pending", await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO())
       .run();
-    await sendCodeMail(env, email, code);
+    if (!(await sendCodeMail(env, email, code))) {
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM email_auth WHERE user_id=?").bind(userId),
+        env.DB.prepare("DELETE FROM users WHERE id=? AND status='provisional'").bind(userId),
+      ]);
+      return fail("mail_unavailable", MAIL_UNAVAILABLE, 503);
+    }
     return json({ sent: true, ...(devCodeFor(env, email) ? { devCode: code } : {}) });
   }
 
@@ -1114,24 +1131,21 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const email2 = (body?.email2 ?? "").trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("invalid_email", "メールアドレスの形が正しくありません", 400);
     if (email !== email2) return fail("mismatch", "メールアドレスが一致しません", 400);
-    if (!canDeliverCode(env, email)) return fail("mail_unavailable", MAIL_UNAVAILABLE, 503);
     const hash = await sha256(email);
     const used = await env.DB.prepare("SELECT user_id FROM email_auth WHERE email_hash=?").bind(hash).first<{ user_id: string }>();
     if (used && used.user_id !== session.user.id) return fail("already_registered", "このメールは別のアカウントで使われています", 409);
-    // メールの持ち主の確認は、自宅で最初にコードを入力したときに行う（10.2）
-    const code = sixDigits();
+    // Chromebookでは個人メールを開けないため、ここではコードを送らない（10.2）。
     const existing = await env.DB.prepare("SELECT id FROM email_auth WHERE user_id=?").bind(session.user.id).first<{ id: string }>();
     if (existing) {
-      await env.DB.prepare("UPDATE email_auth SET email_enc=?, email_hash=?, code_hash=?, expires_at=?, attempts=0, last_sent_at=? WHERE id=?")
-        .bind(maskEmail(email), hash, await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO(), existing.id)
+      await env.DB.prepare("UPDATE email_auth SET email_enc=?, email_hash=?, status='pending', code_hash=NULL, expires_at=NULL, attempts=0, last_sent_at=NULL WHERE id=?")
+        .bind(maskEmail(email), hash, existing.id)
         .run();
     } else {
-      await env.DB.prepare("INSERT INTO email_auth (id, user_id, email_enc, email_hash, status, code_hash, expires_at, last_sent_at) VALUES (?,?,?,?,?,?,?,?)")
-        .bind(uuid(), session.user.id, maskEmail(email), hash, "pending", await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO())
+      await env.DB.prepare("INSERT INTO email_auth (id, user_id, email_enc, email_hash, status) VALUES (?,?,?,?,?)")
+        .bind(uuid(), session.user.id, maskEmail(email), hash, "pending")
         .run();
     }
-    await sendCodeMail(env, email, code);
-    return json({ sent: true, ...(devCodeFor(env, email) ? { devCode: code } : {}) });
+    return json({ registered: true });
   }
 
   // ── GET /api/auth/claims （学校側: 本人宛ての仮アカウント一覧: A6）──
@@ -1144,7 +1158,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const rows = await env.DB.prepare(
       `SELECT u.id, u.grade, u.klass, u.name, e.email_enc
          FROM users u JOIN email_auth e ON e.user_id = u.id
-        WHERE u.status='provisional' AND u.grade=? AND u.klass=?
+        WHERE u.status='provisional' AND e.status='verified' AND u.grade=? AND u.klass=?
         ORDER BY u.created_at DESC LIMIT 50`,
     )
       .bind(me.grade ?? "", me.klass ?? "")
@@ -1184,6 +1198,12 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       { grade: claim.grade, klass: claim.klass, name: claim.name },
     )) return fail("not_found", "仮アカウントが見つかりません", 404);
     if (body?.merge) {
+      const verifiedEmail = await env.DB.prepare(
+        "SELECT id FROM email_auth WHERE user_id=? AND status='verified' LIMIT 1",
+      )
+        .bind(id)
+        .first<{ id: string }>();
+      if (!verifiedEmail) return fail("claim_unverified", "仮アカウントの個人メール確認が完了していません", 409);
       // 学習状態を本人へ合算（8.3 の規則: 回数は加算、状態は新しい側）
       const states = await env.DB.prepare("SELECT * FROM item_state WHERE user_id=?").bind(id).all<Record<string, unknown>>();
       for (const st of states.results) {
@@ -1229,10 +1249,12 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
           .bind(session.user.id, d.date, d.cnt_self, d.cnt_choice, d.cnt_typed, d.cnt_ranked, d.discarded, d.sum_ms, d.study_sec)
           .run();
       }
-      // 仮アカウント側の記録とメール（ハッシュも解放）を消す
+      // Chromebookで設定した未確認メールより、本人確認済みの仮アカウントのメールを引き継ぐ。
+      await env.DB.prepare("DELETE FROM email_auth WHERE user_id=?").bind(session.user.id).run();
+      await env.DB.prepare("UPDATE email_auth SET user_id=? WHERE id=?").bind(session.user.id, verifiedEmail.id).run();
+      // 仮アカウント側の記録を消す
       await env.DB.prepare("DELETE FROM item_state WHERE user_id=?").bind(id).run();
       await env.DB.prepare("DELETE FROM daily_log WHERE user_id=?").bind(id).run();
-      await env.DB.prepare("DELETE FROM email_auth WHERE user_id=?").bind(id).run();
       await env.DB.prepare("DELETE FROM users WHERE id=?").bind(id).run();
       await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
         .bind(uuid(), session.user.id, "claim_merge", id, nowISO())

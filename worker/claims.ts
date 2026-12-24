@@ -13,6 +13,10 @@ export interface ClaimPerson {
   name: string | null;
 }
 
+export interface ClaimRosterPerson extends ClaimPerson {
+  schoolNo: string | null;
+}
+
 /**
  * 名簿はフルネーム、仮登録は姓だけのことがある。
  * どちらかがどちらかの先頭と一致すれば同じ姓とみなす。
@@ -37,6 +41,22 @@ export function sameClass(a: ClaimPerson, b: ClaimPerson): boolean {
 /** 一覧に出す・統合してよい相手か */
 export function canTouchClaim(me: ClaimPerson, claim: ClaimPerson): boolean {
   return sameClass(me, claim) && sameFamilyName(me.name, claim.name);
+}
+
+/** 個人端末での仮登録は名簿の番号・クラス・姓がすべて一致する場合だけ許可する */
+export function matchesRosterIdentity(
+  input: { grade: string; klass: string; schoolNo: string; familyName: string },
+  roster: ClaimRosterPerson,
+): boolean {
+  const grade = input.grade.trim();
+  const klass = input.klass.trim();
+  const rosterKlass = (roster.klass ?? "").trim();
+  return (
+    input.schoolNo.trim() === (roster.schoolNo ?? "").trim() &&
+    grade === (roster.grade ?? "").trim() &&
+    (klass === rosterKlass || `${grade}-${klass}` === rosterKlass) &&
+    sameFamilyName(roster.name, input.familyName)
+  );
 }
 
 /** 仮アカウントは集計（ランキング・クラス）に入れない（10.3） */

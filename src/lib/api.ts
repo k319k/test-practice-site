@@ -19,9 +19,74 @@ export class ApiError extends Error {
   }
 }
 
+interface AppsScriptRunner {
+  withSuccessHandler(handler: (value: unknown) => void): AppsScriptRunner;
+  withFailureHandler(handler: (error: unknown) => void): AppsScriptRunner;
+  getSchoolIdentityToken(): void;
+}
+
+declare global {
+  interface Window {
+    google?: {
+      script?: {
+        run?: AppsScriptRunner;
+      };
+    };
+  }
+}
+
 let csrf: string | null = null;
 /** ログイン済み（CSRFトークン取得済み）か。起動直後の送信を避けるために使う */
 export const hasSession = () => csrf !== null;
+
+/** HtmlService の中継がある場合だけ、学校アカウントのIDトークンを取得する */
+export function getSchoolIdentityToken(): Promise<string | null> {
+  const runner = typeof window === "undefined" ? undefined : window.google?.script?.run;
+  if (runner) {
+    return new Promise((resolve, reject) => {
+      runner
+        .withSuccessHandler((value) => resolve(typeof value === "string" && value.length > 0 ? value : null))
+        .withFailureHandler(() => reject(new Error("学校アカウントを確認できませんでした")))
+        .getSchoolIdentityToken();
+    });
+  }
+  if (typeof window === "undefined") return Promise.resolve(null);
+  const allowedOrigins = new Set(["https://script.google.com", "https://script.googleusercontent.com"]);
+  const parentOrigin = document.referrer ? new URL(document.referrer).origin : null;
+  const isChromebook = typeof navigator !== "undefined" && /\bCrOS\b/.test(navigator.userAgent);
+  if (window.parent === window || (!isChromebook && (!parentOrigin || !allowedOrigins.has(parentOrigin)))) {
+    if (isChromebook) {
+      return Promise.reject(new Error("Chromebookの学校アカウント連携が未設定です。管理者に確認してください"));
+    }
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve, reject) => {
+    const finish = (fn: () => void) => {
+      window.clearTimeout(timeout);
+      window.removeEventListener("message", receiveToken);
+      fn();
+    };
+    const receiveToken = (event: MessageEvent<unknown>) => {
+      if (event.source !== window.parent || !allowedOrigins.has(event.origin)) return;
+      const data = event.data as { type?: unknown; token?: unknown } | null;
+      if (data?.type !== "school-identity-token") return;
+      const token = data.token;
+      if (typeof token === "string" && token.length > 0) {
+        finish(() => resolve(token));
+      } else {
+        finish(() => reject(new Error("学校アカウントを確認できませんでした")));
+      }
+    };
+    const timeout = window.setTimeout(() => {
+      finish(() => reject(new Error("学校アカウントの自動ログイン中継が応答しません")));
+    }, 12_000);
+    window.addEventListener("message", receiveToken);
+    const requestOrigins = parentOrigin && allowedOrigins.has(parentOrigin) ? [parentOrigin] : [...allowedOrigins];
+    for (const origin of requestOrigins) {
+      window.parent.postMessage({ type: "school-identity-token-request" }, origin);
+    }
+  });
+}
 
 async function call<T>(path: string, init?: Omit<RequestInit, "body"> & { body?: unknown; timeoutMs?: number }): Promise<T> {
   const controller = new AbortController();
@@ -86,8 +151,8 @@ export const api = {
     return call("/api/progress");
   },
 
-  async emailStart(email: string, code2: string): Promise<{ sent: boolean; message: string }> {
-    return call("/api/auth/email/start", { method: "POST", body: { email, code2 } });
+  async emailStart(email: string): Promise<{ sent: boolean; message: string }> {
+    return call("/api/auth/email/start", { method: "POST", body: { email } });
   },
 
   async emailVerify(email: string, code: string): Promise<{ user: UserInfo; csrf: string; isNew: boolean }> {
@@ -99,13 +164,23 @@ export const api = {
     return d;
   },
 
-  async claimStart(grade: string, klass: string, familyName: string, email: string): Promise<{ sent: boolean }> {
-    return call("/api/auth/claim/start", { method: "POST", body: { grade, klass, familyName, email } });
+  async claimStart(grade: string, klass: string, schoolNo: string, familyName: string, email: string): Promise<{ sent: boolean }> {
+    return call("/api/auth/claim/start", { method: "POST", body: { grade, klass, schoolNo, familyName, email } });
   },
 
   /** Chromebook で先にログインした人が個人メールを登録する（10.2 / A5） */
-  async linkRegister(email: string, email2: string): Promise<{ sent: boolean; devCode?: string }> {
+  async linkRegister(email: string, email2: string): Promise<{ registered: boolean }> {
     return call("/api/auth/link/register", { method: "POST", body: { email, email2 } });
+  },
+
+  /** 学校アカウントのIDトークンで自動ログインする（10.1 / A1） */
+  async schoolLogin(idToken: string): Promise<{ user: UserInfo; csrf: string }> {
+    const data = await call<{ user: UserInfo; csrf: string }>("/api/auth/school", {
+      method: "POST",
+      body: { idToken },
+    });
+    csrf = data.csrf;
+    return data;
   },
 
   /** 学校側で、本人宛ての仮アカウント一覧を見る（10.3 / A6） */

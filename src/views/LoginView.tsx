@@ -16,7 +16,7 @@ export function LoginView({ onSuccess, onGuest }: Props) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [claim, setClaim] = useState({ grade: "", klass: "", familyName: "" });
+  const [claim, setClaim] = useState({ grade: "", klass: "", schoolNo: "", familyName: "" });
 
   async function sendCode() {
     setErr(null);
@@ -32,9 +32,9 @@ export function LoginView({ onSuccess, onGuest }: Props) {
     setBusy(true);
     try {
       if (tab === "new") {
-        await api.claimStart(claim.grade, claim.klass, claim.familyName, email);
+        await api.claimStart(claim.grade, claim.klass, claim.schoolNo, claim.familyName, email);
       } else {
-        await api.emailStart(email, email2);
+        await api.emailStart(email);
       }
       setStage("code");
       setMsg("コードを送りました。届かない場合も、登録の有無は画面に出ません。");
@@ -83,7 +83,7 @@ export function LoginView({ onSuccess, onGuest }: Props) {
         </section>
         <section>
           <h3>はじめての方</h3>
-          <p className="small muted">学籍番号と姓、個人メールで仮アカウントを作ります。</p>
+          <p className="small muted">学年・組・番号・姓を名簿と照合して仮アカウントを作ります。</p>
           <button className="btn ghost block" aria-pressed={tab === "new"} onClick={() => { setTab("new"); setStage("email"); }}>
             はじめての方はこちら
           </button>
@@ -104,6 +104,10 @@ export function LoginView({ onSuccess, onGuest }: Props) {
               <label className="grow">
                 <span className="label">組</span>
                 <input className="input" value={claim.klass} onChange={(e) => setClaim({ ...claim, klass: e.target.value })} placeholder="例: 1" />
+              </label>
+              <label className="grow">
+                <span className="label">番号</span>
+                <input className="input" value={claim.schoolNo} onChange={(e) => setClaim({ ...claim, schoolNo: e.target.value })} placeholder="例: 12" />
               </label>
               <label className="grow">
                 <span className="label">姓</span>
@@ -132,7 +136,7 @@ export function LoginView({ onSuccess, onGuest }: Props) {
             {busy ? "送信中…" : "コードを送る"}
           </button>
           <p className="tiny muted" style={{ marginTop: 10 }}>
-            学校のChromebookから先に使う場合は、学校アカウントでログインしたあと、設定画面から個人メールを登録できます（学籍番号は不要）。
+            学校のChromebookから先に使う場合は、学校アカウントで自動ログインしたあと、設定画面から個人メールを2回入力して登録できます（コードは送信されません）。
           </p>
         </div>
       ) : (

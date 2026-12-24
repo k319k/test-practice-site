@@ -14,7 +14,7 @@ import {
   clearLocalData,
   todayKey,
 } from "./lib/store";
-import { api, ApiError, hasSession } from "./lib/api";
+import { api, ApiError, getSchoolIdentityToken, hasSession } from "./lib/api";
 import { loadBooks } from "./lib/books";
 import { useChime, useInterval, useOnline } from "./lib/hooks";
 import { applyTheme, loadTheme, saveTheme, watchTheme, type ThemeMode } from "./lib/theme";
@@ -69,6 +69,8 @@ export function App() {
   const online = navOnline && !netDown;
   const [toast, setToast] = useState<{ text: string; err?: boolean } | null>(null);
   const [booting, setBooting] = useState(true);
+  const autoSchoolLoginAttempted = useRef(false);
+  const autoSchoolLoginSucceeded = useRef(false);
   const [quiz, setQuiz] = useState<QuizState | null>(null);
   // 5問ごとの送信の合図（setState で flush の effect を回す）
   const [flushSignal, setFlushSignal] = useState(0);
@@ -129,6 +131,18 @@ export function App() {
 
   const boot = useCallback(async () => {
     try {
+      if (!autoSchoolLoginAttempted.current) {
+        autoSchoolLoginAttempted.current = true;
+        try {
+          const idToken = await getSchoolIdentityToken();
+          if (idToken) {
+            await api.schoolLogin(idToken);
+            autoSchoolLoginSucceeded.current = true;
+          }
+        } catch (e) {
+          showToast((e as Error).message, true);
+        }
+      }
       const res = await api.bootstrap();
       setUser(res.user);
       setNotices(res.notices ?? []);
@@ -180,10 +194,21 @@ export function App() {
       if (res.daily && res.daily.length > 0) {
         mutate((d) => mergeServerDaily(d, res.daily!), true);
       }
+      if (autoSchoolLoginSucceeded.current && res.user?.status === "active") {
+        try {
+          const { claims } = await api.claims();
+          if (claims.length > 0) {
+            go({ name: "devices" }, true);
+            showToast("仮アカウントがあります。本人のものを選んで記録を登録してください。");
+          }
+        } catch (e) {
+          showToast((e as Error).message, true);
+        }
+      }
     } catch (e) {
       if (!(e instanceof ApiError)) setNetDown(true);
     }
-  }, [mutate]);
+  }, [go, mutate, showToast]);
 
   // 起動
   useEffect(() => {
@@ -1091,7 +1116,7 @@ export function App() {
           開閉・Esc・背景クリック・フォーカス戻しは shadcn の Dialog（Radix）に任せる */}
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
         <DialogContent
-          className="sheet-panel fixed inset-x-0 bottom-0 z-50 mx-auto min-[561px]:inset-x-auto min-[561px]:bottom-auto min-[561px]:left-1/2 min-[561px]:top-1/2 min-[561px]:-translate-x-1/2 min-[561px]:-translate-y-1/2"
+          className="sheet-panel"
           overlayClassName="sheet-backdrop"
           showCloseButton={false}
           aria-label="設定"
@@ -1422,7 +1447,7 @@ export function App() {
           しぼり込み＋星＋その場で集中学習 */}
       <Dialog open={listOpen} onOpenChange={setListOpen}>
         <DialogContent
-          className="sheet-panel list-panel fixed inset-x-0 bottom-0 z-50 mx-auto min-[561px]:inset-x-auto min-[561px]:bottom-auto min-[561px]:left-1/2 min-[561px]:top-1/2 min-[561px]:-translate-x-1/2 min-[561px]:-translate-y-1/2"
+          className="sheet-panel list-panel"
           overlayClassName="sheet-backdrop"
           showCloseButton={false}
           aria-label="問題リスト"
@@ -1487,7 +1512,7 @@ export function App() {
       {/* 問題データの編集。参照実装と同じく、開いている間だけの上書き */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent
-          className="sheet-panel list-panel fixed inset-x-0 bottom-0 z-50 mx-auto min-[561px]:inset-x-auto min-[561px]:bottom-auto min-[561px]:left-1/2 min-[561px]:top-1/2 min-[561px]:-translate-x-1/2 min-[561px]:-translate-y-1/2"
+          className="sheet-panel list-panel"
           overlayClassName="sheet-backdrop"
           showCloseButton={false}
           aria-label="問題データの編集"

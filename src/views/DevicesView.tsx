@@ -76,7 +76,7 @@ export function DevicesView({ user, account, onAccountChange, onUserPatch, onDel
     setMailBusy(true);
     try {
       await api.linkRegister(email, email2);
-      setMsg("個人メールを登録しました。自宅の端末で、届いた6桁のコードを入力すると同じ記録が使えます。");
+      setMsg("個人メールを登録しました。Chromebookからコードは送信していません。自宅の端末でこのメールからログインすると、確認コードが届きます。");
       setEmail("");
       setEmail2("");
     } catch (e) {
@@ -95,6 +95,11 @@ export function DevicesView({ user, account, onAccountChange, onUserPatch, onDel
       setErr((e as Error).message);
     }
   }
+
+  useEffect(() => {
+    if (user?.status === "active") void loadClaims();
+    else setClaims(null);
+  }, [user?.id, user?.status]);
 
   async function resolve(id: string, merge: boolean) {
     const q = merge
@@ -326,7 +331,7 @@ export function DevicesView({ user, account, onAccountChange, onUserPatch, onDel
             <span className="tiny muted">個人の端末を先に使った場合</span>
           </div>
           <p className="small muted" style={{ marginTop: 10 }}>
-            個人の端末で先に使い、学籍番号と姓が名簿と一致した仮アカウントがあると、ここに表示されます。本人なら記録をまとめられます。
+            個人の端末で先に使い、学年・組・番号・姓が名簿と一致した仮アカウントがあると、ここに表示されます。本人なら「自分です」を選んで記録をまとめます。
           </p>
           <button className="btn ghost" style={{ marginTop: 12 }} onClick={() => void loadClaims()}>
             仮アカウントを探す
