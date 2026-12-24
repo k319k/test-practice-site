@@ -450,10 +450,12 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
       d.discarded += 1;
     }
     days.set(date, d);
-    if (valid && researchPid && researchConsentAt) {
+    // 11.5: 同じ測定（pid, set_id, phase）は1行にまとめ、初回の正解数を積む。再出題は含めない
+    if (valid && !ev.retry && researchPid && researchConsentAt) {
       researchStatements.push(
         env.DB.prepare(
-          "INSERT OR IGNORE INTO research_data (pid,set_id,phase,score,consent_at) VALUES (?,?,?,?,?)",
+          `INSERT INTO research_data (pid,set_id,phase,score,consent_at) VALUES (?,?,?,?,?)
+           ON CONFLICT(pid,set_id,phase) DO UPDATE SET score=research_data.score+excluded.score`,
         ).bind(researchPid, ev.setId ?? ev.eventId, ev.mode, ev.correct ? 1 : 0, researchConsentAt),
       );
     }

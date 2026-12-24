@@ -95,12 +95,36 @@ check("クラス分析（個人は含まない）", r.status === 200 && Array.is
 r = await s.call("GET", "/api/analytics/class");
 check("生徒はクラス分析を見られない", r.status === 403);
 // ── 研究用書き出し ──
+// 11.5: 同じ受信セット・同じ方式の初回解答は1行にまとめ、正解数を積む（再出題は含めない）
+const researchSet = "api-research-set-1";
+const baseAt = Date.now() - 5000;
+const rev = (i, correct, retry = false) => ({
+  eventId: crypto.randomUUID(),
+  setId: researchSet,
+  bookId: "sample-en",
+  itemId: String(i),
+  dir: "fwd",
+  mode: "choice",
+  correct,
+  ms: 3000,
+  retry,
+  clientAt: baseAt + i,
+});
+const researchEvents = [rev(1, true), rev(2, true), rev(3, false), rev(4, true, true)];
+r = await s.call("POST", "/api/sync", { events: researchEvents });
+check("研究協力ありの解答を送信できる", r.status === 200 && r.data.accepted === 4, JSON.stringify(r));
+r = await s.call("POST", "/api/sync", { events: researchEvents });
+check("同じ解答の再送は二重に記録しない", r.status === 200 && r.data.duplicated === 4, JSON.stringify(r));
 r = await t.call("POST", "/api/export/research", {});
 check("教員は研究用データを出せない（管理者のみ）", r.status === 403);
 const a = client();
 await a.login("demo.admin@example.com");
 r = await a.call("POST", "/api/export/research", { format: "json" });
 check("管理者は研究用データを出せる（同意者のみ・仮名ID）", r.status === 200 && r.data.participants >= 1 && r.data.daily.every((x) => /^[0-9a-f]{16}$/.test(x.pid)) && !JSON.stringify(r.data).includes("demo-3-1-1"), JSON.stringify(r).slice(0, 300));
+check("研究用データのセット記録は初回正解数を合算する", (() => {
+  const rows = (r.data.research ?? []).filter((x) => x.set_id === researchSet && x.phase === "choice");
+  return rows.length === 1 && rows[0].score === 2 && /^[0-9a-f]{16}$/.test(rows[0].pid);
+})(), JSON.stringify(r.data.research));
 check("研究用データに氏名・クラス・メールが含まれない", !/デモ生徒|3-1|example\.com|klass|name/.test(JSON.stringify(r.data.daily) + JSON.stringify(r.data.items.slice(0, 3))));
 r = await a.call("POST", "/api/export/research", { format: "csv" });
 check("CSV形式", r.status === 200 && r.data.dailyCsv.startsWith("pid,date"));
