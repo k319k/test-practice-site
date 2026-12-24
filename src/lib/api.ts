@@ -179,7 +179,7 @@ export const api = {
   },
 
   /** 研究用データの書き出し（管理者のみ。仮名化済み・同意者のみ。11.5） */
-  async exportResearch(format: "json" | "csv"): Promise<{ format: string; participants: number; daily?: unknown[]; items?: unknown[]; dailyCsv?: string; itemsCsv?: string }> {
+  async exportResearch(format: "json" | "csv"): Promise<{ format: string; participants: number; daily?: unknown[]; items?: unknown[]; research?: unknown[]; dailyCsv?: string; itemsCsv?: string; researchCsv?: string }> {
     return call("/api/export/research", { method: "POST", body: { format } });
   },
 };

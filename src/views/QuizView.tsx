@@ -52,6 +52,14 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
   const startRef = useRef<number>(Date.now());
   const inputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<RecognitionLike | null>(null);
+  const [timerPhase, setTimerPhase] = useState<"work" | "break" | "long-break">("work");
+  const [timerRemaining, setTimerRemaining] = useState(
+    (quiz.timer?.workMin ?? 25) * 60_000,
+  );
+  const timerEndRef = useRef<number>(Date.now() + (quiz.timer?.workMin ?? 25) * 60_000);
+  const [completedWork, setCompletedWork] = useState(0);
+  const [timerExpiredPending, setTimerExpiredPending] = useState(false);
+  const hiddenAtRef = useRef<number | null>(null);
   const answeredCount = quiz.records.length;
   const lang = problem?.item ? (quiz.book.subject === "english" ? "en-US" : "ja-JP") : "ja-JP";
 
@@ -135,6 +143,71 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
     }
   }, [problem?.item.id, problem?.index]);
 
+  useEffect(() => {
+    if (!quiz.timer) return;
+    timerEndRef.current = Date.now() + quiz.timer.workMin * 60_000;
+    setTimerPhase("work");
+    setTimerRemaining(quiz.timer.workMin * 60_000);
+    setCompletedWork(0);
+    setTimerExpiredPending(false);
+  }, [quiz.timer]);
+
+  useEffect(() => {
+    if (!quiz.timer) return;
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (hiddenAtRef.current === null) hiddenAtRef.current = Date.now();
+        return;
+      }
+      if (hiddenAtRef.current !== null) {
+        timerEndRef.current += Date.now() - hiddenAtRef.current;
+        hiddenAtRef.current = null;
+        setTimerRemaining(Math.max(0, timerEndRef.current - Date.now()));
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [quiz.timer]);
+
+  useEffect(() => {
+    const timer = quiz.timer;
+    if (!timer) return;
+    const tick = () => {
+      const left = Math.max(0, timerEndRef.current - Date.now());
+      setTimerRemaining(left);
+      if (left > 0) return;
+      if (timerPhase === "work") {
+        if (!timerExpiredPending) setTimerExpiredPending(true);
+        return;
+      }
+      if (timerPhase === "break" || timerPhase === "long-break") {
+        setTimerPhase("work");
+        setTimerExpiredPending(false);
+        const ms = timer.workMin * 60_000;
+        timerEndRef.current = Date.now() + ms;
+        setTimerRemaining(ms);
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [quiz.timer, timerPhase, completedWork, timerExpiredPending]);
+
+  const enterBreak = useCallback(() => {
+    const timer = quiz.timer;
+    if (!timer) return;
+    if (timerPhase === "work") {
+        const nextCount = completedWork + 1;
+        setCompletedWork(nextCount);
+        const phase = nextCount % 4 === 0 ? "long-break" : "break";
+        setTimerPhase(phase);
+        const ms = (phase === "long-break" ? timer.longBreakMin : timer.breakMin) * 60_000;
+        timerEndRef.current = Date.now() + ms;
+        setTimerRemaining(ms);
+    }
+    setTimerExpiredPending(false);
+  }, [quiz.timer, timerPhase, completedWork]);
+
   const subject = quiz.book.subject;
 
   const choices = useMemo(() => {
@@ -216,16 +289,23 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
   // キーボード操作（1〜6、Enter、Space）
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.repeat) return;
       if (!problem) return;
       const inInput = e.target instanceof HTMLInputElement;
       if (answered) {
-        if (e.key === " " && settings.keyboardSpeak) {
-          e.preventDefault();
-          speak(problem.answer);
-          return;
-        }
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
+          if (settings.keyboardSpeak) speak(problem.answer);
+          if (timerExpiredPending && quiz.timer) {
+            const nextCount = completedWork + 1;
+            setCompletedWork(nextCount);
+            const phase = nextCount % 4 === 0 ? "long-break" : "break";
+            setTimerPhase(phase);
+            const ms = (phase === "long-break" ? quiz.timer.longBreakMin : quiz.timer.breakMin) * 60_000;
+            timerEndRef.current = Date.now() + ms;
+            setTimerRemaining(ms);
+            setTimerExpiredPending(false);
+          }
           onNext();
         }
         return;
@@ -233,6 +313,20 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
       if (problem.mode === "writing" && !revealed && (e.key === "Enter" || e.key === " ")) {
         e.preventDefault();
         setRevealed(true);
+        return;
+      }
+      if (problem.mode === "writing" && revealed) {
+        const writingScore = { "1": "ok", "2": "triangle", "3": "ng" } as const;
+        const score = writingScore[e.key as "1" | "2" | "3"];
+        if (score) {
+          e.preventDefault();
+          submitWriting(score);
+        }
+        return;
+      }
+      if (problem.mode === "typed" && e.key === "Enter") {
+        e.preventDefault();
+        submitTyped();
         return;
       }
       if (problem.mode === "choice" && !inInput) {
@@ -245,7 +339,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [choices, answered, revealed, problem?.item.id, settings.keyboardSpeak]);
+  }, [choices, answered, revealed, problem?.item.id, settings.keyboardSpeak, timerExpiredPending, completedWork, quiz.timer, onNext, typedValue]);
 
   if (!problem) {
     return (
@@ -280,6 +374,42 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
   const isLast = quiz.session.servedCount >= total && quiz.session.pendingRetries === 0;
   const dirText = problem.label ?? dirLabel(subject, quiz.dir);
   const dirShort = dirText === "問題 → 答え" ? "一問一答" : dirText.replace(/\s*→\s*/g, "");
+  const nextAction = () => {
+    if (timerExpiredPending) {
+      enterBreak();
+      onNext();
+    } else {
+      onNext();
+    }
+  };
+  const finishAction = () => {
+    if (timerExpiredPending) enterBreak();
+    else onFinish();
+  };
+
+  if (quiz.timer && timerPhase !== "work") {
+    const seconds = Math.ceil(timerRemaining / 1000);
+    const mm = String(Math.floor(seconds / 60)).padStart(2, "0");
+    const ss = String(seconds % 60).padStart(2, "0");
+    return (
+      <div className="page page-narrow">
+        <div className="panel" style={{ marginTop: 40, textAlign: "center", padding: 28 }}>
+          <div className="kicker">{timerPhase === "long-break" ? "長い休憩" : "休憩"}</div>
+          <h1 className="num" style={{ fontSize: 64, margin: "12px 0" }}>{mm}:{ss}</h1>
+          <p className="lede">休憩中は出題を止めています。準備ができたら続けられます。</p>
+          <div style={{ display: "flex", justifyContent: "center", gap: 10, marginTop: 18 }}>
+            <button className="btn ghost" onClick={() => {
+              setTimerPhase("work");
+              setTimerExpiredPending(false);
+              timerEndRef.current = Date.now() + quiz.timer!.workMin * 60_000;
+              setTimerRemaining(quiz.timer!.workMin * 60_000);
+            }}>休憩を飛ばす</button>
+            <button className="btn" onClick={onFinish}>タイマー学習を終了</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`page quiz-shell ${phase.kind === "feedback" ? "has-feedback" : ""}`}>
@@ -298,6 +428,12 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
               {problem.retry && <span className="chip retry">復習</span>}
             </span>
             <span className="quiz-count num">{Math.min(counted + 1, total)}/{total}</span>
+            {quiz.timer && (
+              <span className="chip num" aria-label="タイマー学習の残り時間">
+                {String(Math.floor(Math.ceil(timerRemaining / 1000) / 60)).padStart(2, "0")}:
+                {String(Math.ceil(timerRemaining / 1000) % 60).padStart(2, "0")}
+              </span>
+            )}
             <button
               className={`quiz-star${starred ? " on" : ""}`}
               aria-pressed={starred}
@@ -389,7 +525,6 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
             className="typed-input"
             value={typedValue}
             onChange={(e) => setTypedValue(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && submitTyped()}
             disabled={answered}
             aria-label="答えを入力"
             placeholder={problem.value !== undefined ? "整数・小数・分数（例 3/4）" : "答え"}
@@ -481,7 +616,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
             {phase.tooFast && "　※1.2秒未満だったので、記録に残していません"}
             {problem.retry && "　復習の問題でした"}
           </p>
-          <button className="btn primary block" onClick={isLast ? onFinish : onNext}>
+          <button className="btn primary block" onClick={isLast ? finishAction : nextAction}>
             {isLast ? "結果を見る" : "次へ"}
           </button>
         </div>

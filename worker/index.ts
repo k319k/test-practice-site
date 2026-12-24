@@ -244,6 +244,7 @@ function validateEvents(body: unknown): Validation {
     if (!e || typeof e !== "object") return { ok: false, message: "イベントの形が不正です" };
     const v = e as Record<string, unknown>;
     if (typeof v.eventId !== "string" || v.eventId.length > 64) return { ok: false, message: "eventId が不正です" };
+    if (v.setId !== undefined && (typeof v.setId !== "string" || v.setId.length > 64)) return { ok: false, message: "setId が不正です" };
     if (typeof v.bookId !== "string" || v.bookId.length > 64) return { ok: false, message: "bookId が不正です" };
     if (typeof v.itemId !== "string" || v.itemId.length > 64) return { ok: false, message: "itemId が不正です" };
     if (v.dir !== "fwd" && v.dir !== "rev") return { ok: false, message: "dir が不正です" };
@@ -264,6 +265,7 @@ function validateEvents(body: unknown): Validation {
     if (clientAt < now - 30 * 864e5) return { ok: false, message: "30日より古い解答は受け付けられません" };
     out.push({
       eventId: v.eventId,
+      setId: typeof v.setId === "string" ? v.setId : undefined,
       bookId: v.bookId,
       itemId: v.itemId,
       dir: v.dir,
@@ -281,6 +283,7 @@ function validateEvents(body: unknown): Validation {
 // ── 解答イベントの適用 ────────────────────────────────
 interface EventRow {
   eventId: string;
+  setId?: string;
   bookId: string;
   itemId: string;
   dir: "fwd" | "rev";
@@ -393,6 +396,18 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
   const suspicious = timeSuspicious(fresh.map((e) => ({ clientAt: e.clientAt, ms: e.ms, mode: e.mode })));
   const touched = new Map<string, { itemId: string; dir: "fwd" | "rev"; state: ItemState; clientAt: number }>();
   const days = new Map<string, DayTotals>();
+  const researchStatements: ReturnType<typeof env.DB.prepare>[] = [];
+  let researchPid: string | null = null;
+  let researchConsentAt: string | null = null;
+  if (env.RESEARCH_PID_KEY) {
+    const consent = await env.DB.prepare("SELECT research_consent, consent_at FROM users WHERE id=?")
+      .bind(userId)
+      .first<{ research_consent: number; consent_at: string | null }>();
+    if (Number(consent?.research_consent) === 1) {
+      researchPid = await pseudonymId(env.RESEARCH_PID_KEY, userId);
+      researchConsentAt = consent?.consent_at ?? nowISO();
+    }
+  }
   for (const ev of fresh) {
     const key = `${ev.itemId}\u0000${ev.dir}`;
     const state = states.get(key) ?? emptyState();
@@ -435,6 +450,13 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
       d.discarded += 1;
     }
     days.set(date, d);
+    if (valid && researchPid && researchConsentAt) {
+      researchStatements.push(
+        env.DB.prepare(
+          "INSERT OR IGNORE INTO research_data (pid,set_id,phase,score,consent_at) VALUES (?,?,?,?,?)",
+        ).bind(researchPid, ev.setId ?? ev.eventId, ev.mode, ev.correct ? 1 : 0, researchConsentAt),
+      );
+    }
   }
 
   // 4) 書き込みはまとめて
@@ -479,7 +501,7 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
          study_sec=study_sec+excluded.study_sec`,
     ).bind(userId, date, d.cnt_self, d.cnt_choice, d.cnt_typed, d.cnt_ranked, d.discarded, d.sum_ms, d.study_sec),
   );
-  for (const part of chunk([...stateStatements, ...dayStatements], 40)) {
+  for (const part of chunk([...stateStatements, ...dayStatements, ...researchStatements], 40)) {
     await env.DB.batch(part);
   }
   return { accepted: fresh.length, duplicated };
@@ -1327,6 +1349,11 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       if (body.confirm !== "削除") return fail("invalid", "確認のため「削除」と入力してください", 400);
       if (me.role !== "student") return fail("forbidden", "教員・管理者のアカウントはここから削除できません", 403);
       const id = session.user.id;
+      const researchStatements = [];
+      if (env.RESEARCH_PID_KEY) {
+        const pid = await pseudonymId(env.RESEARCH_PID_KEY, id);
+        researchStatements.push(env.DB.prepare("DELETE FROM research_data WHERE pid=?").bind(pid));
+      }
       await env.DB.batch([
         env.DB.prepare("DELETE FROM notice_reads WHERE user_id=?").bind(id),
         env.DB.prepare("DELETE FROM sync_events WHERE user_id=?").bind(id),
@@ -1337,6 +1364,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         env.DB.prepare("DELETE FROM users WHERE id=?").bind(id),
         // 削除した事実だけを残す（誰かは残さない）
         env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)").bind(uuid(), null, "account_delete", null, nowISO()),
+        ...researchStatements,
       ]);
       return json({ deleted: true }, 200, { "set-cookie": [clearCookie(req, sessionCookieName(req)), clearCookie(req, csrfCookieName(req))] });
     }
@@ -1370,6 +1398,10 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       if (typeof body.researchConsent !== "boolean") return fail("invalid", "researchConsent が不正です", 400);
       sets.push("research_consent=?", "consent_at=?");
       vals.push(body.researchConsent ? 1 : 0, nowISO());
+      if (!body.researchConsent && env.RESEARCH_PID_KEY) {
+        const pid = await pseudonymId(env.RESEARCH_PID_KEY, session.user.id);
+        await env.DB.prepare("DELETE FROM research_data WHERE pid=?").bind(pid).run();
+      }
     }
     if (body.termsVersion !== undefined) {
       if (body.termsVersion !== TERMS_VERSION) return fail("invalid", "利用規約の版が古いか不正です。画面を読み込み直してください", 400);
@@ -1410,8 +1442,11 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const ids = [...pid.keys()];
     const daily: Array<Array<unknown>> = [];
     const items: Array<Array<unknown>> = [];
+    const research: Array<Array<unknown>> = [];
     for (const part of chunk(ids, 40)) {
       const ph = part.map(() => "?").join(",");
+      const pids = part.map((id) => pid.get(id)!);
+      const researchPh = pids.map(() => "?").join(",");
       const d = await env.DB.prepare(
         `SELECT user_id, date, cnt_self, cnt_choice, cnt_typed, cnt_ranked, discarded, sum_ms, study_sec FROM daily_log WHERE user_id IN (${ph}) ORDER BY date`,
       )
@@ -1424,17 +1459,26 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         .bind(...part)
         .all<Record<string, unknown>>();
       for (const r of st.results) items.push([pid.get(String(r.user_id)), r.item_id, r.dir, r.asked, r.correct, r.err, r.level, r.ms_ema, r.streak, r.ok_days]);
+      if (pids.length > 0) {
+        const rd = await env.DB.prepare(
+          `SELECT pid,set_id,phase,score,consent_at FROM research_data WHERE pid IN (${researchPh}) ORDER BY consent_at,set_id`,
+        )
+          .bind(...pids)
+          .all<Record<string, unknown>>();
+        for (const r of rd.results) research.push([r.pid, r.set_id, r.phase, r.score, r.consent_at]);
+      }
     }
     await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
       .bind(uuid(), session.user.id, "export_research", String(ids.length), nowISO())
       .run();
     const dailyHead = ["pid", "date", "cnt_self", "cnt_choice", "cnt_typed", "cnt_ranked", "discarded", "sum_ms", "study_sec"];
     const itemsHead = ["pid", "item_id", "dir", "asked", "correct", "err", "level", "ms_ema", "streak", "ok_days"];
+    const researchHead = ["pid", "set_id", "phase", "score", "consent_at"];
     if (fmt === "csv") {
-      return json({ format: "csv", participants: ids.length, dailyCsv: toCsv(dailyHead, daily), itemsCsv: toCsv(itemsHead, items) });
+      return json({ format: "csv", participants: ids.length, dailyCsv: toCsv(dailyHead, daily), itemsCsv: toCsv(itemsHead, items), researchCsv: toCsv(researchHead, research) });
     }
     const obj = (head: string[], rows: Array<Array<unknown>>) => rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i]])));
-    return json({ format: "json", participants: ids.length, daily: obj(dailyHead, daily), items: obj(itemsHead, items) });
+    return json({ format: "json", participants: ids.length, daily: obj(dailyHead, daily), items: obj(itemsHead, items), research: obj(researchHead, research) });
   }
 
   // ── GET /api/analytics/class はこの下 ──

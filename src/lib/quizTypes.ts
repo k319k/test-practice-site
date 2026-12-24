@@ -18,6 +18,7 @@ export interface QuizRecord {
 
 export interface QuizState {
   book: Book;
+  setId: string;
   size: number;
   /** 範囲・苦手で絞ったときの対象（もう1セットにも引き継ぐ） */
   itemIds?: string[];
@@ -28,4 +29,9 @@ export interface QuizState {
   startedAt: number;
   records: QuizRecord[];
   servedIds: string[];
+  timer?: {
+    workMin: number;
+    breakMin: number;
+    longBreakMin: number;
+  };
 }

@@ -7,6 +7,10 @@ export const DEFAULT_SETTINGS: StudySettings = {
   typedEnabled: true,
   sound: true,
   dir: "fwd",
+  timerWorkMin: 25,
+  timerBreakMin: 5,
+  timerLongBreakMin: 20,
+  timerBySubject: {},
   showCanvas: true,
   autoSpeak: false,
   speakButton: false,
@@ -60,6 +64,7 @@ const emptyData = (): AppData => ({
   stars: {},
   presets: DEFAULT_PRESETS.map((p) => ({ ...p, settings: { ...p.settings } })),
   lastBookId: null,
+  deadlinePlans: {},
 });
 
 export function loadData(): AppData {
@@ -71,6 +76,7 @@ export function loadData(): AppData {
       ...emptyData(),
       ...parsed,
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
+      deadlinePlans: parsed.deadlinePlans ?? {},
       stars: parsed.stars ?? {},
       presets: Array.isArray(parsed.presets) && parsed.presets.length > 0 ? parsed.presets : emptyData().presets,
     };
@@ -115,6 +121,7 @@ export function adoptUser(data: AppData, userId: string): boolean {
   data.progress = {};
   data.daily = {};
   data.stars = {};
+  data.deadlinePlans = {};
   return hadData;
 }
 

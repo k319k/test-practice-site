@@ -269,6 +269,7 @@ function auditLabel(action: string): string {
     claim_merge: "仮アカウントを統合した",
     claim_discard: "仮アカウントを破棄した",
     book_import: "教材を取り込んだ",
+    export_research: "研究用データを書き出した",
   };
   return map[action] ?? action;
 }
@@ -414,10 +415,11 @@ function ResearchExport() {
     try {
       const r = await api.exportResearch(format);
       const stamp = new Date().toISOString().slice(0, 10);
-      if (format === "json") download(`research-${stamp}.json`, "application/json", JSON.stringify({ daily: r.daily, items: r.items }, null, 1));
+      if (format === "json") download(`research-${stamp}.json`, "application/json", JSON.stringify({ daily: r.daily, items: r.items, research: r.research }, null, 1));
       else {
         download(`research-daily-${stamp}.csv`, "text/csv;charset=utf-8", "\ufeff" + (r.dailyCsv ?? ""));
         download(`research-items-${stamp}.csv`, "text/csv;charset=utf-8", "\ufeff" + (r.itemsCsv ?? ""));
+        download(`research-events-${stamp}.csv`, "text/csv;charset=utf-8", "\ufeff" + (r.researchCsv ?? ""));
       }
       setInfo(`${r.participants}人分を書き出しました。氏名・クラス・番号・メールは含まれません。`);
     } catch (e) {

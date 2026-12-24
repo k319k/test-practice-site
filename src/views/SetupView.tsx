@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppData, Book, Direction } from "../lib/types";
-import { countWeak, getProgress } from "../lib/store";
+import { countWeak, getProgress, todayKey } from "../lib/store";
 import { dirLabel } from "../lib/quiz";
 import { MATH_GROUPS, parseGen } from "../engine/math";
 
@@ -8,7 +8,15 @@ interface Props {
   book: Book | null;
   data: AppData;
   /** itemIds を渡すと、その項目だけから出題する（範囲・苦手） */
-  onStart: (bookId: string, size: number, dir: Direction, typedEnabled: boolean, itemIds?: string[]) => void;
+  onStart: (
+    bookId: string,
+    size: number,
+    dir: Direction,
+    typedEnabled: boolean,
+    itemIds?: string[],
+    timer?: { workMin: number; breakMin: number; longBreakMin: number },
+    deadlinePlan?: { deadline: string; remainingDays: number; quota: number },
+  ) => void;
   onBack: () => void;
 }
 
@@ -19,6 +27,8 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
   const [dir, setDir] = useState<Direction>(data.settings.dir);
   const [typed, setTyped] = useState(data.settings.typedEnabled);
   const [mode, setMode] = useState<"all" | "weak" | "new">("all");
+  const [deadline, setDeadline] = useState("");
+  const [timerEnabled, setTimerEnabled] = useState(false);
 
   const groups = useMemo(() => {
     if (!book) return [];
@@ -97,9 +107,17 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
     );
   }
 
+  const subjectTimer = data.settings.timerBySubject[book.subject] ?? {
+    workMin: data.settings.timerWorkMin,
+    breakMin: data.settings.timerBreakMin,
+    longBreakMin: data.settings.timerLongBreakMin,
+  };
   const weakCount = countWeak(data, book.id, book.items.map((i) => String(i.no)), dir);
+  const deadlineRemaining = deadline
+    ? Math.ceil((new Date(`${deadline}T23:59:59`).getTime() - Date.now()) / 86_400_000)
+    : null;
   // 範囲も苦手も、表示だけでなく出題の候補そのものを絞る（監査6回目・高1）
-  const targetItems = book.items.filter((it) => {
+  let targetItems = book.items.filter((it) => {
     if (isMath) return mathSel.has(it.no);
     if (mode === "weak") {
       const p = getProgress(data, book.id, String(it.no), dir);
@@ -111,8 +129,52 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
     }
     return true;
   });
+  const today = todayKey();
+  let deadlineQuota: number | null = null;
+  let deadlinePlan: { deadline: string; remainingDays: number; quota: number } | undefined;
+  if (deadlineRemaining !== null) {
+    const saved = data.deadlinePlans[book.id];
+    const isSamePlan = saved?.deadline === deadline && saved?.planDate === today;
+    const unlearnedBase = targetItems.filter((it) => {
+      const p = getProgress(data, book.id, String(it.no), dir);
+      return !p || p.asked === 0;
+    }).length;
+    const freshQuota = deadlineRemaining > 2 ? Math.ceil(unlearnedBase / (deadlineRemaining - 2)) : 0;
+    deadlineQuota = isSamePlan ? saved!.quota : freshQuota;
+    deadlinePlan = {
+      deadline,
+      remainingDays: deadlineRemaining,
+      quota: deadlineQuota,
+    };
+    if (deadlineRemaining <= 2) {
+      targetItems = targetItems.filter((it) => {
+        const p = getProgress(data, book.id, String(it.no), dir);
+        return !!p && p.err > 0;
+      });
+    } else {
+      const learned: typeof targetItems = [];
+      const unlearned: typeof targetItems = [];
+      targetItems.forEach((it) => {
+        const p = getProgress(data, book.id, String(it.no), dir);
+        (p && p.asked > 0 ? learned : unlearned).push(it);
+      });
+      const shownNew = isSamePlan ? saved!.shownNew : 0;
+      const remainingQuota = Math.max(0, deadlineQuota - shownNew);
+      targetItems = [...learned, ...unlearned.slice(0, remainingQuota)];
+    }
+  }
   const targetCount = targetItems.length;
   const canStart = targetCount > 0;
+  const unlearnedCount = targetItems.filter((it) => {
+    const p = getProgress(data, book.id, String(it.no), dir);
+    return !p || p.asked === 0;
+  }).length;
+  const newDailyQuota =
+    deadlineRemaining !== null
+      ? deadlineRemaining > 2
+        ? Math.max(0, (deadlineQuota ?? 0) - (data.deadlinePlans[book.id]?.deadline === deadline && data.deadlinePlans[book.id]?.planDate === today ? data.deadlinePlans[book.id].shownNew : 0))
+        : 0
+      : null;
 
   return (
     <div className={`page page-narrow setup-page${rangeOpen ? " range-open" : ""}`}>
@@ -137,6 +199,35 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
                 ))}
               </div>
               <span className="seg-label">標準は10問</span>
+            </div>
+
+            <div className="field">
+              <span className="label">学習のスタイル</span>
+              <div className="seg" role="group" aria-label="学習のスタイル">
+                <button aria-pressed={!timerEnabled} onClick={() => setTimerEnabled(false)}>セット</button>
+                <button aria-pressed={timerEnabled} onClick={() => setTimerEnabled(true)}>タイマー学習</button>
+              </div>
+              <p className="tiny muted field-note">
+                タイマー学習は {subjectTimer.workMin}分学習・{subjectTimer.breakMin}分休憩です。
+              </p>
+            </div>
+
+            <div className="field">
+              <label className="label" htmlFor="exam-deadline">試験日・期限（任意）</label>
+              <input
+                id="exam-deadline"
+                className="input"
+                type="date"
+                value={deadline}
+                onChange={(e) => setDeadline(e.target.value)}
+              />
+              {deadlineRemaining !== null && (
+                <p className="tiny muted field-note">
+                  {deadlineRemaining <= 2
+                    ? "残り2日以内は新しい項目を出さず、苦手の復習を優先します。"
+                    : `本日の新規枠: ${newDailyQuota}問（残り${deadlineRemaining}日）`}
+                </p>
+              )}
             </div>
 
             {isMath ? (
@@ -281,9 +372,29 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
                 className="btn block big"
                 style={{ marginTop: 0 }}
                 disabled={!canStart}
-                onClick={() => onStart(book.id, size, dir, typed, targetItems.map((i) => String(i.no)))}
+                onClick={() => onStart(
+                  book.id,
+                  timerEnabled ? 1000 : size,
+                  dir,
+                  typed,
+                  targetItems.map((i) => String(i.no)),
+                  timerEnabled
+                    ? {
+                        workMin: subjectTimer.workMin,
+                        breakMin: subjectTimer.breakMin,
+                        longBreakMin: subjectTimer.longBreakMin,
+                      }
+                    : undefined,
+                  deadlinePlan,
+                )}
               >
-                {canStart ? `${size}問をはじめる` : isMath ? "分野か種類を選んでください" : "選んだ範囲に問題がありません"}
+                {canStart
+                  ? timerEnabled
+                    ? "タイマー学習をはじめる"
+                    : `${size}問をはじめる`
+                  : isMath
+                    ? "分野か種類を選んでください"
+                    : "選んだ範囲に問題がありません"}
               </button>
             </div>
             <p className="tiny muted setup-note">

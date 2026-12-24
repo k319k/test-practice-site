@@ -16,6 +16,7 @@ function empty(partial: Partial<AppData> = {}): AppData {
     stars: {},
     presets: DEFAULT_PRESETS.map((p) => ({ ...p, settings: { ...p.settings } })),
     lastBookId: null,
+    deadlinePlans: {},
     ...partial,
   };
 }

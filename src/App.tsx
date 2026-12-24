@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccountInfo, AppData, AnswerEvent, Book, DailyLog, Direction, Notice, ProgressEntry, SettingsPreset, StudySettings, UserInfo } from "./lib/types";
+import { AccountInfo, AppData, AnswerEvent, Book, DailyLog, Direction, Notice, ProgressEntry, SettingsPreset, StudySettings, Subject, UserInfo } from "./lib/types";
 import {
   DEFAULT_PRESETS,
   adoptUser,
@@ -12,6 +12,7 @@ import {
   saveSession,
   setProgress,
   clearLocalData,
+  todayKey,
 } from "./lib/store";
 import { api, ApiError, hasSession } from "./lib/api";
 import { loadBooks } from "./lib/books";
@@ -44,6 +45,7 @@ export function App() {
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"study" | "display" | "preset" | "data">("study");
+  const [timerSubject, setTimerSubject] = useState<Subject>("kanji");
   const [listOpen, setListOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editText, setEditText] = useState("");
@@ -269,7 +271,15 @@ export function App() {
 
   // ── セット開始 ──
   const startSet = useCallback(
-    (bookId: string, size: number, dir: Direction, typedEnabled: boolean, itemIds?: string[]) => {
+    (
+      bookId: string,
+      size: number,
+      dir: Direction,
+      typedEnabled: boolean,
+      itemIds?: string[],
+      timer?: { workMin: number; breakMin: number; longBreakMin: number },
+      deadlinePlan?: { deadline: string; remainingDays: number; quota: number },
+    ) => {
       const book = books.find((b) => b.id === bookId);
       if (!book) return;
       const now = Date.now();
@@ -295,9 +305,28 @@ export function App() {
         d.lastBookId = book.id;
         d.settings.dir = dir;
         d.settings.typedEnabled = typedEnabled;
+        if (deadlinePlan) {
+          const existing = d.deadlinePlans[book.id];
+          const samePlan = existing?.deadline === deadlinePlan.deadline && existing?.planDate === todayKey();
+          d.deadlinePlans[book.id] = samePlan
+            ? {
+                ...existing,
+                remainingDays: deadlinePlan.remainingDays,
+                quota: existing.quota,
+              }
+            : {
+                deadline: deadlinePlan.deadline,
+                planDate: todayKey(),
+                remainingDays: deadlinePlan.remainingDays,
+                quota: deadlinePlan.quota,
+                shownNew: 0,
+              };
+        }
       });
+      const setId = crypto.randomUUID();
       setQuiz({
         book,
+        setId,
         size,
         dir,
         typedEnabled,
@@ -307,6 +336,7 @@ export function App() {
         startedAt: now,
         records: [],
         servedIds: [],
+        timer,
       });
       setResult(null);
       go({ name: "quiz" });
@@ -342,6 +372,7 @@ export function App() {
     }
     setQuiz({
       book,
+      setId: s.setId ?? crypto.randomUUID(),
       size: s.size,
       dir: s.dir,
       typedEnabled: s.typedEnabled,
@@ -351,6 +382,7 @@ export function App() {
       startedAt: Date.now(),
       records: s.records.map((r) => ({ ...r, no: Number(r.itemId) })),
       servedIds: s.servedIds,
+      timer: s.timer,
     });
     go({ name: "quiz" });
   }, [data, books, mutate, showToast, go]);
@@ -366,6 +398,7 @@ export function App() {
       if (tooFast && problem.mode !== "writing") {
         const ev: AnswerEvent = {
           eventId: crypto.randomUUID(),
+          setId: quiz.setId,
           bookId: quiz.book.id,
           itemId: problem.item.id,
           dir: quiz.dir,
@@ -403,6 +436,7 @@ export function App() {
       const outcome = quiz.session.answer(problem, state, correct, ms, partial, skipped);
       const ev: AnswerEvent = {
         eventId: crypto.randomUUID(),
+        setId: quiz.setId,
         bookId: quiz.book.id,
         itemId: problem.item.id,
         dir: quiz.dir,
@@ -421,6 +455,10 @@ export function App() {
       mutate((d) => {
         setProgress(d, quiz.book.id, problem.item.id, quiz.dir, nextState);
         bumpDaily(d, ev);
+        if (state.asked === 0 && ev.mode !== "writing") {
+          const plan = d.deadlinePlans[quiz.book.id];
+          if (plan && plan.planDate === todayKey()) plan.shownNew = Math.min(plan.quota, plan.shownNew + 1);
+        }
         // 自作テストの記録は端末内だけ。サーバへは送らない（教材が無く拒否されるうえ、ランキング・集計に入れない。4.5）
         if (quiz.book.subject !== "my") enqueue(d, ev);
       });
@@ -484,10 +522,12 @@ export function App() {
           (d) =>
             (d.activeSession = {
               bookId: quiz.book.id,
+              setId: quiz.setId,
               size: quiz.size,
               itemIds: quiz.itemIds,
               dir: quiz.dir,
               typedEnabled: quiz.typedEnabled,
+              timer: quiz.timer,
               savedAt: Date.now(),
               servedIds: snap.servedIds,
               // 中断時に表示していた問題（4.2 / V11）
@@ -1105,6 +1145,64 @@ export function App() {
                   pressed={data.settings.dir === "rev"}
                   onPress={() => updateSetting("dir", data.settings.dir === "rev" ? "fwd" : "rev")}
                 />
+                <div className="set-row col">
+                  <span className="set-row-title">タイマー学習の時間</span>
+                  <div className="seg mini" role="group" aria-label="タイマー設定の教科" style={{ marginBottom: 8 }}>
+                    {([
+                      ["kanji", "漢字"],
+                      ["english", "英単語"],
+                      ["math", "数学"],
+                      ["my", "自作"],
+                    ] as const).map(([id, label]) => (
+                      <button key={id} aria-pressed={timerSubject === id} onClick={() => setTimerSubject(id)}>{label}</button>
+                    ))}
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
+                    {(
+                      [
+                        { key: "workMin" as const, label: "学習", max: 120 },
+                        { key: "breakMin" as const, label: "休憩", max: 30 },
+                        { key: "longBreakMin" as const, label: "長い休憩", max: 60 },
+                      ]
+                    ).map((field) => (
+                      <label key={field.key} className="small" style={{ display: "grid", gap: 4 }}>
+                        {field.label}
+                        <input
+                          className="input num"
+                          type="number"
+                          min={1}
+                          max={field.max}
+                          value={
+                            data.settings.timerBySubject[timerSubject]?.[field.key]
+                            ?? (field.key === "workMin"
+                              ? data.settings.timerWorkMin
+                              : field.key === "breakMin"
+                                ? data.settings.timerBreakMin
+                                : data.settings.timerLongBreakMin)
+                          }
+                          onChange={(e) => {
+                            const n = Number(e.currentTarget.value);
+                            if (!Number.isFinite(n)) return;
+                            mutate((d) => {
+                              const defaults = d.settings.timerBySubject[timerSubject] ?? {
+                                workMin: d.settings.timerWorkMin,
+                                breakMin: d.settings.timerBreakMin,
+                                longBreakMin: d.settings.timerLongBreakMin,
+                              };
+                              d.settings.timerBySubject = {
+                                ...d.settings.timerBySubject,
+                                [timerSubject]: {
+                                  ...defaults,
+                                  [field.key]: Math.min(field.max, Math.max(1, n)),
+                                },
+                              };
+                            });
+                          }}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
                 <div className="set-sep">読み上げ</div>
                 <SetRow
                   title="自動音声読み上げ"

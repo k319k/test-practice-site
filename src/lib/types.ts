@@ -111,6 +111,8 @@ export interface ServerDaily {
 
 export interface AnswerEvent {
   eventId: string;
+  /** 解答が属するセット（研究用のset_id。旧キュー互換のため省略可） */
+  setId?: string;
   bookId: string;
   itemId: string;
   dir: Direction;
@@ -125,11 +127,14 @@ export interface AnswerEvent {
 
 export interface StoredSession {
   bookId: string;
+  /** 旧セッション互換。新規セッションでは必ず保存する */
+  setId?: string;
   size: number;
   /** 範囲・苦手で絞ったときの対象（中断復帰にも引き継ぐ） */
   itemIds?: string[];
   dir: Direction;
   typedEnabled: boolean;
+  timer?: { workMin: number; breakMin: number; longBreakMin: number };
   savedAt: number;
   servedIds: string[];
   retries: Array<{ itemId: string; dueAt: number; times: number; mode: Mode; seed?: number }>;
@@ -153,6 +158,12 @@ export interface StudySettings {
   typedEnabled: boolean;
   sound: boolean;
   dir: Direction;
+  /** タイマー学習（分）。教科別設定で変更できる。既定は 25/5/20分。 */
+  timerWorkMin: number;
+  timerBreakMin: number;
+  timerLongBreakMin: number;
+  /** 教科別タイマー設定。未設定の教科は共通の既定値を使う */
+  timerBySubject: Partial<Record<Subject, { workMin: number; breakMin: number; longBreakMin: number }>>;
   /** 手書きキャンバスを出す */
   showCanvas: boolean;
   /** 答えが出たときに自動で読み上げる */
@@ -194,4 +205,12 @@ export interface AppData {
   stars: Record<string, boolean>;
   presets: SettingsPreset[];
   lastBookId: string | null;
+  /** 試験日ごとの新規枠。日付が変わるまで枠は固定する */
+  deadlinePlans: Record<string, {
+    deadline: string;
+    planDate: string;
+    remainingDays: number;
+    quota: number;
+    shownNew: number;
+  }>;
 }
