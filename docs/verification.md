@@ -1417,3 +1417,28 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - 1499→1500で教科タイルが全幅（278px）から左カラム（148px）に入る。1500のタイルは左右パディング12pxで内容幅122px、最長の副題「中学〜3C・分野で選ぶ」112.4pxに対して余裕9.6px（初版は既定のパディング16px・内容幅114px・余裕1.6pxだったため、1500〜1599pxのみパディングを12pxに詰めた）。1600px以上は既定の16pxのまま（1680=内容幅139px・余裕26.6px、1800以上=179px・66.6px）。DESIGN §6 に実測を明記。
 - 1500px以上の4週カードは下端揃えで268.3pxに伸び、内側余白16pxを除いた下端に37.5pxの余白が残る（カレンダー最終行下端409.1→カード下端462.6、上端余白16px）。下端を揃えるための許容としてDESIGN §6に実測を明記。
 - 1500px以上は4週カードの右端が教科タイルではなく本文右端（教科タイルは左カラム内、右端は左カラム右端＝統計・メーター右端と一致）。
+
+## 42回目: P2/P3（PR #1）のマージと研究用データの集計修正（2026-12-24）
+
+### 1. 取り込んだもの
+
+- PR #1（`2eb4d64 P2&P3`、`6b9b708 ログイン方法とUI修正`、`1f8025e GUI改善`）をローカル `main` へ fast-forward で取り込んだ（push・デプロイはしていない）。
+- P2/P3 の追加分: F4 習熟段階と入力式、F5 範囲・期限と本日の新規枠、F9 タイマー学習（教科別設定・休憩・離席補正）、M5 数学テンプレート、R3 クラス集計、R5 ランキング、A4 ゲスト、T2 お知らせ、F8 キーボード（1〜6・Enter）、R4 研究用データ書き出し。
+
+### 2. 直したこと
+
+- **研究用データのセット記録**: `research_data` への保存が `INSERT OR IGNORE` だったため、同じ `(pid, set_id, phase=解答方式)` の2問目以降が捨てられ、`score` が1問分しか残らなかった。初回の正解数を合算する UPSERT にし、再出題は集計から除いた。
+- **重複マイグレーション**: PR が追加した `db/migrations/0001_research_data.sql` は `worker/migrations/0004_research_data.sql` と同じ内容で、Void の未使用マイグレーション置き場だけにディレクトリを作っていたため削除した（適用は従来どおり `worker/migrations`）。
+
+### 3. 検証
+
+- `npm run typecheck` 0エラー、`npm test` 14ファイル / 168件 PASS。
+- ローカル `tests/api.mjs` ALL PASS（研究用データの合算・再送の重複排除を追加確認）。
+- ローカル `tests/e2e.mjs` ALL PASS、`tests/e2e-new.mjs` ALL PASS、`tests/desktop.mjs` ALL PASS、`tests/paths.mjs` ALL PASS。
+- ローカル `tests/p2p3.mjs` ALL PASS（期限の新規枠・1〜6キー/Enter・タイマー休憩）。
+- `npm run build` 成功。ビルド成果物の `vite preview`（localhost:5181）に対する `tests/bytes.mjs` は ALL PASS: 合計 842,677B（822.9KB）、最大 263,062B（`/assets/pages-client-B_fGpUjT.js`）、1MB超え0。dev 配信では Vite の未バンドル依存（`/node_modules/.vite/deps/*`）が1MBを超えるため測定に使わない。
+
+### 4. 未検証・注意
+
+- 本番デプロイ、push は未実施。
+- ローカル e2e は `.env` に `DEMO_EMAILS`（demo.student/teacher/admin）と `RESEARCH_PID_KEY` を入れて `npm run dev` を起動し、`worker/seed.sql` を入れ直して実行した。
