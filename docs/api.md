@@ -32,7 +32,8 @@ req（いずれも任意）`{ nickname, rankOptIn, researchConsent, termsVersion
 req `{ confirm:"削除" }`。生徒のみ。利用者の全データとセッションを即時削除し Cookie を消す。教員・管理者は 403。
 
 ## POST /api/sync（変更）
-イベントに任意の `seed`（整数 0〜2^32-1）を追加。数学の誤答時に `item_state.err_seed` へ保存し、再出題で同じ数値を再現する。正解で消去。
+イベントに任意の `seed`（整数 0〜2^32-1）と `setId`（64字以内）を追加。数学の誤答時に `item_state.err_seed` へ保存し、再出題で同じ数値を再現する。正解で消去。
+研究協力に同意した生徒の初回解答（再出題を除く）は、`research_data(pid, set_id, phase, score, consent_at)` にも保存する。`phase` は解答方式（choice/typed/writing）で、同じ `(pid, set_id, phase)` は1行にまとめ、正解数を `score` に合算する。`event_id` の再送は重複排除され、二重に加算されない。
 
 ## GET /api/analytics/class（変更）
 教員・管理者。クラス単位の集計のみ（個人は出さない・仮アカウントは除外）。
@@ -43,6 +44,6 @@ req `{ confirm:"削除" }`。生徒のみ。利用者の全データとセッシ
 管理者のみ・1日5回。req `{ format:"json"|"csv" }`。研究協力に同意した生徒だけを、HMAC-SHA256 の仮名ID（`pid`）に置き換えて出す。クラス・番号・氏名・メールは含まない。`RESEARCH_PID_KEY` 未設定時は 503。CSV は式注入対策済み。監査ログ `export_research`。
 
 ## DB / 環境
-- マイグレーション `worker/migrations/0003_account_notices.sql`（`users.terms_version/terms_at`、`notices.importance/title/updated_at`、`notice_reads`）。
+- マイグレーション `worker/migrations/0003_account_notices.sql`（`users.terms_version/terms_at`、`notices.importance/title/updated_at`、`notice_reads`）、`worker/migrations/0004_research_data.sql`（`research_data`）。
 - シークレット `RESEARCH_PID_KEY`（仮名化の鍵。他の鍵と別管理）。
 - 数学の教材 `public/data/math.json`（`items.gen` にテンプレート JSON）。本番DBへは `scripts/seed.mjs` 相当で book と items を投入する（投入されていない項目は /api/sync が受け付けない）。
