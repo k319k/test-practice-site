@@ -63,8 +63,15 @@ CREATE TABLE IF NOT EXISTS books (
   scope TEXT NOT NULL DEFAULT 'school',
   scope_target TEXT,
   note TEXT,
-  item_count INTEGER NOT NULL DEFAULT 0
+  item_count INTEGER NOT NULL DEFAULT 0,
+  emoji TEXT,
+  hand INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT,
+  updated_at TEXT
 );
+
+CREATE INDEX IF NOT EXISTS ix_books_owner_my ON books(owner_id, kind);
+CREATE INDEX IF NOT EXISTS ix_books_scope_my ON books(kind, scope, scope_target);
 
 CREATE TABLE IF NOT EXISTS items (
   id TEXT PRIMARY KEY,

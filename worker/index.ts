@@ -280,6 +280,117 @@ function validateEvents(body: unknown): Validation {
   return { ok: true, value: out };
 }
 
+// ── 自作テスト（設計書 6.5 / 8.2）─────────────────────
+type MyTestScope = "self" | "class" | "grade";
+interface MyTestInput {
+  title: string;
+  emoji: string;
+  hand: boolean;
+  scope: MyTestScope;
+  items: Array<{ prompt: string; answer: string; example?: string }>;
+}
+
+/** 画面と同じく、入力がちょうど1つの絵文字（異体字セレクタ・ZWJを含む）かを確かめる */
+function normalizeEmoji(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  if (s === "" || s.length > 24) return null;
+  try {
+    const Seg = (Intl as unknown as {
+      Segmenter?: new (l?: string, o?: { granularity: string }) => { segment(s: string): Iterable<{ segment: string }> };
+    }).Segmenter;
+    if (Seg) {
+      const parts = [...new Seg("ja", { granularity: "grapheme" }).segment(s)];
+      if (parts.length !== 1) return null;
+    } else if ([...s].length !== 1) {
+      return null;
+    }
+  } catch {
+    if ([...s].length !== 1) return null;
+  }
+  return /\p{Extended_Pictographic}/u.test(s) ? s : null;
+}
+
+const emojiKeyOf = (e: string) => e.replace(/\uFE0F/g, "");
+
+function parseMyTestInput(body: unknown): { ok: true; value: MyTestInput } | { ok: false; message: string } {
+  if (!body || typeof body !== "object") return { ok: false, message: "本文が不正です" };
+  const b = body as Record<string, unknown>;
+  const title = typeof b.title === "string" ? b.title.trim() : "";
+  if (!title) return { ok: false, message: "テストの名前を入力してください" };
+  if ([...title].length > 30) return { ok: false, message: "名前は30文字までです" };
+  const emoji = normalizeEmoji(b.emoji);
+  if (!emoji) return { ok: false, message: "絵文字を1つ選んでください" };
+  const hand = b.hand === true;
+  const scope = b.scope === undefined ? "self" : b.scope;
+  if (scope !== "self" && scope !== "class" && scope !== "grade") return { ok: false, message: "公開範囲が不正です" };
+  if (!Array.isArray(b.items)) return { ok: false, message: "問題がありません" };
+  if (b.items.length < 1) return { ok: false, message: "問題が1問以上必要です" };
+  if (b.items.length > 500) return { ok: false, message: "問題は500問までです" };
+  const items: MyTestInput["items"] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < b.items.length; i++) {
+    const raw = b.items[i];
+    if (!raw || typeof raw !== "object") return { ok: false, message: `${i + 1}問目の形が不正です` };
+    const it = raw as Record<string, unknown>;
+    const prompt = typeof it.prompt === "string" ? it.prompt.trim() : "";
+    const answer = typeof it.answer === "string" ? it.answer.trim() : "";
+    const example = typeof it.example === "string" ? it.example.trim() : "";
+    if (!prompt || !answer) return { ok: false, message: `${i + 1}問目に問題と答えが必要です` };
+    if ([...prompt].length > 200 || [...answer].length > 200 || [...example].length > 200) {
+      return { ok: false, message: `${i + 1}問目が長すぎます（200文字まで）` };
+    }
+    const key = `${prompt}|${answer}`;
+    if (seen.has(key)) return { ok: false, message: `${i + 1}問目が重複しています` };
+    seen.add(key);
+    items.push({ prompt, answer, ...(example ? { example } : {}) });
+  }
+  return { ok: true, value: { title, emoji, hand, scope, items } };
+}
+
+/** 作成者はニックネームだけで表す。本名（users.name）は絶対に使わない */
+const authorOf = (nickname: unknown) => {
+  const n = typeof nickname === "string" ? nickname.trim() : "";
+  return n || "名無し";
+};
+
+function myTestMetaOut(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    title: String(r.title),
+    emoji: String(r.emoji ?? "📝"),
+    hand: Number(r.hand) === 1,
+    itemCount: Number(r.item_count ?? 0),
+    scope: String(r.scope) as MyTestScope,
+    author: authorOf(r.author),
+    mine: Number(r.mine) === 1,
+    createdAt: (r.created_at as string | null) ?? null,
+    updatedAt: (r.updated_at as string | null) ?? null,
+  };
+}
+
+function scopeTargetFor(scope: MyTestScope, user: SessionUser["user"]): { ok: true; target: string | null } | { ok: false; message: string } {
+  if (scope === "self") return { ok: true, target: null };
+  if (scope === "class") {
+    if (!user.klass) return { ok: false, message: "クラスが登録されていないため、クラスには公開できません" };
+    return { ok: true, target: user.klass };
+  }
+  if (!user.grade) return { ok: false, message: "学年が登録されていないため、学年には公開できません" };
+  return { ok: true, target: user.grade };
+}
+
+/** 自分または公開範囲内（クラス・学年）の自作テストか */
+function canViewMyTest(
+  user: SessionUser["user"],
+  row: { owner_id?: unknown; scope?: unknown; scope_target?: unknown },
+): boolean {
+  if (user.role === "guest") return false;
+  if (String(row.owner_id ?? "") === user.id) return true;
+  if (row.scope === "class" && user.klass && row.scope_target === user.klass) return true;
+  if (row.scope === "grade" && user.grade && row.scope_target === user.grade) return true;
+  return false;
+}
+
 // ── 解答イベントの適用 ────────────────────────────────
 interface EventRow {
   eventId: string;
@@ -705,7 +816,8 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       guestCsrf = uuid();
       headers["set-cookie"] = setCookie(req, csrfCookieName(req), guestCsrf, { httpOnly: false, maxAge: 90 * 86400 });
     }
-    const books = await env.DB.prepare("SELECT id, subject, title, version, note, item_count FROM books ORDER BY subject, title").all();
+    // 自作テスト（kind=my）は公開範囲があるので、ここでは配らない（/api/my-tests でログイン者だけに返す）
+    const books = await env.DB.prepare("SELECT id, subject, title, version, note, item_count FROM books WHERE kind <> 'my' ORDER BY subject, title").all();
     // 同じ本文は新しい1件だけにまとめる（過去の重複した通知を画面に出さない）
     const notices = await env.DB.prepare(
       `SELECT id, body, title, importance, author, created_at,
@@ -822,13 +934,20 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     if (!session) return fail("auth_required", "ログインが必要です", 401);
     if (!(await rateLimit(env, `book:${bucketOf(req, session)}`, 20, 60))) return fail("rate_limited", "回数が多すぎます", 429);
     const id = decodeURIComponent(path.slice("/api/books/".length));
-    const book = await env.DB.prepare("SELECT id, subject, kind, title, version, note FROM books WHERE id = ?").bind(id).first();
+    const book = await env.DB.prepare("SELECT id, subject, kind, title, version, note, owner_id, scope, scope_target FROM books WHERE id = ?").bind(id).first();
     if (!book) return fail("not_found", "教材が見つかりません", 404);
+    // 自作テストは公開範囲（自分・クラス・学年）とゲスト除外をここでも守る
+    if (book.kind === "my" && !canViewMyTest(session.user, book)) return fail("not_found", "教材が見つかりません", 404);
     const items = await env.DB.prepare("SELECT no, prompt, answer, distractors, example, gen, reading, sentence FROM items WHERE book_id = ? ORDER BY no").bind(id).all();
     return json({
       version: book.version,
       book: {
-        ...book,
+        id: book.id,
+        subject: book.subject,
+        kind: book.kind,
+        title: book.title,
+        version: book.version,
+        note: book.note ?? undefined,
         items: items.results.map((r: Record<string, unknown>) => ({
           no: r.no,
           prompt: r.prompt,
@@ -840,6 +959,193 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         })),
       },
     });
+  }
+
+  // ── /api/my-tests（自作テストの作成・共有。設計書 6.5 / 8.2）──
+  if (path === "/api/my-tests" || path.startsWith("/api/my-tests/")) {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (session.user.role === "guest") return fail("forbidden", "ゲストは共有テストを利用できません", 403);
+    if (method !== "GET" && method !== "POST" && method !== "PUT" && method !== "DELETE") {
+      return fail("not_found", "エンドポイントがありません", 404);
+    }
+    if (method !== "GET") {
+      if (!csrfOk(req, session)) return fail("csrf", "CSRFトークンが一致しません", 403);
+      if (!(await rateLimit(env, `mytests-write:${session.user.id}`, 20, 60))) return fail("rate_limited", "保存の回数が多すぎます。少し待ってください", 429);
+    } else if (!(await rateLimit(env, `mytests-read:${session.user.id}`, 120, 60))) {
+      return fail("rate_limited", "回数が多すぎます", 429);
+    }
+
+    // ── GET /api/my-tests 一覧（自分の分＋公開範囲内の共有分。作成者はニックネームのみ）──
+    if (path === "/api/my-tests" && method === "GET") {
+      const rows = await env.DB.prepare(
+        `SELECT b.id, b.title, b.emoji, b.hand, b.scope, b.item_count, b.created_at, b.updated_at, u.nickname AS author,
+                CASE WHEN b.owner_id = ? THEN 1 ELSE 0 END AS mine
+           FROM books b JOIN users u ON u.id = b.owner_id
+          WHERE b.kind = 'my' AND u.role <> 'guest'
+            AND (
+              b.owner_id = ?
+              OR (b.scope = 'class' AND ? IS NOT NULL AND b.scope_target = ?)
+              OR (b.scope = 'grade' AND ? IS NOT NULL AND b.scope_target = ?)
+            )
+          ORDER BY mine DESC, COALESCE(b.created_at, '') DESC, b.title
+          LIMIT 100`,
+      )
+        .bind(
+          session.user.id,
+          session.user.id,
+          session.user.klass,
+          session.user.klass,
+          session.user.grade,
+          session.user.grade,
+        )
+        .all<Record<string, unknown>>();
+      return json({ tests: rows.results.map(myTestMetaOut) });
+    }
+
+    // ── GET /api/my-tests/:id 詳細（問題を含む）──
+    if (method === "GET") {
+      const id = decodeURIComponent(path.slice("/api/my-tests/".length));
+      const row = await env.DB.prepare(
+        `SELECT b.id, b.title, b.emoji, b.hand, b.scope, b.scope_target, b.owner_id, b.item_count, b.created_at, b.updated_at, u.nickname AS author,
+                CASE WHEN b.owner_id = ? THEN 1 ELSE 0 END AS mine
+           FROM books b JOIN users u ON u.id = b.owner_id
+          WHERE b.id = ? AND b.kind = 'my' AND u.role <> 'guest'`,
+      )
+        .bind(session.user.id, id)
+        .first<Record<string, unknown>>();
+      if (!row || !canViewMyTest(session.user, row)) return fail("not_found", "自作テストが見つかりません", 404);
+      const items = await env.DB.prepare("SELECT no, prompt, answer, example FROM items WHERE book_id = ? ORDER BY no").bind(id).all<Record<string, unknown>>();
+      return json({
+        test: {
+          ...myTestMetaOut(row),
+          items: items.results.map((it, i) => ({
+            no: Number(it.no ?? i + 1),
+            prompt: String(it.prompt),
+            answer: String(it.answer),
+            ...(it.example ? { example: String(it.example) } : {}),
+          })),
+        },
+      });
+    }
+
+    // ここから先は作成・更新・削除。対象は自分の自作テストだけ
+    if (path === "/api/my-tests" && method === "POST") {
+      const len = Number(req.headers.get("content-length") ?? 0);
+      if (len > MAX_BODY) return fail("too_large", "送信が大きすぎます", 413);
+      const v = parseMyTestInput(await req.json().catch(() => null));
+      if (!v.ok) return fail("invalid", v.message, 400);
+      const input = v.value;
+      const target = scopeTargetFor(input.scope, session.user);
+      if (!target.ok) return fail("scope_unavailable", target.message, 400);
+
+      const mineRows = await env.DB.prepare("SELECT id, emoji FROM books WHERE kind = 'my' AND owner_id = ?")
+        .bind(session.user.id)
+        .all<{ id: string; emoji: string | null }>();
+      if (mineRows.results.length >= 30) return fail("limit", "自作テストは30件までです", 400);
+      const emojiKey = emojiKeyOf(input.emoji);
+      const dup = mineRows.results.find((r) => emojiKeyOf(String(r.emoji ?? "")) === emojiKey);
+      if (dup) return fail("emoji_in_use", `${input.emoji} は別の自作テストで使っています。別の絵文字を選んでください`, 409);
+
+      const id = `my-${uuid()}`;
+      const now = nowISO();
+      await env.DB.prepare(
+        `INSERT INTO books (id, subject, kind, title, version, owner_id, scope, scope_target, note, item_count, emoji, hand, created_at, updated_at)
+         VALUES (?, 'my', 'my', ?, 1, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
+      )
+        .bind(id, input.title, session.user.id, input.scope, target.target, input.items.length, input.emoji, input.hand ? 1 : 0, now, now)
+        .run();
+      const stmts = input.items.map((it, i) =>
+        env.DB.prepare("INSERT INTO items (id, book_id, no, prompt, answer, example) VALUES (?,?,?,?,?,?)").bind(
+          `${id}:${i + 1}`,
+          id,
+          i + 1,
+          it.prompt,
+          it.answer,
+          it.example ?? null,
+        ),
+      );
+      for (const part of chunk(stmts, 40)) await env.DB.batch(part);
+      return json({
+        test: {
+          id,
+          title: input.title,
+          emoji: input.emoji,
+          hand: input.hand,
+          itemCount: input.items.length,
+          scope: input.scope,
+          author: authorOf(session.user.nickname),
+          mine: true,
+          createdAt: now,
+          updatedAt: now,
+          items: input.items.map((it, i) => ({ no: i + 1, ...it })),
+        },
+      });
+    }
+
+    const id = decodeURIComponent(path.slice("/api/my-tests/".length));
+    if (!id) return fail("not_found", "自作テストが見つかりません", 404);
+    const owned = await env.DB.prepare("SELECT id, owner_id, emoji FROM books WHERE id = ? AND kind = 'my'")
+      .bind(id)
+      .first<{ id: string; owner_id: string | null; emoji: string | null }>();
+    if (!owned || owned.owner_id !== session.user.id) return fail("not_found", "自作テストが見つかりません", 404);
+
+    if (method === "PUT") {
+      const len = Number(req.headers.get("content-length") ?? 0);
+      if (len > MAX_BODY) return fail("too_large", "送信が大きすぎます", 413);
+      const v = parseMyTestInput(await req.json().catch(() => null));
+      if (!v.ok) return fail("invalid", v.message, 400);
+      const input = v.value;
+      const target = scopeTargetFor(input.scope, session.user);
+      if (!target.ok) return fail("scope_unavailable", target.message, 400);
+      const mineRows = await env.DB.prepare("SELECT id, emoji FROM books WHERE kind = 'my' AND owner_id = ? AND id <> ?")
+        .bind(session.user.id, id)
+        .all<{ id: string; emoji: string | null }>();
+      const emojiKey = emojiKeyOf(input.emoji);
+      const dup = mineRows.results.find((r) => emojiKeyOf(String(r.emoji ?? "")) === emojiKey);
+      if (dup) return fail("emoji_in_use", `${input.emoji} は別の自作テストで使っています。別の絵文字を選んでください`, 409);
+      const now = nowISO();
+      await env.DB.prepare(
+        `UPDATE books SET title=?, emoji=?, hand=?, scope=?, scope_target=?, item_count=?, version=version+1, updated_at=? WHERE id=? AND owner_id=?`,
+      )
+        .bind(input.title, input.emoji, input.hand ? 1 : 0, input.scope, target.target, input.items.length, now, id, session.user.id)
+        .run();
+      await env.DB.prepare("DELETE FROM items WHERE book_id = ?").bind(id).run();
+      const stmts = input.items.map((it, i) =>
+        env.DB.prepare("INSERT INTO items (id, book_id, no, prompt, answer, example) VALUES (?,?,?,?,?,?)").bind(
+          `${id}:${i + 1}`,
+          id,
+          i + 1,
+          it.prompt,
+          it.answer,
+          it.example ?? null,
+        ),
+      );
+      for (const part of chunk(stmts, 40)) await env.DB.batch(part);
+      const created = await env.DB.prepare("SELECT created_at FROM books WHERE id = ?").bind(id).first<{ created_at: string | null }>();
+      return json({
+        test: {
+          id,
+          title: input.title,
+          emoji: input.emoji,
+          hand: input.hand,
+          itemCount: input.items.length,
+          scope: input.scope,
+          author: authorOf(session.user.nickname),
+          mine: true,
+          createdAt: created?.created_at ?? now,
+          updatedAt: now,
+          items: input.items.map((it, i) => ({ no: i + 1, ...it })),
+        },
+      });
+    }
+
+    if (method === "DELETE") {
+      await env.DB.prepare("DELETE FROM items WHERE book_id = ?").bind(id).run();
+      await env.DB.prepare("DELETE FROM books WHERE id = ? AND owner_id = ?").bind(id, session.user.id).run();
+      return json({ deleted: true });
+    }
+    return fail("not_found", "エンドポイントがありません", 404);
   }
 
   // ── POST /api/sync ──
@@ -859,8 +1165,10 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     // 自分の項目か（教材に存在するか）を1件ずつ確認せず、冊ごとにまとめて引く
     const nos = new Map<string, Set<number>>();
     for (const part of chunk([...new Set(events.map((e) => e.bookId))], 10)) {
+      // 自作テスト（books.kind='my'）の解答は端末内だけ。ランキング・集計・研究用データに入れない（6.5）
       const rows = await env.DB.prepare(
-        `SELECT book_id, no FROM items WHERE book_id IN (${part.map(() => "?").join(",")})`,
+        `SELECT i.book_id, i.no FROM items i JOIN books b ON b.id = i.book_id
+          WHERE i.book_id IN (${part.map(() => "?").join(",")}) AND b.kind <> 'my'`,
       )
         .bind(...part)
         .all<{ book_id: string; no: number }>();
@@ -1385,6 +1693,9 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         env.DB.prepare("DELETE FROM daily_log WHERE user_id=?").bind(id),
         env.DB.prepare("DELETE FROM email_auth WHERE user_id=?").bind(id),
         env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(id),
+        // 自作テストは items → books → users の順で消す（外部キーで失敗しないように）
+        env.DB.prepare("DELETE FROM items WHERE book_id IN (SELECT id FROM books WHERE owner_id=? AND kind='my')").bind(id),
+        env.DB.prepare("DELETE FROM books WHERE owner_id=? AND kind='my'").bind(id),
         env.DB.prepare("DELETE FROM users WHERE id=?").bind(id),
         // 削除した事実だけを残す（誰かは残さない）
         env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)").bind(uuid(), null, "account_delete", null, nowISO()),
@@ -1743,7 +2054,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       const found = await env.DB.prepare(
         `SELECT i.book_id AS book_id, i.no AS no, i.prompt AS prompt, b.subject AS subject, b.title AS title
            FROM items i JOIN books b ON b.id = i.book_id
-          WHERE ${pairs.map(() => "(i.book_id = ? AND i.no = ?)").join(" OR ")}`,
+          WHERE b.kind <> 'my' AND (${pairs.map(() => "(i.book_id = ? AND i.no = ?)").join(" OR ")})`,
       )
         .bind(...pairs.flatMap((p2) => [p2[0], Number(p2[1])]))
         .all<{ book_id: string; no: number; prompt: string; subject: string; title: string }>();
