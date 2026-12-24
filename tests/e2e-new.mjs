@@ -145,14 +145,17 @@ await wide.locator("#my-save").click();
 await wide.waitForTimeout(300);
 check("自作テストが2件並ぶ", (await wide.locator(".mastery-row").count()) === 2);
 await wide.screenshot({ path: `${shots}/n05-mytests.png` });
-// 保存時の重複検査（画面を迂回）
-await wide.evaluate(() => { const l = JSON.parse(localStorage.getItem("tps:my:v1")); l[1].emoji = "📚"; localStorage.setItem("tps:my:v1", JSON.stringify(l)); });
-await wide.reload();
-await wide.waitForSelector(".mastery-row");
-await wide.locator(".mastery-row", { hasText: "社会" }).getByRole("button", { name: "編集" }).click();
-await wide.locator("#my-save").click();
-check("保存時にも重複を弾く", (await wide.locator("[role=alert]", { hasText: "使っています" }).count()) === 1);
-await wide.getByRole("button", { name: "やめる" }).click();
+// 保存時の重複検査（画面を迂回してAPIへ直接送る）
+const dupRes = await wide.evaluate(async () => {
+  const b = await fetch("/api/bootstrap", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) => r.json());
+  const r = await fetch("/api/my-tests", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-csrf": b.data.csrf },
+    body: JSON.stringify({ title: "重複テスト", emoji: "📚", hand: false, scope: "self", items: [{ prompt: "a", answer: "b" }] }),
+  });
+  return { status: r.status, body: await r.json() };
+});
+check("保存時にも重複を弾く（サーバ側）", dupRes.status === 409 && /使っています/.test(dupRes.body.message ?? ""), JSON.stringify(dupRes));
 // 自作テストを出題（サーバへ送らない）
 await wide.locator(".mastery-row", { hasText: "英語の小テスト" }).getByRole("button", { name: "出題" }).click();
 await wide.waitForSelector(".setup-page");

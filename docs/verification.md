@@ -1442,3 +1442,31 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 
 - 本番デプロイ、push は未実施。
 - ローカル e2e は `.env` に `DEMO_EMAILS`（demo.student/teacher/admin）と `RESEARCH_PID_KEY` を入れて `npm run dev` を起動し、`worker/seed.sql` を入れ直して実行した。
+
+## 43回目: M3 自作テストの共有（自分・クラス・学年を実装。2026-12-24）
+
+### 1. 実装したこと
+
+- **サーバ保存と共有（設計書 6.5 / 8.2）**: 自作テストを `books(kind='my')` + `items` に保存し、`scope`（self / class / grade）と `scope_target`（作成時のクラス・学年）で公開範囲を決める。`worker/migrations/0005_custom_tests.sql` で `books.emoji/hand/created_at/updated_at` とインデックスを追加。
+- **API `/api/my-tests`**: 一覧（自分の分＋公開範囲内の共有分、問題は含まない）、詳細（問題付き、公開範囲外は 404）、作成・更新・削除（作成者本人のみ）。ログイン必須でゲストは 403。作成者はニックネームのみ（未設定は「名無し」、本名は返さない）。絵文字は1利用者内で重複不可（異体字セレクタは無視）、タイトル30字・問題1〜500件・30件上限を検証。
+- **自作テストの隔離**: `/api/bootstrap` の教材一覧から `kind='my'` を除外。`/api/books/:id` でも公開範囲とゲスト除外を強制。`/api/sync` は `kind='my'` の問題を `unknown_item` で拒否（ランキング・クラス集計・研究用データに入れない）。`DELETE /api/me` で所有する自作テストの問題・本体も削除。
+- **画面**: ログイン中はサーバの自分のテスト＋共有テストを表示し、公開範囲（自分のみ／クラスに公開／学年に公開）を選べる。共有テストは作成者のニックネームと公開範囲を表示し、編集・削除ボタンを出さない。ゲストは従来どおり端末内（`localStorage tps:my:v1`）のみで、公開範囲の選択肢も共有一覧も出さない。公開範囲を「自分のみ」に戻す・削除すると共有先から消える。
+- **6問未満の扱い**: 5問以下でも選択肢が作れるよう、自作テストの選択肢は4択にする（4問未満は入力式、手書きは書き込み）。画面の案内も「6問未満は4択または入力式」に更新。
+- **テスト**: `tests/m3.mjs` を追加（ゲスト端末内保存・共有範囲・ニックネーム表示・4択・出力に同期キューが増えないこと）。`tests/api.mjs` に API の公開範囲／権限／ニックネーム／同期拒否／削除の検査を追加。`tests/e2e-new.mjs` の重複検査をサーバ側へ変更。`tests/mytests.test.ts` に6問未満の方式検査を追加。ローカル確認用に `worker/seed.sql` へ `demo.student2@example.com`（同じクラス）と `demo.other@example.com`（別クラス・同じ学年）の確認済みメールを追加（`DEMO_EMAILS` に含めたローカル起動時のみ使用）。
+
+### 2. 検証
+
+- `npm run typecheck` 0エラー、`npm test` 14ファイル / 169件 PASS、`npm run build` 成功。
+- ローカル D1 に `worker/migrations/0005_custom_tests.sql` と `worker/seed.sql` を適用して `npm run dev` を起動。
+- `tests/api.mjs` ALL PASS（既存の認証・同期・研究用データ・削除に加え、M3 の一覧／詳細／作成・更新・削除、クラス・学年の可視範囲、別クラスへの非公開、本名非表示、絵文字重複 409、クラス未登録 400、他人の更新・削除 404、bootstrap 除外、同期拒否、アカウント削除時の共有先からの消去）。
+- `tests/m3.mjs` ALL PASS（17項目: ゲストは端末内のみ・共有 API 401、クラス共有の作成と作成者ニックネーム、同じクラスの生徒への表示、共有テストの編集・削除ボタンなし、5問は4択、解答後も同期キューが増えない、別クラス・ゲストには非表示、自分のみに戻すと共有先から消える、JS エラーなし）。
+- `tests/e2e-new.mjs` ALL PASS（ログイン中の自作テスト2件・絵文字重複のサーバ側 409・自作テスト解答は同期キューに入れない）。
+- `tests/e2e.mjs` ALL PASS、`tests/p2p3.mjs` ALL PASS、`tests/paths.mjs` ALL PASS、`tests/desktop.mjs` ALL PASS。
+- `npm run build` 後の `vite preview`（localhost:5181）に対する `tests/bytes.mjs` ALL PASS: 12件・合計 848,523B（828.6KB）、最大 263,062B、1MB超え0。
+
+### 3. 未検証・注意
+
+- push・本番デプロイ・本番 D1 へのマイグレーション適用は未実施。
+- ローカル e2e 用に `.env` の `DEMO_EMAILS` へ `demo.student2@example.com,demo.other@example.com` を追加し、`RESEARCH_PID_KEY` を置いた（テスト後に元の `.env` へ戻す）。`worker/seed.sql` の追加メールは本番の `DEMO_EMAILS` に含めない前提。
+- ログイン中に同じ端末へ残っているゲスト時代の自作テストは、端末内に残したまま画面には出さない（ゲストへ戻ると再表示される）。サーバへの自動移行はしていない。
+- 共有テストの解答は端末内の学習記録にのみ保存され、ランキング・クラス集計・研究用データ・サーバ同期には入らない。

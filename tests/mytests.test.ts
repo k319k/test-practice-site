@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { checkMyTest, EMOJI_PALETTE, emojiUsedBy, firstEmoji, MyTest, parseMyText } from "../src/lib/myTests";
+import { buildChoices, SetSession } from "../src/engine/session";
+import { emptyState } from "../src/engine/scoring";
 
-const t = (id: string, emoji: string, title = id): MyTest => ({ id, owner: "g", title, emoji, hand: false, items: [], createdAt: 0 });
+const t = (id: string, emoji: string, title = id): MyTest => ({ id, owner: "g", title, emoji, hand: false, items: [], createdAt: 0, scope: "self", mine: true });
 
 describe("自作テストの絵文字（Gemini 改善点3）", () => {
   it("パレットは24〜30種で、すべて1つの絵文字", () => {
@@ -47,5 +49,22 @@ describe("自作テストの取込（設計書 6.5）", () => {
   it("固定IDが同じなら重複、空は誤り", () => {
     expect(parseMyText("a,b,,x1\nc,d,,x1").items).toHaveLength(1);
     expect(parseMyText("").errors).toHaveLength(1);
+  });
+  it("6件未満は4択または入力式、手書きは書き込み（6.5）", () => {
+    const items = (n: number) => Array.from({ length: n }, (_, i) => ({ no: i + 1, prompt: `q${i}`, answer: `a${i}` }));
+    const session = (n: number, hand = false) =>
+      new SetSession({
+        size: Math.min(n, 5),
+        candidates: items(n).map((it) => ({ item: { id: String(it.no), prompt: it.prompt, answer: it.answer }, state: emptyState() })),
+        nowMs: 0,
+        subject: "my",
+        hand,
+      });
+    expect(session(3).next()?.mode).toBe("typed");
+    const five = session(5).next()!;
+    expect(five.mode).toBe("choice");
+    // 5件でも4択（正解＋3件）にする
+    expect(buildChoices(five.item, five.answerPool, () => 0.5, 4)).toHaveLength(4);
+    expect(session(5, true).next()?.mode).toBe("writing");
   });
 });

@@ -1,4 +1,30 @@
-import { AccountInfo, AnswerEvent, Book, Notice, ProgressEntry, ServerDaily, UserInfo, DeviceInfo } from "./types";
+import { AccountInfo, AnswerEvent, Book, BookItem, Notice, ProgressEntry, ServerDaily, UserInfo, DeviceInfo } from "./types";
+import type { MyScope } from "./myTests";
+
+export interface ServerMyTestMeta {
+  id: string;
+  title: string;
+  emoji: string;
+  hand: boolean;
+  itemCount: number;
+  scope: MyScope;
+  author: string;
+  mine: boolean;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface ServerMyTest extends ServerMyTestMeta {
+  items: BookItem[];
+}
+
+export interface MyTestPayload {
+  title: string;
+  emoji: string;
+  hand: boolean;
+  scope: MyScope;
+  items: Array<{ prompt: string; answer: string; example?: string }>;
+}
 
 export interface DiffSummary {
   added: number;
@@ -141,6 +167,24 @@ export const api = {
 
   async book(id: string): Promise<{ book: Book; version: number }> {
     return call(`/api/books/${encodeURIComponent(id)}`);
+  },
+
+  /** 自作テストの一覧（自分の分＋公開範囲内の共有分）。ログイン必須 */
+  async myTests(): Promise<{ tests: ServerMyTestMeta[] }> {
+    return call("/api/my-tests");
+  },
+  /** 自作テストの詳細（問題を含む）。公開範囲外は404 */
+  async myTest(id: string): Promise<{ test: ServerMyTest }> {
+    return call(`/api/my-tests/${encodeURIComponent(id)}`);
+  },
+  async createMyTest(body: MyTestPayload): Promise<{ test: ServerMyTest }> {
+    return call("/api/my-tests", { method: "POST", body });
+  },
+  async updateMyTest(id: string, body: MyTestPayload): Promise<{ test: ServerMyTest }> {
+    return call(`/api/my-tests/${encodeURIComponent(id)}`, { method: "PUT", body });
+  },
+  async deleteMyTest(id: string): Promise<{ deleted: boolean }> {
+    return call(`/api/my-tests/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   async sync(events: AnswerEvent[], opts?: { keepalive?: boolean }): Promise<{ accepted: number; duplicated: number }> {

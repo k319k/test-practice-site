@@ -1,14 +1,24 @@
 import { Book, BookItem } from "./types";
 
 /**
- * 自作テスト（設計書 6.5）。この端末にだけ保存する（P1。共有・サーバ保存は公開範囲の仕様が固まってから）。
- * 記録（進捗）も端末内のみで、サーバへは送らない・ランキングや集計・研究用データには入れない（4.5）。
+ * 自作テスト（設計書 6.5）。
+ * ログイン中はサーバ（books kind='my'）に保存し、公開範囲（自分・クラス・学年）を選べる。
+ * ゲストはこの端末（localStorage）にだけ保存する。共有テストはゲストには見せない。
+ * 記録（進捗）は端末内のみで、サーバへは送らない・ランキングや集計・研究用データには入れない（4.5）。
  */
 const KEY = "tps:my:v1";
 
+export type MyScope = "self" | "class" | "grade";
+
+export const SCOPE_LABEL: Record<MyScope, string> = {
+  self: "自分のみ",
+  class: "クラスに公開",
+  grade: "学年に公開",
+};
+
 export interface MyTest {
   id: string;
-  /** 作った利用者（未ログインは "guest"）。別の人の自作テストは見せない */
+  /** 作った利用者（未ログインは "guest"）。共有されたテストは "shared"（利用者IDは持たない） */
   owner: string;
   title: string;
   /** テスト識別用の絵文字（重複不可） */
@@ -17,6 +27,15 @@ export interface MyTest {
   hand: boolean;
   items: BookItem[];
   createdAt: number;
+  /** 公開範囲（設計書 6.5）。ゲストの端末内テストは常に self */
+  scope: MyScope;
+  /** 作成者の表示名（ニックネーム。本名は出さない） */
+  author?: string;
+  /** 自分のテストか（共有されたテストは false） */
+  mine?: boolean;
+  /** サーバに保存されているテストか */
+  server?: boolean;
+  updatedAt?: number;
 }
 
 /** 教育・学習系の絵文字パレット（28種） */
@@ -29,12 +48,32 @@ export const EMOJI_PALETTE = [
 export const MAX_ITEMS = 500;
 export const MAX_TESTS = 30;
 
+const isScope = (v: unknown): v is MyScope => v === "self" || v === "class" || v === "grade";
+
+export function normalizeLocalTest(t: Partial<MyTest>): MyTest | null {
+  if (!t || typeof t.id !== "string" || !Array.isArray(t.items)) return null;
+  return {
+    id: t.id,
+    owner: typeof t.owner === "string" ? t.owner : "guest",
+    title: typeof t.title === "string" ? t.title : "",
+    emoji: typeof t.emoji === "string" ? t.emoji : "📝",
+    hand: t.hand === true,
+    items: t.items,
+    createdAt: typeof t.createdAt === "number" ? t.createdAt : 0,
+    scope: isScope(t.scope) ? t.scope : "self",
+    ...(typeof t.author === "string" ? { author: t.author } : {}),
+    mine: true,
+    server: false,
+  };
+}
+
 export function loadMyTests(): MyTest[] {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return [];
-    const list = JSON.parse(raw) as MyTest[];
-    return Array.isArray(list) ? list.filter((t) => t && typeof t.id === "string" && Array.isArray(t.items)) : [];
+    const list = JSON.parse(raw) as Partial<MyTest>[];
+    if (!Array.isArray(list)) return [];
+    return list.map(normalizeLocalTest).filter((t): t is MyTest => t !== null);
   } catch {
     return [];
   }
@@ -49,13 +88,18 @@ export function saveMyTests(list: MyTest[]) {
 }
 
 export function toBook(t: MyTest): Book & { emoji: string; hand: boolean } {
+  const note = t.server
+    ? t.mine === false
+      ? `自作（${t.author ?? "名無し"}）`
+      : `自作（${SCOPE_LABEL[t.scope]}）`
+    : "自作（この端末のみ）";
   return {
     id: t.id,
     subject: "my",
     kind: "my",
     title: t.title,
     version: 1,
-    note: "自作（この端末のみ）",
+    note,
     items: t.items,
     emoji: t.emoji,
     hand: t.hand,

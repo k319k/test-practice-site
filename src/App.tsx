@@ -14,7 +14,7 @@ import {
   clearLocalData,
   todayKey,
 } from "./lib/store";
-import { api, ApiError, getSchoolIdentityToken, hasSession } from "./lib/api";
+import { api, ApiError, getSchoolIdentityToken, hasSession, type ServerMyTest } from "./lib/api";
 import { loadBooks } from "./lib/books";
 import { useChime, useInterval, useOnline } from "./lib/hooks";
 import { applyTheme, loadTheme, saveTheme, watchTheme, type ThemeMode } from "./lib/theme";
@@ -31,12 +31,29 @@ import { DevicesView } from "./views/DevicesView";
 import { LoginView } from "./views/LoginView";
 import { TeacherView } from "./views/TeacherView";
 import { ConsentView } from "./views/ConsentView";
-import { MyTestsView } from "./views/MyTestsView";
+import { MyTestsView, type MySaveResult, type MyTestDraft } from "./views/MyTestsView";
 import { loadMyTests, MyTest, saveMyTests, toBook } from "./lib/myTests";
 import { RankingView } from "./views/RankingView";
 import { IconChart, IconDevices, IconHome, IconSettings, IconStar, IconTrophy, IconUser, IconX } from "./components/Icons";
 import { parsePath, routePath, routeTitle, type Route } from "./lib/routes";
 export type { Route, RouteName } from "./lib/routes";
+
+function fromServerTest(t: ServerMyTest, userId: string): MyTest {
+  return {
+    id: t.id,
+    owner: t.mine ? userId : "shared",
+    title: t.title,
+    emoji: t.emoji,
+    hand: t.hand,
+    items: t.items,
+    createdAt: t.createdAt ? Date.parse(t.createdAt) || 0 : 0,
+    updatedAt: t.updatedAt ? Date.parse(t.updatedAt) || undefined : undefined,
+    scope: t.scope,
+    author: t.author,
+    mine: t.mine,
+    server: true,
+  };
+}
 
 export function App() {
   // 直リンク（/progress など）で開いたときは URL から画面を決める
@@ -53,12 +70,12 @@ export function App() {
   const [presetName, setPresetName] = useState("");
   const importRef = useRef<HTMLInputElement | null>(null);
   const [serverBooks, setBooks] = useState<Book[]>([]);
-  // 自作テスト（この端末のみ。6.5）。ログイン中の利用者のものだけを教材に加える
-  const [myTests, setMyTests] = useState<MyTest[]>(() => loadMyTests());
+  // 自作テスト（6.5）。ログイン中はサーバの自分の分＋共有分、ゲストはこの端末の分だけ
+  const [myTests, setMyTests] = useState<MyTest[]>(() => loadMyTests().filter((t) => t.owner === "guest"));
   const [data, setData] = useState<AppData>(() => loadData());
   const [user, setUser] = useState<UserInfo | null>(null);
-  const myOwner = user?.id ?? "guest";
-  const books = useMemo<Book[]>(() => [...serverBooks, ...myTests.filter((t) => t.owner === myOwner).map(toBook)], [serverBooks, myTests, myOwner]);
+  const userId = user?.id ?? null;
+  const books = useMemo<Book[]>(() => [...serverBooks, ...myTests.map(toBook)], [serverBooks, myTests]);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [account, setAccount] = useState<AccountInfo | null>(null);
   // オフライン表示は「端末の回線」と「通信そのものが届かなかったか」の2つで決める。
@@ -92,6 +109,34 @@ export function App() {
     setToast({ text, err });
     window.setTimeout(() => setToast(null), 3200);
   }, []);
+
+  // 自作テストの読み込み。ログイン中はサーバ（自分の分＋公開範囲内の共有分）、ゲストは端末内の分だけ
+  useEffect(() => {
+    let cancelled = false;
+    if (!userId) {
+      setMyTests(loadMyTests().filter((t) => t.owner === "guest"));
+      return;
+    }
+    (async () => {
+      try {
+        const { tests } = await api.myTests();
+        const full = await Promise.all(
+          tests.map((m) => api.myTest(m.id).then((r) => r.test).catch(() => null)),
+        );
+        if (cancelled) return;
+        setMyTests(
+          full
+            .filter((t): t is ServerMyTest => t !== null)
+            .map((t) => fromServerTest(t, userId)),
+        );
+      } catch (e) {
+        if (!cancelled && e instanceof ApiError && e.status !== 401) showToast(e.message, true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, showToast]);
 
   const starKey = (bookId: string, itemId: string, dir: Direction) => `${bookId}|${itemId}|${dir}`;
   const toggleStar = useCallback((bookId: string, itemId: string, dir: Direction) => {
@@ -608,6 +653,85 @@ export function App() {
     [route.name, suspend, go],
   );
 
+  // 自作テストの保存・削除。ゲストは端末内、ログイン中はサーバ（6.5）
+  const saveMyTest = useCallback(
+    async (draft: MyTestDraft): Promise<MySaveResult> => {
+      if (!userId) {
+        const all = loadMyTests();
+        const others = all.filter((t) => t.owner !== "guest");
+        const guests = all.filter((t) => t.owner === "guest");
+        let nextGuests: MyTest[];
+        if (draft.id) {
+          if (!guests.some((t) => t.id === draft.id)) return { ok: false, message: "自作テストが見つかりません" };
+          nextGuests = guests.map((t) =>
+            t.id === draft.id
+              ? { ...t, title: draft.title, emoji: draft.emoji, hand: draft.hand, scope: "self" as const, items: draft.items }
+              : t,
+          );
+        } else {
+          nextGuests = [
+            ...guests,
+            {
+              id: `my-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+              owner: "guest",
+              title: draft.title,
+              emoji: draft.emoji,
+              hand: draft.hand,
+              items: draft.items,
+              createdAt: Date.now(),
+              scope: "self",
+              mine: true,
+              server: false,
+            },
+          ];
+        }
+        saveMyTests([...others, ...nextGuests]);
+        setMyTests(nextGuests);
+        return { ok: true };
+      }
+      try {
+        const payload = {
+          title: draft.title,
+          emoji: draft.emoji,
+          hand: draft.hand,
+          scope: draft.scope,
+          items: draft.items.map((it) => ({
+            prompt: it.prompt,
+            answer: it.answer,
+            ...(it.example ? { example: it.example } : {}),
+          })),
+        };
+        const res = draft.id ? await api.updateMyTest(draft.id, payload) : await api.createMyTest(payload);
+        const mapped = fromServerTest(res.test, userId);
+        setMyTests((prev) => (draft.id ? prev.map((t) => (t.id === mapped.id ? mapped : t)) : [mapped, ...prev]));
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, message: e instanceof ApiError ? e.message : "保存に失敗しました" };
+      }
+    },
+    [userId],
+  );
+
+  const deleteMyTest = useCallback(
+    async (t: MyTest): Promise<MySaveResult> => {
+      if (!userId) {
+        const all = loadMyTests();
+        const nextGuests = all.filter((x) => x.owner === "guest" && x.id !== t.id);
+        saveMyTests([...all.filter((x) => x.owner !== "guest"), ...nextGuests]);
+        setMyTests(nextGuests);
+        return { ok: true };
+      }
+      try {
+        await api.deleteMyTest(t.id);
+        setMyTests((prev) => prev.filter((x) => x.id !== t.id));
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, message: e instanceof ApiError ? e.message : "削除に失敗しました" };
+      }
+    },
+    [userId],
+  );
+
   // 画面を移ったら先頭から見せる。セット設定を下までスクロールしたまま出題に入ると、
   // 問題文がヘッダーの裏に隠れる（デザイン監査の高1）
   useEffect(() => {
@@ -1012,13 +1136,10 @@ export function App() {
 
         {route.name === "mytests" && (
           <MyTestsView
-            tests={myTests.filter((t) => t.owner === myOwner)}
-            allTests={myTests}
-            owner={myOwner}
-            onChange={(list) => {
-              setMyTests(list);
-              saveMyTests(list);
-            }}
+            tests={myTests}
+            user={user}
+            onSave={saveMyTest}
+            onDelete={deleteMyTest}
             onStart={(id) => navigate({ name: "setup", bookId: id })}
             toast={showToast}
           />
