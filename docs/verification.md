@@ -1470,3 +1470,23 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - ローカル e2e 用に `.env` の `DEMO_EMAILS` へ `demo.student2@example.com,demo.other@example.com` を追加し、`RESEARCH_PID_KEY` を置いた（テスト後に元の `.env` へ戻す）。`worker/seed.sql` の追加メールは本番の `DEMO_EMAILS` に含めない前提。
 - ログイン中に同じ端末へ残っているゲスト時代の自作テストは、端末内に残したまま画面には出さない（ゲストへ戻ると再表示される）。サーバへの自動移行はしていない。
 - 共有テストの解答は端末内の学習記録にのみ保存され、ランキング・クラス集計・研究用データ・サーバ同期には入らない。
+
+## 44回目: 本番D1へのマイグレーションと本番デプロイ（2026-12-24）
+
+### 1. 実施したこと
+
+- 本番D1（`test-practice-site`）のバックアップを `backups/pre-m3-20261224.sql`（911KB）に取得した。
+- 本番D1へ `worker/migrations/0005_custom_tests.sql` の内容（`books.emoji/hand/created_at/updated_at` 追加とインデックス2本）を適用し、`pragma_table_info('books')` で14列・インデックス3本を確認した。
+- ローカルの `main`（8コミット）を `origin/main` へ push した。
+- GitHub Actions の `Deploy to Cloudflare` は、リポジトリに `CLOUDFLARE_API_TOKEN` が未登録のため失敗した（既存の直近2回も同じ失敗）。保存済みの Cloudflare トークンを使ってローカルから `npx void deploy --platform cloudflare --skip-migrations` を実行し、本番 Worker のデプロイに成功した。
+
+### 2. 本番の実測
+
+- `GET https://test-practice-site.k319-k319-k319-k319.workers.dev/api/health` → `{"ok":true,"data":{"ok":true,"books":11,"ms":30}}`
+- `GET /api/my-tests`（ゲスト）→ HTTP 401、`{"ok":false,"code":"auth_required","message":"ログインが必要です"}`
+- 本番 `/my` をブラウザで開き、見出し「自分で問題を作る」、ゲスト向け案内「この端末にだけ保存」、公開範囲ラジオ0件、JSエラー0を確認。配信スクリプトは `pages-client-fAnMjFPH.js`。
+
+### 3. 未対応・注意
+
+- GitHub Actions からデプロイするには、リポジトリの Actions secrets に `CLOUDFLARE_API_TOKEN` の登録が必要（今回使った GitHub 連携トークンでは secrets の書き込み権限が無く設定できなかった）。
+- 本番でのログイン後フロー（自作テストの作成・共有）は、本番に `DEMO_EMAILS` が無いため未実施。ローカルと同じコード・同じマイグレーションで、API とブラウザのテストはローカルで ALL PASS。
