@@ -94,6 +94,25 @@ r = await t.call("GET", "/api/analytics/class");
 check("クラス分析（個人は含まない）", r.status === 200 && Array.isArray(r.data.classes) && r.data.classes.every((c) => !("users" in c) && "inactiveWeek" in c), JSON.stringify(r).slice(0, 300));
 r = await s.call("GET", "/api/analytics/class");
 check("生徒はクラス分析を見られない", r.status === 403);
+const dailyDate = new Date().toISOString().slice(0, 10);
+const dailyBaseAt = Date.now() - 5000;
+const dailyEvents = [
+  { eventId: crypto.randomUUID(), bookId: "sample-en", itemId: "1", dir: "fwd", mode: "choice", correct: true, ms: 1500, retry: false, clientAt: dailyBaseAt },
+  { eventId: crypto.randomUUID(), bookId: "sample-en", itemId: "2", dir: "fwd", mode: "typed", correct: false, ms: 1800, retry: false, clientAt: dailyBaseAt + 2000 },
+];
+r = await s.call("POST", "/api/sync", { events: dailyEvents });
+check("日別集計用の解答を同期", r.status === 200 && r.data.accepted === 2, JSON.stringify(r));
+r = await t.call("GET", `/api/teacher/daily-activity?date=${dailyDate}&grade=3&klass=3-1`);
+const dailyStudent = r.data?.students?.find((student) => student.schoolNo === "D1");
+const dailyBook = dailyStudent?.books?.find((book) => book.bookId === "sample-en");
+check("教員は日・学年・組を指定して教材別の学習状況を見られる", r.status === 200 && dailyStudent?.total.answers === 2 && dailyBook?.cntChoice === 1 && dailyBook?.cntTyped === 1 && dailyBook?.cntRanked === 1 && dailyBook?.studySec === 4, JSON.stringify(r).slice(0, 300));
+check("クラス内の全生徒を一覧に含む", r.status === 200 && r.data.students.some((student) => student.schoolNo === "D2"));
+r = await t.call("GET", "/api/teacher/daily-activity?date=2026-02-30&grade=3&klass=3-1");
+check("不正な日付は拒否", r.status === 400 && r.code === "invalid_filter");
+r = await s.call("GET", `/api/teacher/daily-activity?date=${dailyDate}&grade=3&klass=3-1`);
+check("生徒は日別個人記録を見られない", r.status === 403);
+r = await t.call("GET", "/api/audit?limit=20");
+check("日別個人記録の閲覧を監査ログに記録", r.status === 200 && r.data.entries.some((entry) => entry.action === "teacher_daily_activity" && entry.targetId === "demo-3-1-1"));
 // ── 研究用書き出し ──
 // 11.5: 同じ受信セット・同じ方式の初回解答は1行にまとめ、正解数を積む（再出題は含めない）
 const researchSet = "api-research-set-1";

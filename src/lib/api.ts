@@ -297,6 +297,13 @@ export const api = {
     return call("/api/analytics/class");
   },
 
+  /** 教員向けの日別学習状況（個人記録の閲覧は監査ログに記録） */
+  async dailyActivity(params: { date: string; grade: string; klass: string; schoolNo?: string }): Promise<DailyActivityResponse> {
+    const query = new URLSearchParams({ date: params.date, grade: params.grade, klass: params.klass });
+    if (params.schoolNo) query.set("schoolNo", params.schoolNo);
+    return call(`/api/teacher/daily-activity?${query.toString()}`);
+  },
+
   /** 研究用データの書き出し（管理者のみ。仮名化済み・同意者のみ。11.5） */
   async exportResearch(format: "json" | "csv"): Promise<{ format: string; participants: number; daily?: unknown[]; items?: unknown[]; research?: unknown[]; dailyCsv?: string; itemsCsv?: string; researchCsv?: string }> {
     return call("/api/export/research", { method: "POST", body: { format } });
@@ -311,4 +318,39 @@ export interface ClassSummary {
   inactiveWeek: number;
   answersWeek: number;
   weakItems: Array<{ bookId: string; itemId: string; prompt: string; subject: string; title: string; asked: number; wrongRate: number }>;
+}
+
+export interface DailyActivityBook {
+  bookId: string;
+  subject: string;
+  title: string;
+  cntSelf: number;
+  cntChoice: number;
+  cntTyped: number;
+  cntRanked: number;
+  studySec: number;
+}
+
+export interface DailyActivityStudent {
+  grade: string;
+  klass: string;
+  schoolNo: string;
+  total: {
+    answers: number;
+    cntSelf: number;
+    cntChoice: number;
+    cntTyped: number;
+    cntRanked: number;
+    studySec: number;
+  };
+  breakdownAvailable: boolean;
+  books: DailyActivityBook[];
+}
+
+export interface DailyActivityResponse {
+  date: string;
+  grade: string;
+  klass: string;
+  schoolNo: string | null;
+  students: DailyActivityStudent[];
 }

@@ -1,7 +1,7 @@
 /**
  * 保管期間を過ぎたデータの削除（設計書 11.7）。
  *
- * 消してよいのは次の3つだけ。学習記録（item_state / daily_log）は在籍中は消さない。
+ * 消してよいのは次の4つだけ。学習記録（item_state / daily_log / daily_book_log）は在籍中は消さない。
  *   - sessions  最終利用から30日（絶対期限90日はログイン時に別途判定済み）
  *   - audit_log 1年
  *   - sync_events の重複判定用の記録は30日（event_id は再送の判定にだけ使う）

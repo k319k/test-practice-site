@@ -41,6 +41,11 @@ req `{ confirm:"削除" }`。生徒のみ。利用者の全データ（自作テ
 `[{ grade, klass, students, activeWeek, inactiveWeek, answersWeek, weakItems:[{subject,bookId,itemId,label,asked,wrongRate}] }]`
 `weakItems` は教科ごとに誤答率の高い上位8件（出題5回以上）。
 
+## GET /api/teacher/daily-activity
+教員・管理者のみ。`date`（YYYY-MM-DD、UTC基準）・`grade`・`klass` は必須、`schoolNo` は任意。
+指定クラスの在籍中の生徒ごとに、番号、日次合計、教材・教科別の解答方式別件数、初回正解数、解答時間（秒）を返す。学習記録がない生徒も含む。氏名・メールアドレスは返さない。閲覧は `teacher_daily_activity` として生徒ごとに監査ログへ記録する。
+教材別記録は機能追加後に同期された解答から蓄積するため、それ以前の日は教材別の内訳を復元できない。解答時間は回答操作にかかった時間の合計で、問題を読む時間などを含む学習時間全体の測定値ではない。
+
 ## POST /api/export/research
 管理者のみ・1日5回。req `{ format:"json"|"csv" }`。研究協力に同意した生徒だけを、HMAC-SHA256 の仮名ID（`pid`）に置き換えて出す。クラス・番号・氏名・メールは含まない。`RESEARCH_PID_KEY` 未設定時は 503。CSV は式注入対策済み。監査ログ `export_research`。
 
@@ -55,6 +60,6 @@ req `{ confirm:"削除" }`。生徒のみ。利用者の全データ（自作テ
 - 公開範囲を「自分のみ」に戻したり削除すると、共有先の一覧・詳細からも消える。
 
 ## DB / 環境
-- マイグレーション `worker/migrations/0003_account_notices.sql`（`users.terms_version/terms_at`、`notices.importance/title/updated_at`、`notice_reads`）、`worker/migrations/0004_research_data.sql`（`research_data`）、`worker/migrations/0005_custom_tests.sql`（`books.emoji/hand/created_at/updated_at` と自作テスト用インデックス）。
+- マイグレーション `worker/migrations/0003_account_notices.sql`（`users.terms_version/terms_at`、`notices.importance/title/updated_at`、`notice_reads`）、`worker/migrations/0004_research_data.sql`（`research_data`）、`worker/migrations/0005_custom_tests.sql`（`books.emoji/hand/created_at/updated_at` と自作テスト用インデックス）、`worker/migrations/0006_daily_book_log.sql`（日別・教材別の学習記録）。
 - シークレット `RESEARCH_PID_KEY`（仮名化の鍵。他の鍵と別管理）。
 - 数学の教材 `public/data/math.json`（`items.gen` にテンプレート JSON）。本番DBへは `scripts/seed.mjs` 相当で book と items を投入する（投入されていない項目は /api/sync が受け付けない）。

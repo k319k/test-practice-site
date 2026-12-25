@@ -456,6 +456,17 @@ interface DayTotals {
   study_sec: number;
 }
 
+interface BookDayTotals {
+  user_id: string;
+  date: string;
+  book_id: string;
+  cnt_self: number;
+  cnt_choice: number;
+  cnt_typed: number;
+  cnt_ranked: number;
+  study_sec: number;
+}
+
 /**
  * 設計書 13.2 V6: sync 50件を300ms以内。1件ずつD1を叩くと1秒を超えるので、
  * 重複判定・状態の読み出し・書き込み・日次集計をまとめて行う。
@@ -507,6 +518,7 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
   const suspicious = timeSuspicious(fresh.map((e) => ({ clientAt: e.clientAt, ms: e.ms, mode: e.mode })));
   const touched = new Map<string, { itemId: string; dir: "fwd" | "rev"; state: ItemState; clientAt: number }>();
   const days = new Map<string, DayTotals>();
+  const bookDays = new Map<string, BookDayTotals>();
   const researchStatements: ReturnType<typeof env.DB.prepare>[] = [];
   let researchPid: string | null = null;
   let researchConsentAt: string | null = null;
@@ -547,20 +559,43 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
     // 日次は日付ごとに合算
     const date = dayOf(ev.clientAt);
     const d = days.get(date) ?? { cnt_self: 0, cnt_choice: 0, cnt_typed: 0, cnt_ranked: 0, discarded: 0, sum_ms: 0, study_sec: 0 };
+    const bookKey = `${date}\u0000${ev.bookId}`;
+    const bookDay = bookDays.get(bookKey) ?? {
+      user_id: userId,
+      date,
+      book_id: ev.bookId,
+      cnt_self: 0,
+      cnt_choice: 0,
+      cnt_typed: 0,
+      cnt_ranked: 0,
+      study_sec: 0,
+    };
     if (valid) {
-      if (ev.mode === "writing") d.cnt_self += 1;
-      else if (ev.mode === "typed") d.cnt_typed += 1;
-      else d.cnt_choice += 1;
-      if (ev.correct && !ev.retry) d.cnt_ranked += 1;
+      if (ev.mode === "writing") {
+        d.cnt_self += 1;
+        bookDay.cnt_self += 1;
+      } else if (ev.mode === "typed") {
+        d.cnt_typed += 1;
+        bookDay.cnt_typed += 1;
+      } else {
+        d.cnt_choice += 1;
+        bookDay.cnt_choice += 1;
+      }
+      if (ev.correct && !ev.retry) {
+        d.cnt_ranked += 1;
+        bookDay.cnt_ranked += 1;
+      }
       // 時間の整合が取れない送信は、時間の合計に足さない（5.7）
       if (!suspicious) {
         d.sum_ms += ms;
         d.study_sec += Math.round(ms / 1000);
+        bookDay.study_sec += Math.round(ms / 1000);
       }
     } else {
       d.discarded += 1;
     }
     days.set(date, d);
+    if (valid) bookDays.set(bookKey, bookDay);
     // 11.5: 同じ測定（pid, set_id, phase）は1行にまとめ、初回の正解数を積む。再出題は含めない
     if (valid && !ev.retry && researchPid && researchConsentAt) {
       researchStatements.push(
@@ -614,7 +649,19 @@ async function applyEvents(env: Env, userId: string, events: EventRow[]): Promis
          study_sec=study_sec+excluded.study_sec`,
     ).bind(userId, date, d.cnt_self, d.cnt_choice, d.cnt_typed, d.cnt_ranked, d.discarded, d.sum_ms, d.study_sec),
   );
-  for (const part of chunk([...stateStatements, ...dayStatements, ...researchStatements], 40)) {
+  const bookDayStatements = [...bookDays.values()].map((d) =>
+    env.DB.prepare(
+      `INSERT INTO daily_book_log (user_id,date,book_id,cnt_self,cnt_choice,cnt_typed,cnt_ranked,study_sec)
+       VALUES (?,?,?,?,?,?,?,?)
+       ON CONFLICT(user_id,date,book_id) DO UPDATE SET
+         cnt_self=cnt_self+excluded.cnt_self,
+         cnt_choice=cnt_choice+excluded.cnt_choice,
+         cnt_typed=cnt_typed+excluded.cnt_typed,
+         cnt_ranked=cnt_ranked+excluded.cnt_ranked,
+         study_sec=study_sec+excluded.study_sec`,
+    ).bind(d.user_id, d.date, d.book_id, d.cnt_self, d.cnt_choice, d.cnt_typed, d.cnt_ranked, d.study_sec),
+  );
+  for (const part of chunk([...stateStatements, ...dayStatements, ...bookDayStatements, ...researchStatements], 40)) {
     await env.DB.batch(part);
   }
   return { accepted: fresh.length, duplicated };
@@ -1559,12 +1606,26 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
           .bind(session.user.id, d.date, d.cnt_self, d.cnt_choice, d.cnt_typed, d.cnt_ranked, d.discarded, d.sum_ms, d.study_sec)
           .run();
       }
+      const bookDays = await env.DB.prepare("SELECT * FROM daily_book_log WHERE user_id=?").bind(id).all<Record<string, unknown>>();
+      for (const d of bookDays.results) {
+        await env.DB.prepare(
+          `INSERT INTO daily_book_log (user_id,date,book_id,cnt_self,cnt_choice,cnt_typed,cnt_ranked,study_sec)
+           VALUES (?,?,?,?,?,?,?,?)
+           ON CONFLICT(user_id,date,book_id) DO UPDATE SET
+             cnt_self=cnt_self+excluded.cnt_self, cnt_choice=cnt_choice+excluded.cnt_choice,
+             cnt_typed=cnt_typed+excluded.cnt_typed, cnt_ranked=cnt_ranked+excluded.cnt_ranked,
+             study_sec=study_sec+excluded.study_sec`,
+        )
+          .bind(session.user.id, d.date, d.book_id, d.cnt_self, d.cnt_choice, d.cnt_typed, d.cnt_ranked, d.study_sec)
+          .run();
+      }
       // Chromebookで設定した未確認メールより、本人確認済みの仮アカウントのメールを引き継ぐ。
       await env.DB.prepare("DELETE FROM email_auth WHERE user_id=?").bind(session.user.id).run();
       await env.DB.prepare("UPDATE email_auth SET user_id=? WHERE id=?").bind(session.user.id, verifiedEmail.id).run();
       // 仮アカウント側の記録を消す
       await env.DB.prepare("DELETE FROM item_state WHERE user_id=?").bind(id).run();
       await env.DB.prepare("DELETE FROM daily_log WHERE user_id=?").bind(id).run();
+      await env.DB.prepare("DELETE FROM daily_book_log WHERE user_id=?").bind(id).run();
       await env.DB.prepare("DELETE FROM users WHERE id=?").bind(id).run();
       await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
         .bind(uuid(), session.user.id, "claim_merge", id, nowISO())
@@ -1575,6 +1636,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     await env.DB.prepare("DELETE FROM email_auth WHERE user_id=?").bind(id).run();
     await env.DB.prepare("DELETE FROM item_state WHERE user_id=?").bind(id).run();
     await env.DB.prepare("DELETE FROM daily_log WHERE user_id=?").bind(id).run();
+    await env.DB.prepare("DELETE FROM daily_book_log WHERE user_id=?").bind(id).run();
     await env.DB.prepare("DELETE FROM users WHERE id=?").bind(id).run();
     await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
       .bind(uuid(), session.user.id, "claim_discard", id, nowISO())
@@ -1691,6 +1753,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         env.DB.prepare("DELETE FROM sync_events WHERE user_id=?").bind(id),
         env.DB.prepare("DELETE FROM item_state WHERE user_id=?").bind(id),
         env.DB.prepare("DELETE FROM daily_log WHERE user_id=?").bind(id),
+        env.DB.prepare("DELETE FROM daily_book_log WHERE user_id=?").bind(id),
         env.DB.prepare("DELETE FROM email_auth WHERE user_id=?").bind(id),
         env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(id),
         // 自作テストは items → books → users の順で消す（外部キーで失敗しないように）
@@ -2087,6 +2150,114 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         ),
       })),
     });
+  }
+
+  // ── GET /api/teacher/daily-activity ──
+  if (path === "/api/teacher/daily-activity" && method === "GET") {
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (session.user.role !== "teacher" && session.user.role !== "admin") return fail("forbidden", "教員権限が必要です", 403);
+    if (!(await rateLimit(env, `teacher-daily:${bucketOf(req, session)}`, 10, 60))) return fail("rate_limited", "回数が多すぎます", 429);
+    const params = new URL(req.url).searchParams;
+    const date = params.get("date") ?? "";
+    const grade = params.get("grade") ?? "";
+    const klass = params.get("klass") ?? "";
+    const schoolNo = params.get("schoolNo") ?? "";
+    const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00.000Z`) : NaN;
+    if (!Number.isFinite(parsedDate) || new Date(parsedDate).toISOString().slice(0, 10) !== date ||
+        !grade || grade.length > 20 || !klass || klass.length > 40 || schoolNo.length > 40) {
+      return fail("invalid_filter", "日付・学年・組を正しく指定してください", 400);
+    }
+
+    const studentFilter = schoolNo ? " AND u.school_no=?" : "";
+    const studentsQuery = env.DB.prepare(
+      `SELECT u.id, u.grade, u.klass, u.school_no,
+              COALESCE(d.cnt_self,0) AS cnt_self, COALESCE(d.cnt_choice,0) AS cnt_choice,
+              COALESCE(d.cnt_typed,0) AS cnt_typed, COALESCE(d.cnt_ranked,0) AS cnt_ranked,
+              COALESCE(d.study_sec,0) AS study_sec
+         FROM users u LEFT JOIN daily_log d ON d.user_id=u.id AND d.date=?
+        WHERE u.role='student' AND u.status='active' AND u.grade=? AND u.klass=?${studentFilter}
+        ORDER BY u.school_no`,
+    );
+    const studentsResult = await (schoolNo
+      ? studentsQuery.bind(date, grade, klass, schoolNo)
+      : studentsQuery.bind(date, grade, klass)
+    ).all<{
+      id: string;
+      grade: string;
+      klass: string;
+      school_no: string | null;
+      cnt_self: number;
+      cnt_choice: number;
+      cnt_typed: number;
+      cnt_ranked: number;
+      study_sec: number;
+    }>();
+    const bookRows = await env.DB.prepare(
+      `SELECT d.user_id, d.book_id, b.subject, b.title, d.cnt_self, d.cnt_choice,
+              d.cnt_typed, d.cnt_ranked, d.study_sec
+         FROM daily_book_log d
+         JOIN users u ON u.id=d.user_id
+         JOIN books b ON b.id=d.book_id
+        WHERE d.date=? AND u.role='student' AND u.status='active' AND u.grade=? AND u.klass=? AND b.kind<>'my'${studentFilter}
+        ORDER BY u.school_no, b.subject, b.title`,
+    );
+    const booksResult = await (schoolNo
+      ? bookRows.bind(date, grade, klass, schoolNo)
+      : bookRows.bind(date, grade, klass)
+    ).all<{
+      user_id: string;
+      book_id: string;
+      subject: string;
+      title: string;
+      cnt_self: number;
+      cnt_choice: number;
+      cnt_typed: number;
+      cnt_ranked: number;
+      study_sec: number;
+    }>();
+    const byStudent = new Map<string, typeof booksResult.results>();
+    for (const row of booksResult.results) {
+      const books = byStudent.get(row.user_id) ?? [];
+      books.push(row);
+      byStudent.set(row.user_id, books);
+    }
+    const students = studentsResult.results.map((student) => {
+      const books = byStudent.get(student.id) ?? [];
+      const total = {
+        answers: Number(student.cnt_self) + Number(student.cnt_choice) + Number(student.cnt_typed),
+        cntSelf: Number(student.cnt_self),
+        cntChoice: Number(student.cnt_choice),
+        cntTyped: Number(student.cnt_typed),
+        cntRanked: Number(student.cnt_ranked),
+        studySec: Number(student.study_sec),
+      };
+      return {
+        grade: student.grade,
+        klass: student.klass,
+        schoolNo: student.school_no ?? "",
+        total,
+        breakdownAvailable: books.length > 0 || total.answers === 0,
+        books: books.map((book) => ({
+          bookId: book.book_id,
+          subject: book.subject,
+          title: book.title,
+          cntSelf: Number(book.cnt_self),
+          cntChoice: Number(book.cnt_choice),
+          cntTyped: Number(book.cnt_typed),
+          cntRanked: Number(book.cnt_ranked),
+          studySec: Number(book.study_sec),
+        })),
+      };
+    });
+    for (const part of chunk(studentsResult.results, 40)) {
+      await env.DB.batch(
+        part.map((student) =>
+          env.DB.prepare("INSERT INTO audit_log (id,actor_id,action,target_id,created_at) VALUES (?,?,?,?,?)")
+            .bind(uuid(), session.user.id, "teacher_daily_activity", student.id, nowISO()),
+        ),
+      );
+    }
+    return json({ date, grade, klass, schoolNo: schoolNo || null, students });
   }
 
   return fail("not_found", "エンドポイントがありません", 404);

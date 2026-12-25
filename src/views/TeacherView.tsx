@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { api, ApiError, ClassSummary } from "../lib/api";
+import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
+import { api, ApiError, ClassSummary, DailyActivityResponse } from "../lib/api";
 import { Notice } from "../lib/types";
 
 interface DiffSummary {
@@ -12,6 +13,10 @@ interface DiffSummary {
 }
 
 const SUBJECT_NAME: Record<string, string> = { kanji: "漢字", english: "英単語", math: "数学", my: "自作" };
+
+function formatStudyTime(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
 
 const SAMPLE = `{
   "book": {
@@ -45,6 +50,21 @@ export function TeacherView({ role }: { role: string }) {
   const [rows, setRows] = useState<ClassSummary[]>([]);
   const [live, setLive] = useState(false);
   const [subjectTab, setSubjectTab] = useState<string>("kanji");
+  const [dailyDate, setDailyDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [dailyGrade, setDailyGrade] = useState("");
+  const [dailyClass, setDailyClass] = useState("");
+  const [dailySchoolNo, setDailySchoolNo] = useState("");
+  const [dailyResult, setDailyResult] = useState<DailyActivityResponse | null>(null);
+  const [dailyBusy, setDailyBusy] = useState(false);
+  const [dailyErr, setDailyErr] = useState<string | null>(null);
+  const gradeOptions = useMemo(
+    () => [...new Set(rows.flatMap((row) => row.grade ? [row.grade] : []))],
+    [rows],
+  );
+  const classOptions = useMemo(
+    () => rows.filter((row) => row.grade === dailyGrade).map((row) => row.klass),
+    [rows, dailyGrade],
+  );
 
   // 教材の取込（M1/M2/M4）
   const [text, setText] = useState(SAMPLE);
@@ -82,6 +102,35 @@ export function TeacherView({ role }: { role: string }) {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!dailyGrade && gradeOptions.length > 0) setDailyGrade(gradeOptions[0]);
+  }, [dailyGrade, gradeOptions]);
+
+  useEffect(() => {
+    if (classOptions.length > 0 && !classOptions.includes(dailyClass)) setDailyClass(classOptions[0]);
+    else if (classOptions.length === 0 && dailyClass) setDailyClass("");
+  }, [classOptions, dailyClass]);
+
+  async function searchDailyActivity(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setDailyErr(null);
+    setDailyResult(null);
+    setDailyBusy(true);
+    try {
+      const result = await api.dailyActivity({
+        date: dailyDate,
+        grade: dailyGrade,
+        klass: dailyClass,
+        schoolNo: dailySchoolNo.trim() || undefined,
+      });
+      setDailyResult(result);
+    } catch (e) {
+      setDailyErr(e instanceof ApiError ? e.message : "日別の学習状況を取得できませんでした。");
+    } finally {
+      setDailyBusy(false);
+    }
+  }
 
   function parse(): Record<string, unknown> | null {
     setErr(null);
@@ -156,6 +205,101 @@ export function TeacherView({ role }: { role: string }) {
             ))}
           </tbody>
         </table>
+      </div>
+
+      <div className="panel" style={{ marginTop: 18 }}>
+        <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
+          <h3>日別の学習状況</h3>
+          <span className="tiny muted">個人記録の閲覧は監査ログに残ります</span>
+        </div>
+        <form onSubmit={(event) => void searchDailyActivity(event)} style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap", marginTop: 12 }}>
+          <label className="small">
+            日付（UTC基準）
+            <input className="input" type="date" value={dailyDate} onChange={(event) => setDailyDate(event.target.value)} required />
+          </label>
+          <label className="small">
+            学年
+            <select className="input" value={dailyGrade} onChange={(event) => setDailyGrade(event.target.value)} required disabled={gradeOptions.length === 0}>
+              {gradeOptions.map((grade) => <option key={grade} value={grade}>{grade}年</option>)}
+            </select>
+          </label>
+          <label className="small">
+            組
+            <select className="input" value={dailyClass} onChange={(event) => setDailyClass(event.target.value)} required disabled={classOptions.length === 0}>
+              {classOptions.map((klass) => <option key={klass} value={klass}>{klass}</option>)}
+            </select>
+          </label>
+          <label className="small">
+            番号（任意）
+            <input className="input" value={dailySchoolNo} onChange={(event) => setDailySchoolNo(event.target.value)} maxLength={40} />
+          </label>
+          <button className="btn" type="submit" disabled={dailyBusy || !dailyGrade || !dailyClass}>
+            {dailyBusy ? "取得中…" : "表示"}
+          </button>
+        </form>
+        <p className="small muted" style={{ marginTop: 10 }}>
+          時間は解答操作にかかった時間の合計で、問題を読んだ時間などは含まれない目安です。
+          教材別の詳細は記録開始後の分のみ確認できます。過去の教材別内訳は復元できません。
+        </p>
+        {dailyErr && <div className="notice" style={{ marginTop: 10 }}>{dailyErr}</div>}
+        {dailyResult && (
+          <>
+            <p className="small" style={{ marginTop: 12 }}>
+              {dailyResult.date} ／ {dailyResult.grade}年 {dailyResult.klass}
+              {dailyResult.schoolNo ? ` ／ 番号 ${dailyResult.schoolNo}` : ""}
+              {"　"}対象 {dailyResult.students.length}人・解答 {dailyResult.students.reduce((sum, student) => sum + student.total.answers, 0)}件・
+              解答時間 {formatStudyTime(dailyResult.students.reduce((sum, student) => sum + student.total.studySec, 0))}
+            </p>
+            {dailyResult.students.length === 0 ? (
+              <p className="small muted">該当する在籍中の生徒はいません。</p>
+            ) : (
+              <div style={{ overflowX: "auto" }}>
+                <table className="wrong-table">
+                  <thead>
+                    <tr>
+                      <th>番号</th>
+                      <th>教科</th>
+                      <th>教材</th>
+                      <th>解答数</th>
+                      <th>選択</th>
+                      <th>入力</th>
+                      <th>書込</th>
+                      <th>初回正解</th>
+                      <th>解答時間</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dailyResult.students.map((student) => student.books.length > 0
+                      ? student.books.map((book) => (
+                        <tr key={`${student.schoolNo}-${book.bookId}`}>
+                          <td>{student.schoolNo || "—"}</td>
+                          <td>{SUBJECT_NAME[book.subject] ?? book.subject}</td>
+                          <td>{book.title}</td>
+                          <td className="num">{book.cntSelf + book.cntChoice + book.cntTyped}</td>
+                          <td className="num">{book.cntChoice}</td>
+                          <td className="num">{book.cntTyped}</td>
+                          <td className="num">{book.cntSelf}</td>
+                          <td className="num">{book.cntRanked}</td>
+                          <td className="num">{formatStudyTime(book.studySec)}</td>
+                        </tr>
+                      ))
+                      : (
+                        <tr key={student.schoolNo}>
+                          <td>{student.schoolNo || "—"}</td>
+                          <td colSpan={7} className="small muted">
+                            {student.breakdownAvailable
+                              ? "この日は学習記録がありません。"
+                              : `教材別の詳細記録なし（解答 ${student.total.answers}件・解答時間 ${formatStudyTime(student.total.studySec)}）`}
+                          </td>
+                          <td className="num">{student.breakdownAvailable ? "—" : formatStudyTime(student.total.studySec)}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
       </div>
 
       <div className="panel" style={{ marginTop: 18 }}>
@@ -265,6 +409,7 @@ export function TeacherView({ role }: { role: string }) {
 function auditLabel(action: string): string {
   const map: Record<string, string> = {
     class_analytics: "クラスの集計を見た",
+    teacher_daily_activity: "日別の個人学習状況を見た",
     claims_list: "仮アカウントの一覧を見た",
     claim_merge: "仮アカウントを統合した",
     claim_discard: "仮アカウントを破棄した",
