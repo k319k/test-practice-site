@@ -85,7 +85,9 @@ CREATE TABLE IF NOT EXISTS items (
   gen TEXT,
   distractors TEXT,
   reading TEXT,
-  sentence TEXT
+  sentence TEXT,
+  choices TEXT,
+  explanation TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_items_book_no ON items(book_id, no);
 

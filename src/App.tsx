@@ -379,6 +379,8 @@ export function App() {
           prompt: it.prompt,
           answer: it.answer,
           distractors: it.distractors,
+          choices: it.choices,
+          explanation: it.explanation,
           sentence: it.sentence,
           // reading を省いた教材は、読み（prompt）をそのまま使う
           reading: it.reading ?? it.prompt,
@@ -438,7 +440,7 @@ export function App() {
     const allowedResume = s.itemIds && s.itemIds.length > 0 ? new Set(s.itemIds) : null;
     const poolResume = allowedResume ? book.items.filter((it) => allowedResume.has(String(it.no))) : book.items;
     const candidates = poolResume.map((it) => ({
-      item: { id: String(it.no), prompt: it.prompt, answer: it.answer, distractors: it.distractors, sentence: it.sentence, reading: it.reading ?? it.prompt, gen: it.gen },
+      item: { id: String(it.no), prompt: it.prompt, answer: it.answer, distractors: it.distractors, choices: it.choices, explanation: it.explanation, sentence: it.sentence, reading: it.reading ?? it.prompt, gen: it.gen },
       state: toEngineState(getProgress(data, book.id, String(it.no), s.dir), String(it.no)),
     }));
     const session = new SetSession({ size: s.size, candidates, nowMs: Date.now(), typedEnabled: s.typedEnabled, subject: book.subject, dir: s.dir, hand: book.hand });

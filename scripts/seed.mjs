@@ -19,7 +19,7 @@ for (const book of [...kanji, ...english, ...math]) {
   for (const it of book.items) {
     const id = `${book.id}:${it.no}`;
     out.push(
-      `INSERT INTO items (id, book_id, no, prompt, answer, gen, distractors, reading, sentence) VALUES (${q(id)},${q(book.id)},${it.no},${q(it.prompt)},${q(it.answer)},${it.gen ? q(it.gen) : "NULL"},${it.distractors ? q(JSON.stringify(it.distractors)) : "NULL"},${it.reading ? q(it.reading) : "NULL"},${it.sentence ? q(it.sentence) : "NULL"});`,
+      `INSERT INTO items (id, book_id, no, prompt, answer, gen, distractors, reading, sentence, choices, explanation) VALUES (${q(id)},${q(book.id)},${it.no},${q(it.prompt)},${q(it.answer)},${it.gen ? q(it.gen) : "NULL"},${it.distractors ? q(JSON.stringify(it.distractors)) : "NULL"},${it.reading ? q(it.reading) : "NULL"},${it.sentence ? q(it.sentence) : "NULL"},${it.choices ? q(JSON.stringify(it.choices)) : "NULL"},${it.explanation ? q(it.explanation) : "NULL"});`,
     );
   }
 }

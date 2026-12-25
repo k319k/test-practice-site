@@ -1490,3 +1490,33 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 
 - GitHub Actions からデプロイするには、リポジトリの Actions secrets に `CLOUDFLARE_API_TOKEN` の登録が必要（今回使った GitHub 連携トークンでは secrets の書き込み権限が無く設定できなかった）。
 - 本番でのログイン後フロー（自作テストの作成・共有）は、本番に `DEMO_EMAILS` が無いため未実施。ローカルと同じコード・同じマイグレーションで、API とブラウザのテストはローカルで ALL PASS。
+
+## 45回目: 4択CSV取込（Section・最大1900問）とmasanao本番D1の確認・更新（2026-12-26）
+
+### 1. 実装したこと
+
+- **4択CSVパーサ** `src/lib/csvBook.ts`: UTF-8 BOM・CRLF・引用符内のカンマ／改行／二重引用符に対応。見出しは `番号` `単語` `意味` `選択肢1..N` `正解番号` `正解` `Section`（別名あり）、選択肢は2〜16個、最大2000問。`正解` と `正解番号` の完全一致、`番号` の重複、空の選択肢、500字超、正解を選択肢に含めるかを検査し、行番号付きでエラーを返す。`Section` は `group_no` に入れ、Section が無い教材は従来どおり25問区切り。
+- **DB**: `worker/migrations/0008_choice_items.sql` で `items.choices`（JSON配列・表示順を保持）と `items.explanation`（解答後に出す意味）を追加。`worker/schema.sql` にも反映。
+- **取込API** `worker/import.ts` / `worker/index.ts`: CSV/JSONの自動判別、preview の差分比較、commit の INSERT/UPSERT を `choices`/`explanation` 対応にした。明示的な `choices` がある問題は `makeDistractors` による自動生成をスキップする。
+- **出題エンジン**: `src/engine/scoring.ts` の `orientProblem` は英→日の向きだけ明示 `choices` を返す。`src/engine/session.ts` は明示 `choices` があれば4択固定（自動6択にしない）。`ServedProblem.choices` を画面へ渡し、`QuizView` は並び順のまま表示して解答後に `explanation` を出す。`App.tsx` の新規開始・再開の両方で item 変換に `choices`/`explanation` を渡す。
+- **画面**: `SetupView` は全問に `groupNo` があれば「セクションN」単位で範囲選択。`TeacherView` は CSV ファイル選択または貼り付け、教材ID・題名の指定、取込前の教材情報（問題数・セクション区切り）表示。`QuestionAdmin` は選択肢（改行区切り）と説明を編集可能にした。`scripts/seed.mjs` は seed SQL に `choices`/`explanation` を出力する。
+- **M3の修正**: `/api/my-tests` 一覧を `canViewMyTest` で正規化し、クラス共有テストが一覧に届かない不具合を直した。
+- **テスト**: `tests/csvBook.test.ts`（4件）、`tests/choices.test.ts`（3件）、`tests/choices-browser.mjs`（9項目）、`tests/import.test.ts` 追加、`tests/api.mjs` に選択肢教材の取込・取得を追加。
+
+### 2. ローカル検証
+
+- `npm run typecheck` 0エラー、`npm test` 17ファイル196件 PASS、`npm run build` 成功（540ms）。
+- 実CSV（`target1900_4choice_1-300.csv`、300行）のパース成功: sections `[1,2,3]`、先頭 `create` は4択。
+- ローカルAPI: 300問の preview/commit 成功。生徒の `GET /api/books/target1900` は 200・42ms・37,626B・`groupNo` 1〜3・各問 `choices` 4件。合成1900問（19セクション、payload 315,259B）は preview 49ms、commit 546ms、GET 63ms・256,407B。合成データは検証後にローカルDBから削除済み。
+- `BASE=http://localhost:5180 node tests/api.mjs`: 94 PASS / ALL PASSED（seed再投入後）。
+- `node --experimental-strip-types tests/choices-browser.mjs`: 9チェック ALL PASSED（CSVファイル取込→300問・セクション1〜3確認→保存、生徒画面でセクション1〜3各100問、セクション1のみ選択、CSVの4択が並び順どおり、正解判定＋説明表示、誤答判定＋正解表示、JSエラー0）。
+
+### 3. masanao 本番アカウント（`Masanaosoftbank@gmail.com's Account`）の確認とD1更新
+
+- Cloudflare 招待 `56b0cf533b459e0b3e66b466fa8ab713` は `status:"accepted"`（invited 2026-12-25 22:55:38Z、D1 Admin / Workers Editor 等の権限あり）。ダッシュボードのブラウザセッションから本番 D1 `ttpractice-db`（`a5a95f68-0be5-4ef6-b83d-1c3f4b0f5c94`）を操作した。
+- 変更前バックアップを `/var/tmp/opencode/d1-backup/` に保存: `users.json`（178人）、`books.json`（13冊）、`email_auth.json`（4件）、`target1900ver6_items_1_300.json`（300問）、`schema_before.json`（19オブジェクト）。
+- 本番D1に未適用だった `worker/migrations/0005_custom_tests.sql`、`0006_daily_book_log.sql`、`0007_exam_events.sql`、`0008_choice_items.sql` の内容を適用した。適用後: テーブル18個（`daily_book_log`・`exam_events` 追加）、`books` 14列、`items` 14列（`choices`・`explanation` 追加）、インデックス7本。
+- 本番の `target1900ver6`（1900問）のうち、CSVの300問（Section 1〜3）に4択選択肢と意味を登録した。更新後: `items WHERE book_id='target1900ver6'` は total 1900、`choices` あり300、`group_no` あり300。1問目 `create` は選択肢 `["に従う","を飾る","を支配する","を創り出す"]`、正解 `を創り出す`、説明 `を創り出す；を引き起こす`、`group_no` 1。残り1600問は元の入力式データのまま。
+- 本番 users の内訳は active 177人・provisional 1人（`47bd3ece-2e20-4fa8-a2c3-4e8545a91c56`、3年・`3-1`、姓 長谷川雅尚、メール認証済み `ma*************@gmail.com`）。既存の生徒・教員は `klass` が旧形式 `3-1`〜`3-4` のまま。新コードは表示・照合・保存時に組番号へ正規化するためDB値の一括書き換えはしていない。
+- 本番 Worker の配信ソースを取得して確認: `masanaosoftbank` を含む文字列は0件。メール送信は `from: EMAIL_FROM`（本番設定は `noreply@inkstudy.app`）、`to: [email]`。`email/verify` は `email_auth.status='verified'` にするだけで `users.status` は変更せず、仮登録ユーザーは `provisional` のままであることを確認した。本番の設定で `EMAIL_FROM` は `plain_text`、`RESEND_API_KEY` は `secret_text` で登録済み。
+- **未デプロイ**: 本番 Worker / アセットはまだ旧ビルドのまま。4択UI・新しいログイン画面・CSV取込は、デプロイ後に本番で使えるようになる（DBの追加テーブル・列は旧ビルドと後方互換）。

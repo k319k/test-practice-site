@@ -1016,7 +1016,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     if (!book) return fail("not_found", "教材が見つかりません", 404);
     // 自作テストは公開範囲（自分・クラス・学年）とゲスト除外をここでも守る
     if (book.kind === "my" && !canViewMyTest(session.user, book)) return fail("not_found", "教材が見つかりません", 404);
-    const items = await env.DB.prepare("SELECT id, no, prompt, answer, group_no, pos, distractors, example, gen, reading, sentence FROM items WHERE book_id = ? ORDER BY no").bind(id).all();
+    const items = await env.DB.prepare("SELECT id, no, prompt, answer, group_no, pos, distractors, example, gen, reading, sentence, choices, explanation FROM items WHERE book_id = ? ORDER BY no").bind(id).all();
     return json({
       version: book.version,
       book: {
@@ -1034,6 +1034,8 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
           prompt: r.prompt,
           answer: r.answer,
           distractors: r.distractors ? JSON.parse(String(r.distractors)) : undefined,
+          choices: r.choices ? JSON.parse(String(r.choices)) : undefined,
+          explanation: r.explanation ?? undefined,
           example: r.example ?? undefined,
           reading: r.reading ?? undefined,
           sentence: r.sentence ?? undefined,
@@ -1060,28 +1062,18 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     // ── GET /api/my-tests 一覧（自分の分＋公開範囲内の共有分。作成者はニックネームのみ）──
     if (path === "/api/my-tests" && method === "GET") {
       const rows = await env.DB.prepare(
-        `SELECT b.id, b.title, b.emoji, b.hand, b.scope, b.item_count, b.created_at, b.updated_at, u.nickname AS author,
+        `SELECT b.id, b.title, b.emoji, b.hand, b.scope, b.scope_target, b.owner_id, b.item_count, b.created_at, b.updated_at, u.nickname AS author,
                 CASE WHEN b.owner_id = ? THEN 1 ELSE 0 END AS mine
            FROM books b JOIN users u ON u.id = b.owner_id
           WHERE b.kind = 'my' AND u.role <> 'guest'
-            AND (
-              b.owner_id = ?
-              OR (b.scope = 'class' AND ? IS NOT NULL AND b.scope_target = ?)
-              OR (b.scope = 'grade' AND ? IS NOT NULL AND b.scope_target = ?)
-            )
-          ORDER BY mine DESC, COALESCE(b.created_at, '') DESC, b.title
-          LIMIT 100`,
+            AND (b.owner_id = ? OR b.scope IN ('class', 'grade'))
+          ORDER BY mine DESC, COALESCE(b.created_at, '') DESC, b.title`,
       )
-        .bind(
-          session.user.id,
-          session.user.id,
-          session.user.klass,
-          session.user.klass,
-          session.user.grade,
-          session.user.grade,
-        )
+        .bind(session.user.id, session.user.id)
         .all<Record<string, unknown>>();
-      return json({ tests: rows.results.map(myTestMetaOut) });
+      // 組・学年の表記ゆれ（"3-1" と "1" 等）は canViewMyTest と同じ正規化で判定する
+      const visible = rows.results.filter((row) => canViewMyTest(session.user, row)).slice(0, 100);
+      return json({ tests: visible.map(myTestMetaOut) });
     }
 
     // ── GET /api/my-tests/:id 詳細（問題を含む）──
@@ -2048,7 +2040,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const book = v.book;
 
     const existingRows = await env.DB.prepare(
-      "SELECT id, no, prompt, answer, group_no, pos, example, gen, distractors, reading, sentence FROM items WHERE book_id = ?",
+      "SELECT id, no, prompt, answer, group_no, pos, example, gen, distractors, reading, sentence, choices, explanation FROM items WHERE book_id = ?",
     ).bind(book.id).all<Record<string, unknown>>();
     const existing: ExistingItem[] = existingRows.results.map((r) => ({
       id: String(r.id),
@@ -2063,6 +2055,8 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       distractors: r.distractors ? JSON.parse(String(r.distractors)) as string[] : null,
       reading: r.reading === null ? null : String(r.reading),
       sentence: r.sentence === null ? null : String(r.sentence),
+      choices: r.choices ? JSON.parse(String(r.choices)) as string[] : null,
+      explanation: r.explanation === null ? null : String(r.explanation),
     }));
     const diff = diffBook(existing, book.items, book.subject);
     const summary = summarizeDiff(diff);
@@ -2071,10 +2065,16 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       return json({ preview: true, summary });
     }
 
-    // commit: 英単語は選択肢を先に作る（M1: 出題時に計算しない）
+    // commit: 明示的な選択肢が無い英単語は、選択肢候補を先に作る（M1: 出題時に計算しない）
     const prepared = book.items.map((it, i) => ({
       ...it,
-      distractors: it.distractors && it.distractors.length > 0 ? it.distractors : book.subject === "english" ? makeDistractors(book.items, i) : undefined,
+      distractors: it.choices && it.choices.length > 0
+        ? it.distractors
+        : it.distractors && it.distractors.length > 0
+          ? it.distractors
+          : book.subject === "english"
+            ? makeDistractors(book.items, i)
+            : undefined,
     }));
 
     // 教材の版を上げる（8.4）
@@ -2093,11 +2093,12 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const statements = prepared.map((it) => {
       const id = it.no !== undefined ? `${book.id}:${it.no}` : `${book.id}:${it.uid ?? it.prompt}`;
       return env.DB.prepare(
-        `INSERT INTO items (id, book_id, no, prompt, answer, group_no, pos, example, gen, distractors, reading, sentence)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+        `INSERT INTO items (id, book_id, no, prompt, answer, group_no, pos, example, gen, distractors, reading, sentence, choices, explanation)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT(id) DO UPDATE SET
            prompt=excluded.prompt, answer=excluded.answer, group_no=excluded.group_no, pos=excluded.pos, example=excluded.example,
-           gen=excluded.gen, distractors=excluded.distractors, reading=excluded.reading, sentence=excluded.sentence`,
+           gen=excluded.gen, distractors=excluded.distractors, reading=excluded.reading, sentence=excluded.sentence,
+           choices=excluded.choices, explanation=excluded.explanation`,
       ).bind(
         id,
         book.id,
@@ -2111,6 +2112,8 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         it.distractors ? JSON.stringify(it.distractors) : null,
         it.reading ?? null,
         it.sentence ?? null,
+        it.choices ? JSON.stringify(it.choices) : null,
+        it.explanation ?? null,
       );
     });
     for (const part of chunk(statements, 40)) await env.DB.batch(part);

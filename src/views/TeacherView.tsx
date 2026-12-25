@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { api, ApiError, ClassSummary, DailyActivityResponse } from "../lib/api";
 import { Book, Notice } from "../lib/types";
+import { parseChoiceCsv } from "../lib/csvBook";
 import { SharedExamAdmin } from "./ExamCalendar";
 import { QuestionAdmin } from "./QuestionAdmin";
 
@@ -75,6 +76,9 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [pending, setPending] = useState<Record<string, unknown> | null>(null);
+  const [csvId, setCsvId] = useState("");
+  const [csvTitle, setCsvTitle] = useState("");
+  const [csvInfo, setCsvInfo] = useState<string | null>(null);
 
   // 監査ログ（T1）。集計を見るとその記録が監査ログに入るので、
   // 先に集計を取り、そのあとで監査ログを読む（順序を逆にすると自分の操作が一覧に出ない）
@@ -134,10 +138,48 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
     }
   }
 
+  function loadCsvFile(file: File) {
+    setErr(null);
+    setSummary(null);
+    setPending(null);
+    setCommitted(false);
+    setCsvInfo(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = String(reader.result ?? "");
+      setText(content);
+      const base = file.name.replace(/\.[^.]+$/, "");
+      if (!csvTitle.trim()) setCsvTitle(base.slice(0, 100));
+      if (!csvId.trim()) {
+        const slug = base.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+        setCsvId(slug || "csv-book");
+      }
+    };
+    reader.onerror = () => setErr("CSVファイルを読めませんでした。");
+    reader.readAsText(file);
+  }
+
   function parse(): Record<string, unknown> | null {
     setErr(null);
+    setCsvInfo(null);
+    const raw = text.trim();
+    if (!raw) {
+      setErr("取り込む内容を入力するか、CSVファイルを選んでください。");
+      return null;
+    }
+    if (!raw.startsWith("{")) {
+      const parsedCsv = parseChoiceCsv(raw, { id: csvId, title: csvTitle });
+      if (!parsedCsv.ok) {
+        setErr(parsedCsv.message);
+        return null;
+      }
+      setCsvInfo(
+        `${parsedCsv.rowCount}問・${parsedCsv.sections.length > 0 ? `セクション${parsedCsv.sections.join("・")}（${parsedCsv.sections.length}区切り）` : "区切りなし"}`,
+      );
+      return { book: parsedCsv.book };
+    }
     try {
-      const parsed = JSON.parse(text) as Record<string, unknown>;
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
       return parsed;
     } catch {
       setErr("JSON として読めません。かっことカンマを確認してください。");
@@ -349,9 +391,35 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
           <span className="tiny muted">確認してから保存</span>
         </div>
         <p className="small muted" style={{ marginTop: 10 }}>
-          英単語・漢字の教材を貼り付けてください。まず差分（追加・変更・削除）を出し、確認してから保存します。
-          英単語の選択肢は取り込み時に作っておきます。再取込では語番号で照合し、学習の記録は引き継ぎます。
+          英単語・漢字の教材を貼り付けてください。JSONのほか、選択肢付きCSV（番号・単語・意味・選択肢1〜N・正解／正解番号・Section）も取り込めます。
+          まず差分（追加・変更・削除）を出し、確認してから保存します。明示的な選択肢が無い英単語は、取り込み時に選択肢候補を作ります。
+          再取込では語番号で照合し、学習の記録は引き継ぎます。
         </p>
+        <div className="form-row" style={{ marginTop: 10, alignItems: "flex-end" }}>
+          <label className="grow">
+            <span className="label">CSVファイル（選択肢付き教材）</span>
+            <input
+              id="import-csv-file"
+              className="input"
+              type="file"
+              accept=".csv,text/csv"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) loadCsvFile(file);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          <label style={{ width: 180 }}>
+            <span className="label">CSVの教材ID</span>
+            <input id="import-csv-id" className="input" value={csvId} maxLength={64} placeholder="英数字・-・_" onChange={(e) => { setCsvId(e.target.value); setPending(null); setSummary(null); }} />
+          </label>
+          <label className="grow">
+            <span className="label">CSVの題名</span>
+            <input id="import-csv-title" className="input" value={csvTitle} maxLength={100} placeholder="教材の題名" onChange={(e) => { setCsvTitle(e.target.value); setPending(null); setSummary(null); }} />
+          </label>
+        </div>
+        {csvInfo && <p className="tiny muted" style={{ marginTop: 6 }}>CSV: {csvInfo}</p>}
         <textarea
           className="input mono"
           rows={10}
@@ -361,6 +429,7 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
             setText(e.target.value);
             setSummary(null);
             setPending(null);
+            setCsvInfo(null);
           }}
         />
         {err && <div className="notice" style={{ marginTop: 10 }}>{err}</div>}

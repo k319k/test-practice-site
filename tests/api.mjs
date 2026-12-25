@@ -68,6 +68,23 @@ const b1 = await s.boot();
 check("bootstrapに同意状態が返る", b1.account.termsVersion === b0.account.termsCurrent && b1.account.termsAt);
 r = await s.call("POST", "/api/me", { researchConsent: true });
 check("研究への同意と日時", r.data.account.researchConsent === true && !!r.data.account.consentAt);
+// ── 選択肢付き教材の取込（学校のテストと同じ選択肢） ──
+const choiceBookId = `choice-api-${Date.now()}`;
+const choiceBook = {
+  id: choiceBookId, subject: "english", kind: "wordbook", title: "4択APIテスト",
+  items: [
+    { no: 1, prompt: "create", answer: "を創り出す", choices: ["に従う", "を飾る", "を支配する", "を創り出す"], explanation: "を創り出す；を引き起こす", group_no: 1 },
+    { no: 2, prompt: "increase", answer: "増加する", choices: ["比較する", "増加する", "適応する", "を減らす"], group_no: 1 },
+  ],
+};
+r = await t.call("POST", "/api/teacher/books/import", { book: choiceBook, mode: "preview" });
+check("選択肢付き教材の差分確認", r.status === 200 && r.data.summary.added === 2, JSON.stringify(r).slice(0, 200));
+r = await t.call("POST", "/api/teacher/books/import", { book: { ...choiceBook, items: [{ ...choiceBook.items[0], choices: ["A", "B"] }] }, mode: "preview" });
+check("正解を含まない選択肢は拒否", r.status === 400 && /選択肢/.test(r.message ?? ""), JSON.stringify(r));
+r = await t.call("POST", "/api/teacher/books/import", { book: choiceBook, mode: "commit" });
+check("選択肢付き教材を取り込める", r.status === 200 && r.data.preview === false && r.data.version === 1, JSON.stringify(r).slice(0, 200));
+r = await s.call("GET", `/api/books/${choiceBookId}`);
+check("選択肢・意味・セクションをAPIが返す", r.status === 200 && JSON.stringify(r.data.book.items[0].choices) === JSON.stringify(choiceBook.items[0].choices) && r.data.book.items[0].explanation === "を創り出す；を引き起こす" && r.data.book.items[0].groupNo === 1, JSON.stringify(r).slice(0, 300));
 // ── お知らせ ──
 r = await s.call("POST", "/api/teacher/notices", { body: "x" });
 check("生徒はお知らせを作れない", r.status === 403);

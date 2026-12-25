@@ -21,6 +21,10 @@ export interface ImportItem {
   reading?: string;
   sentence?: string;
   distractors?: string[];
+  /** 明示的な選択肢（正解を含む）。並び順も保持する */
+  choices?: string[];
+  /** 解答後に見せる意味・説明 */
+  explanation?: string;
 }
 
 export interface ImportBook {
@@ -45,6 +49,8 @@ export interface ExistingItem {
   distractors?: string[] | null;
   reading?: string | null;
   sentence?: string | null;
+  choices?: string[] | null;
+  explanation?: string | null;
 }
 
 export const IMPORT_MAX_ITEMS = 2000;
@@ -165,7 +171,9 @@ export function diffBook(existing: ExistingItem[], incoming: ImportItem[], subje
       (before.gen ?? null) === (item.gen ?? null) &&
       JSON.stringify(before.distractors ?? []) === JSON.stringify(item.distractors ?? []) &&
       (before.reading ?? null) === (item.reading ?? null) &&
-      (before.sentence ?? null) === (item.sentence ?? null);
+      (before.sentence ?? null) === (item.sentence ?? null) &&
+      JSON.stringify(before.choices ?? []) === JSON.stringify(item.choices ?? []) &&
+      (before.explanation ?? null) === (item.explanation ?? null);
     if (before.prompt === item.prompt && before.answer === item.answer && extrasMatch) {
       unchanged += 1;
     } else {
@@ -226,6 +234,24 @@ export function validateImportBook(body: unknown): { ok: true; book: ImportBook 
     if (Array.isArray(it.distractors)) {
       item.distractors = it.distractors.filter((d): d is string => typeof d === "string").slice(0, 64);
     }
+    if (it.choices !== undefined) {
+      if (!Array.isArray(it.choices)) return { ok: false, message: "選択肢の形が不正です" };
+      if (it.choices.length < 2 || it.choices.length > 16) {
+        return { ok: false, message: "選択肢は2〜16個にしてください" };
+      }
+      const choices: string[] = [];
+      for (const rawChoice of it.choices) {
+        if (typeof rawChoice !== "string") return { ok: false, message: "選択肢は文字列にしてください" };
+        const choice = rawChoice.trim();
+        if (!choice) return { ok: false, message: "選択肢が空のものがあります" };
+        if (choice.length > IMPORT_MAX_TEXT) return { ok: false, message: `選択肢は${IMPORT_MAX_TEXT}文字までです` };
+        if (choices.includes(choice)) return { ok: false, message: "選択肢の中に同じ文が2つ以上あります" };
+        choices.push(choice);
+      }
+      if (!choices.includes(answer)) return { ok: false, message: `答え「${answer}」が選択肢にありません` };
+      item.choices = choices;
+    }
+    if (typeof it.explanation === "string") item.explanation = it.explanation.slice(0, IMPORT_MAX_TEXT);
     const key = matchKey(item, subject);
     if (seen.has(key)) return { ok: false, message: `同じ項目が2回あります: ${no ?? prompt}` };
     seen.add(key);

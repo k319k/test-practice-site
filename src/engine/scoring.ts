@@ -233,6 +233,8 @@ export interface OrientedProblem {
   answer: string;
   /** 事前生成の選択肢候補（あれば） */
   distractors?: string[];
+  /** 明示的な選択肢（向きが合うときだけ入る） */
+  choices?: string[];
   /** 選択肢の材料にする同種の答えばかりの配列 */
   answerPool: string[];
 }
@@ -244,7 +246,13 @@ export interface OrientedProblem {
  */
 export function orientProblem(item: Item, subject: string, dir: "fwd" | "rev", all: Item[]): OrientedProblem {
   if (dir !== "rev" || (subject !== "english" && subject !== "kanji")) {
-    return { prompt: item.prompt, answer: item.answer, distractors: item.distractors, answerPool: all.map((i) => i.answer) };
+    return {
+      prompt: item.prompt,
+      answer: item.answer,
+      distractors: item.distractors,
+      choices: dir === "rev" ? undefined : item.choices,
+      answerPool: all.map((i) => i.answer),
+    };
   }
   if (subject === "english") {
     // 逆方向の選択肢は英語の見出し語。意味の候補（distractors）は使えない

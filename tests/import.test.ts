@@ -51,6 +51,38 @@ describe("教材取込の検証（設計書 9.2）", () => {
     const r = validateImportBook({ book: { ...base.book, id: "../etc/passwd" } });
     expect(r.ok).toBe(false);
   });
+
+  it("明示的な選択肢（2〜16個）を保持し、正解を含まない・重複する選択肢は拒否する", () => {
+    const ok = validateImportBook({
+      book: {
+        ...base.book,
+        items: [{ no: 1, prompt: "create", answer: "を創り出す", choices: ["に従う", "を飾る", "を支配する", "を創り出す"], explanation: "を創り出す；を引き起こす", group_no: 1 }],
+      },
+    });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.book.items[0].choices).toEqual(["に従う", "を飾る", "を支配する", "を創り出す"]);
+      expect(ok.book.items[0].explanation).toBe("を創り出す；を引き起こす");
+      expect(ok.book.items[0].group_no).toBe(1);
+    }
+    expect(validateImportBook({ book: { ...base.book, items: [{ no: 1, prompt: "x", answer: "正解", choices: ["A", "B"] }] } }).ok).toBe(false);
+    expect(validateImportBook({ book: { ...base.book, items: [{ no: 1, prompt: "x", answer: "A", choices: ["A", "A"] }] } }).ok).toBe(false);
+    expect(validateImportBook({ book: { ...base.book, items: [{ no: 1, prompt: "x", answer: "A", choices: ["A"] }] } }).ok).toBe(false);
+    expect(validateImportBook({ book: { ...base.book, items: [{ no: 1, prompt: "x", answer: "A", choices: "A,B" }] } }).ok).toBe(false);
+  });
+
+  it("1,900問の選択肢付き教材を受け取れる", () => {
+    const items = Array.from({ length: 1900 }, (_, i) => ({
+      no: i + 1,
+      prompt: `word${i + 1}`,
+      answer: `意味${i + 1}`,
+      choices: ["A", "B", "C", `意味${i + 1}`],
+      group_no: Math.ceil((i + 1) / 100),
+    }));
+    const r = validateImportBook({ book: { ...base.book, id: "target-1900", title: "1900問", items } });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.book.items).toHaveLength(1900);
+  });
 });
 
 describe("選択肢の事前生成（設計書 6.2 / M1）", () => {
@@ -136,6 +168,22 @@ describe("再取込の差分（設計書 8.4 / M4）", () => {
 
   it("固定IDの無い教材は (group_no, 問題文) で照合する", () => {
     expect(matchKey({ group_no: 2, prompt: "問題A" }, "kanji")).toBe("gp:2:問題A");
+  });
+
+  it("選択肢や説明が変わった項目も変更として検出する", () => {
+    const before = [{
+      id: "e:1", no: 1, prompt: "create", answer: "を創り出す",
+      choices: ["に従う", "を飾る", "を支配する", "を創り出す"], explanation: "を創り出す",
+    }];
+    const after = [{
+      no: 1, prompt: "create", answer: "を創り出す",
+      choices: ["に従う", "を飾る", "を支配する", "を創り出す"], explanation: "を創り出す；を引き起こす",
+    }];
+    const d = diffBook(before, after, "english");
+    expect(d.changed).toHaveLength(1);
+    expect(d.answerChanged).toHaveLength(0);
+    const same = diffBook(before, [{ no: 1, prompt: "create", answer: "を創り出す", choices: before[0].choices, explanation: "を創り出す" }], "english");
+    expect(same.unchanged).toBe(1);
   });
 
   it("番号のある教材は教科を問わず番号で照合し、問題文の変更で削除扱いにしない", () => {

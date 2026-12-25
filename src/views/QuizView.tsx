@@ -600,6 +600,12 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
                 <span className="your">{phase.chosen}</span>
               </div>
             )}
+            {problem.item.explanation && problem.mode !== "writing" && (
+              <div className="verdict-row">
+                <span className="vlabel">{quiz.book.subject === "english" ? "意味" : "説明"}</span>
+                <span className="note">{problem.item.explanation}</span>
+              </div>
+            )}
             {problem.item.sentence && problem.mode !== "writing" && (
               <div className="verdict-row">
                 <span className="vlabel">例文</span>
