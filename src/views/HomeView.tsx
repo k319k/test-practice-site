@@ -28,8 +28,7 @@ const SUBJECTS: Array<{ id: Subject; mark: string; label: string; tone: string }
 ];
 
 export function HomeView({ books, data, user, notices, online, queueCount, booting, onOpenBook, onResume, onNavigate, onOpenNotices }: Props) {
-  // 教材一覧は最初の4冊だけ出し、残りは「すべて見る」で開く（トップの情報量を減らす）
-  const [showAllBooks, setShowAllBooks] = useState(false);
+  const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
   const streak = streakDays(data);
   const week = periodCount(data, 7);
   const today = data.daily[todayKey()];
@@ -46,18 +45,12 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
     return m;
   }, [books]);
 
-  const recentBooks = useMemo(() => {
-    const kanji = books.filter((b) => b.subject === "kanji");
-    const others = books.filter((b) => b.subject !== "kanji");
-    return [...others, ...kanji];
-  }, [books]);
+  const selectedBooks = selectedSubject ? bySubject[selectedSubject] ?? [] : [];
 
-  // 苦手が残っている教材の数。独立した一覧は作らず、教材一覧の見出しに
-  // バッジとしてだけ出す（同じ教材リンクを2か所に並べない）
-  const weakCount = useMemo(
+  const selectedWeakCount = useMemo(
     () =>
-      books.filter((b) => countWeak(data, b.id, b.items.map((it) => String(it.no)), data.settings.dir) > 0).length,
-    [books, data],
+      selectedBooks.filter((b) => countWeak(data, b.id, b.items.map((it) => String(it.no)), data.settings.dir) > 0).length,
+    [selectedBooks, data],
   );
 
   const squares = useMemo(() => {
@@ -230,7 +223,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
               const sub =
                 s.id === "math"
                   ? target
-                    ? "中学〜3C・分野で選ぶ"
+                      ? "中学〜3C・単元から選ぶ"
                     : "教材がありません"
                   : s.id === "my"
                     ? list.length > 0
@@ -259,47 +252,76 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
       {/* 教材一覧は全幅に置く。右の細い列に積むと、PC では右だけが長く伸びて
           左が途中で終わる（実測で確認）。横に並べれば一覧性も上がる */}
       <section className="book-shelf" aria-labelledby="shelf-head">
+        {selectedSubject && (
+          <button className="btn-link small shelf-back" onClick={() => setSelectedSubject(null)}>
+            ← 教科を選び直す
+          </button>
+        )}
         <div className="rule-head">
-          <h2 id="shelf-head">教材から選ぶ</h2>
+          <h2 id="shelf-head">{selectedSubject ? `${subjectLabel(selectedSubject)}の教材` : "教材から選ぶ"}</h2>
           <span className="shelf-meta">
-            {weakCount > 0 && <span className="weak-badge">苦手 {weakCount}冊</span>}
-            <span className="tiny muted">{books.length}冊</span>
+            {selectedSubject && selectedWeakCount > 0 && <span className="weak-badge">苦手 {selectedWeakCount}冊</span>}
+            <span className="tiny muted">{selectedSubject ? `${selectedBooks.length}冊` : `${books.length}冊`}</span>
           </span>
         </div>
 
-        <div className={`book-list shelf${showAllBooks ? " show-all" : ""}`}>
-          {(showAllBooks ? recentBooks : recentBooks.slice(0, 4)).map((b, i) => {
-            const weak = countWeak(
-              data,
-              b.id,
-              b.items.map((it) => String(it.no)),
-              data.settings.dir,
-            );
-            return (
-              <button className="book-row" key={b.id} onClick={() => onOpenBook(b.id)}>
-                <span className="book-mark">{roman(i + 1)}</span>
-                <span className="name">{b.title}</span>
-                <span className="sub">
-                  {subjectLabel(b.subject)}・{bookCount(b)}項目
-                  {weak > 0 && `　苦手 ${weak}`}
-                </span>
-                <IconChevron className="row-go" />
+        {selectedSubject ? (
+          <>
+            <div className="book-list shelf">
+              {selectedBooks.map((b) => {
+                const weak = countWeak(
+                  data,
+                  b.id,
+                  b.items.map((it) => String(it.no)),
+                  data.settings.dir,
+                );
+                return (
+                  <button className="book-row" key={b.id} onClick={() => onOpenBook(b.id)}>
+                    <span className="name">{b.title}</span>
+                    <span className="sub">{bookCount(b)}項目{weak > 0 && `・苦手 ${weak}`}</span>
+                    <IconChevron className="row-go" />
+                  </button>
+                );
+              })}
+              {selectedBooks.length === 0 && selectedSubject !== "my" && !booting && (
+                <div className="empty">この教科の教材はありません。</div>
+              )}
+            </div>
+            {selectedSubject === "my" && (
+              <button className="shelf-more" onClick={() => onNavigate({ name: "mytests" })}>
+                自作テストを作成・管理
               </button>
-            );
-          })}
-          {books.length === 0 && !booting && <div className="empty">教材が読み込めませんでした。通信状況を確認してください。</div>}
-        </div>
-        {recentBooks.length > 4 && (
-          <button className="shelf-more" onClick={() => setShowAllBooks((v) => !v)} aria-expanded={showAllBooks}>
-            {showAllBooks ? "表示を戻す" : `すべての教材を見る（${recentBooks.length}冊）`}
-          </button>
+            )}
+          </>
+        ) : (
+          <div className="book-subject-grid">
+            {SUBJECTS.map((s) => {
+              const list = bySubject[s.id] ?? [];
+              const itemCount = list.reduce((count, book) => count + bookCount(book), 0);
+              const disabled = s.id !== "my" && list.length === 0;
+              const meta = list.length > 0
+                ? `${list.length}教材・${itemCount}項目`
+                : s.id === "my" ? "作成したテスト" : "教材がありません";
+              return (
+                <button
+                  className={`book-subject-card tone-${s.tone}`}
+                  key={s.id}
+                  disabled={disabled}
+                  onClick={() => setSelectedSubject(s.id)}
+                >
+                  <span className="subject-mark" aria-hidden>{s.mark}</span>
+                  <span className="subject-label">{s.label}</span>
+                  <span className="subject-sub">{meta}</span>
+                  <IconChevron className="row-go" aria-hidden />
+                </button>
+              );
+            })}
+            {books.length === 0 && !booting && (
+              <div className="empty">教材が読み込めませんでした。通信状況を確認してください。</div>
+            )}
+          </div>
         )}
       </section>
     </div>
   );
-}
-
-function roman(n: number) {
-  const r = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
-  return r[n - 1] ?? String(n);
 }

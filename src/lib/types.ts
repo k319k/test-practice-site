@@ -198,12 +198,6 @@ export interface StudySettings {
   canvasPosition: "auto" | "overlay" | "left" | "right";
 }
 
-export interface SettingsPreset {
-  id: string;
-  name: string;
-  settings: StudySettings;
-}
-
 export interface AppData {
   guestId: string;
   userId: string | null;
@@ -215,7 +209,6 @@ export interface AppData {
   settings: StudySettings;
   /** 要復習の星。key は `${bookId}|${itemId}|${dir}` */
   stars: Record<string, boolean>;
-  presets: SettingsPreset[];
   lastBookId: string | null;
   /** 試験日ごとの新規枠。日付が変わるまで枠は固定する */
   deadlinePlans: Record<string, {

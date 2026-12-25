@@ -1,7 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { adoptUser, bumpDaily } from "../src/lib/store";
+import { describe, expect, it, vi } from "vitest";
+import { adoptUser, bumpDaily, DEFAULT_SETTINGS, loadData } from "../src/lib/store";
 import { AppData, AnswerEvent } from "../src/lib/types";
-import { DEFAULT_PRESETS, DEFAULT_SETTINGS } from "../src/lib/store";
 
 function empty(partial: Partial<AppData> = {}): AppData {
   return {
@@ -14,12 +13,26 @@ function empty(partial: Partial<AppData> = {}): AppData {
     activeSession: null,
     settings: { ...DEFAULT_SETTINGS },
     stars: {},
-    presets: DEFAULT_PRESETS.map((p) => ({ ...p, settings: { ...p.settings } })),
     lastBookId: null,
     deadlinePlans: {},
     ...partial,
   };
 }
+
+describe("設定データの整理", () => {
+  it("古い端末データのプリセットを無視し、個別設定は引き継ぐ", () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => JSON.stringify({ presets: [{ id: "old", name: "旧設定", settings: {} }], settings: { sound: false } }),
+    });
+    try {
+      const data = loadData();
+      expect(data.settings.sound).toBe(false);
+      expect(data).not.toHaveProperty("presets");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 const ev = (ms: number, mode: AnswerEvent["mode"] = "choice", correct = true): AnswerEvent => ({
   eventId: crypto.randomUUID(),

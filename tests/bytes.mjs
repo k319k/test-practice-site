@@ -9,6 +9,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, loc
 await page.goto(BASE, { waitUntil: "networkidle" });
 
 // 1セット解いて、学習中の API 応答も測る（教材の取得・送信の応答を含める）
+await page.locator(".book-subject-card", { hasText: "漢字" }).first().click();
 await page.locator(".book-row").first().click();
 await page.getByRole("button", { name: "5問" }).click();
 await page.getByRole("button", { name: "5問をはじめる" }).click();

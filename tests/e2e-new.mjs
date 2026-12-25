@@ -5,6 +5,7 @@ import { execSync } from "node:child_process";
 
 // ローカルだけ、起動APIの回数制限（1分10回）を空にする。画面テストは再読み込みが多いため
 const resetLimits = () => { try { execSync('npx void db execute "delete from rate_limits"', { stdio: "ignore" }); } catch { /* 本番相手では実行しない */ } };
+resetLimits();
 
 const BASE = process.env.BASE ?? "http://localhost:5180";
 const shots = process.env.SHOTS ?? "/tmp/shots";
@@ -61,6 +62,17 @@ await wide.waitForSelector(".notice-popup");
 check("未読のお知らせがポップアップで表示される", (await wide.locator(".notice-popup .notice-list li").count()) > 0);
 await wide.locator(".notice-popup .btn").click();
 await wide.waitForSelector("#exam-calendar");
+const kanjiShelf = wide.locator(".book-subject-card", { hasText: "漢字" }).first();
+await kanjiShelf.waitFor();
+const kanjiBookCount = Number((await kanjiShelf.innerText()).match(/(\d+)教材/)?.[1] ?? 0);
+check("教材を選ぶ前は内容一覧を表示しない", await wide.locator(".book-list.shelf .book-row").count() === 0);
+await kanjiShelf.click();
+const kanjiBooks = wide.locator(".book-list.shelf .book-row");
+await kanjiBooks.first().waitFor();
+check("教材は教科を選んでから、その教科の内容を選べる", kanjiBookCount > 0 && await kanjiBooks.count() === kanjiBookCount);
+check("教材一覧の内容に通し番号を出さない", (await wide.locator(".book-list.shelf .book-mark").count()) === 0);
+await wide.getByRole("button", { name: "← 教科を選び直す" }).click();
+check("教材一覧から教科を選び直せる", await wide.locator(".book-subject-card").count() === 4);
 const privateExamDate = await wide.evaluate(() => {
   const date = new Date();
   date.setDate(date.getDate() + 3);
@@ -79,14 +91,20 @@ check("自分用日程をカレンダーから削除できる", (await wide.loca
 
 // ── 数学：何も選ばれていない状態が初期 ──
 await wide.locator(".subject-tile", { hasText: "数学" }).click();
-await wide.waitForSelector("text=分野");
+await wide.waitForSelector("text=単元");
+await wide.locator(".setup-nav").getByRole("button", { name: "問題リスト" }).click();
+await wide.getByRole("dialog", { name: /問題リスト/ }).waitFor();
+await wide.getByRole("button", { name: "閉じる" }).click();
 const start = wide.locator("button", { hasText: /をはじめる|選んでください/ }).last();
 check("数学は初期で何も選ばれず、開始できない", (await start.isDisabled()) && /選んでください/.test(await start.innerText()));
-const groups = wide.locator('[aria-label="分野をまとめて選ぶ"] button');
-check("分野ボタンが4つ（中学・1A・2B・3C）", (await groups.count()) === 4);
+const groups = wide.locator('[aria-label="数学の単元"] button');
+check("単元を短い名前の大きなボタンから選べる", (await groups.count()) === 4 && (await groups.first().innerText()).includes("中学") && (await groups.first().boundingBox()).height >= 70);
+await wide.getByRole("button", { name: "問題の種類を個別に選ぶ" }).click();
+check("問題の種類一覧は縦に広く、短い名称で選べる", (await wide.locator(".math-topic-list .range-grid").evaluate((el) => el.getBoundingClientRect().height)) > 120 && (await wide.locator(".math-topic-list .range-chip").first().innerText()).includes("一次方程式"));
+await wide.getByRole("button", { name: "一覧を閉じる" }).click();
 await wide.screenshot({ path: `${shots}/n02-math-setup.png` });
 await groups.nth(0).click();
-check("中学数学を選ぶと開始できる", !(await start.isDisabled()));
+check("中学を選ぶと開始できる", !(await start.isDisabled()));
 await groups.nth(0).click();
 check("もう一度押すと外れる", await start.isDisabled());
 await groups.nth(1).click();
@@ -135,10 +153,14 @@ console.log("INFO retry-same-prompt observed:", sameAgain);
 // ── 設定：アカウント／ランキング ──
 await wide.goto(BASE + "/devices");
 await wide.waitForSelector("#account-panel");
+await wide.waitForTimeout(300);
 await wide.locator("#nickname").fill("デモ生徒1");
-await wide.getByRole("button", { name: "保存" }).first().click();
-await wide.waitForTimeout(500);
-check("本名と同じニックネームは拒否される", (await wide.locator(".notice", { hasText: "本名" }).count()) >= 1);
+const invalidNicknameRequest = wide.waitForResponse((response) => response.url().endsWith("/api/me") && response.request().method() === "POST");
+await wide.locator("#account-panel").getByRole("button", { name: "保存" }).click();
+const invalidNicknameResponse = await invalidNicknameRequest;
+const invalidNicknameBody = await invalidNicknameResponse.json();
+await wide.getByText(/本名と分かるものは使えません/).waitFor();
+check("本名と同じニックネームは拒否される", invalidNicknameResponse.status() === 400 && invalidNicknameBody.code === "invalid_nickname");
 await wide.locator("#nickname").fill("ほし");
 await wide.getByRole("button", { name: "保存" }).first().click();
 await wide.waitForTimeout(500);
@@ -151,6 +173,31 @@ await wide.locator("#research-consent").click();
 await wide.waitForTimeout(500);
 check("撤回できる", !(await wide.locator("#research-consent").isChecked()) && (await wide.getByText(/不同意：\d{4}-/).count()) === 1);
 await wide.screenshot({ path: `${shots}/n04-account.png`, fullPage: true });
+check("端末管理から音設定を外し、学習設定へ集約する", await wide.getByRole("button", { name: /音 (オン|オフ)/ }).count() === 0);
+check("端末管理にバックアップ操作がある", (await wide.getByRole("button", { name: "バックアップを保存" }).count()) === 1);
+await wide.locator('.icon-btn[aria-label="設定"]:visible').first().click();
+const settingsTabs = await wide.getByRole("tab").allInnerTexts();
+check("設定を学習・回答と画面・音声の2タブに整理する", JSON.stringify(settingsTabs) === JSON.stringify(["学習・回答", "画面・音声"]), settingsTabs.join(" / "));
+check("設定からプリセットをなくす", !(await wide.getByText("プリセット").count()));
+await wide.getByRole("tab", { name: "画面・音声" }).click();
+const correctSound = wide.getByRole("switch", { name: "正解時の音" });
+check("正解音の切り替えを画面・音声設定に置く", await correctSound.count() === 1);
+const soundBefore = await correctSound.getAttribute("aria-checked");
+await correctSound.click();
+await wide.waitForFunction((before) => document.querySelector('[role="switch"][aria-label="正解時の音"]')?.getAttribute("aria-checked") !== before, soundBefore);
+check("画面・音声設定から正解音を切り替えられる", (await correctSound.getAttribute("aria-checked")) !== soundBefore);
+await correctSound.click();
+const speechRate = wide.getByRole("group", { name: "読み上げの速さ" });
+const speechRateLayout = await speechRate.evaluate((group) => {
+  const groupRect = group.getBoundingClientRect();
+  const buttons = Array.from(group.querySelectorAll("button")).map((button) => button.getBoundingClientRect());
+  return {
+    widthDifference: Math.max(...buttons.map((button) => button.width)) - Math.min(...buttons.map((button) => button.width)),
+    rightGap: groupRect.right - buttons.at(-1).right,
+  };
+});
+check("設定の選択肢が横幅いっぱいに均等配置される", speechRateLayout.widthDifference < 2 && speechRateLayout.rightGap < 8, JSON.stringify(speechRateLayout));
+await wide.getByRole("button", { name: "閉じる" }).click();
 
 // ── 自作テスト：絵文字と重複防止 ──
 await wide.goto(BASE + "/my");
@@ -244,8 +291,8 @@ check("既読のお知らせは再ログイン時に自動ポップアップし�
 const phone = await newPage({ width: 390, height: 844 });
 await login(phone, "demo.teacher@example.com");
 await phone.goto(BASE + "/setup?book=math");
-await phone.waitForSelector("text=分野");
-await phone.locator('[aria-label="分野をまとめて選ぶ"] button').first().click();
+await phone.waitForSelector("text=単元");
+await phone.locator('[aria-label="数学の単元"] button').first().click();
 await phone.locator("button", { hasText: "をはじめる" }).last().click();
 await phone.waitForSelector(".prompt");
 const ov = await phone.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));

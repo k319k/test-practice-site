@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AccountInfo, AppData, DeviceInfo, UserInfo } from "../lib/types";
 import { TERMS_BODY } from "./ConsentView";
 import { api } from "../lib/api";
@@ -12,10 +12,11 @@ interface Props {
   data: AppData;
   online: boolean;
   onClearLocal: () => void;
+  onExportBackup: () => void;
+  onImportBackup: (file: File) => void;
+  onResetLearning: () => void;
   onLogout: () => void;
   onLogin: () => void;
-  sound: boolean;
-  onToggleSound: () => void;
 }
 
 interface Claim {
@@ -26,11 +27,12 @@ interface Claim {
   emailMasked: string;
 }
 
-export function DevicesView({ user, account, onAccountChange, onUserPatch, onDeleted, data, online, onClearLocal, onLogout, onLogin, sound, onToggleSound }: Props) {
+export function DevicesView({ user, account, onAccountChange, onUserPatch, onDeleted, data, online, onClearLocal, onExportBackup, onImportBackup, onResetLearning, onLogout, onLogin }: Props) {
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const backupInput = useRef<HTMLInputElement | null>(null);
 
   // 個人メールの登録（10.2 / A5）
   const [email, setEmail] = useState("");
@@ -177,13 +179,7 @@ export function DevicesView({ user, account, onAccountChange, onUserPatch, onDel
           <dt className="muted">中断中のセット</dt>
           <dd style={{ margin: 0 }}>{data.activeSession ? `${data.activeSession.size}問セット（続きから再開できます）` : "なし"}</dd>
           <dt className="muted">端末内データ</dt>
-          <dd style={{ margin: 0 }}>未送信キュー、学習中のセット、設定のみ。成績そのものは保存しません。</dd>
-          <dt className="muted">正解の音</dt>
-          <dd style={{ margin: 0 }}>
-            <button className="btn ghost" onClick={onToggleSound} aria-pressed={sound}>
-              音 {sound ? "オン" : "オフ"}
-            </button>
-          </dd>
+          <dd style={{ margin: 0 }}>未送信の解答、設定、学習履歴を保存します。ログイン中は学習記録の一部がサーバーと同期されます。</dd>
         </dl>
         <div style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap" }}>
           {user ? (
@@ -194,6 +190,36 @@ export function DevicesView({ user, account, onAccountChange, onUserPatch, onDel
           ) : (
             <button className="btn" onClick={onLogin}>ログインして記録を残す</button>
           )}
+        </div>
+      </div>
+
+      <div className="panel" style={{ marginTop: 18 }}>
+        <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
+          <h3>学習データのバックアップ</h3>
+        </div>
+        <p className="small muted" style={{ marginTop: 10 }}>
+          学習設定、進捗、要復習の星を JSON ファイルに保存・復元できます。
+        </p>
+        <div className="data-btns" style={{ marginTop: 12 }}>
+          <button className="btn ghost" onClick={onExportBackup}>バックアップを保存</button>
+          <button className="btn ghost" onClick={() => backupInput.current?.click()}>バックアップを読み込む</button>
+        </div>
+        <input
+          ref={backupInput}
+          type="file"
+          accept="application/json,.json"
+          hidden
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            if (file) onImportBackup(file);
+            event.currentTarget.value = "";
+          }}
+        />
+        <div className="sheet-group" style={{ marginTop: 18 }}>
+          <span className="label">学習履歴</span>
+          <button className="sheet-link danger" onClick={onResetLearning}>
+            学習履歴をリセット（進捗と要復習の星）
+          </button>
         </div>
       </div>
 

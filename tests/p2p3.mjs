@@ -22,6 +22,7 @@ await page.clock.install();
 await page.goto(BASE, { waitUntil: "networkidle" });
 
 // ── F5: 期限を入れると、その日の新規枠と残り日数が出る ──
+await page.locator(".book-subject-card", { hasText: "漢字" }).first().click();
 await page.locator(".book-row").first().click();
 await page.waitForSelector("#exam-deadline");
 const deadline = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
@@ -67,6 +68,7 @@ await page.evaluate(() => {
   localStorage.setItem("tps:v1", JSON.stringify(raw));
 });
 await page.reload({ waitUntil: "networkidle" });
+await page.locator(".book-subject-card", { hasText: "漢字" }).first().click();
 await page.locator(".book-row").first().click();
 await page.waitForSelector(".setup-main");
 await page.getByRole("button", { name: "タイマー学習" }).click();

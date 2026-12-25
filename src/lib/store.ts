@@ -1,4 +1,4 @@
-import { AppData, AnswerEvent, DailyLog, ProgressEntry, ServerDaily, SettingsPreset, StoredSession, StudySettings } from "./types";
+import { AppData, AnswerEvent, DailyLog, ProgressEntry, ServerDaily, StoredSession, StudySettings } from "./types";
 
 const KEY = "tps:v1";
 
@@ -23,35 +23,6 @@ export const DEFAULT_SETTINGS: StudySettings = {
   canvasPosition: "auto",
 };
 
-/** 参照実装（index.html.txt）にあった初期プリセットを、この画面の設定に合わせたもの */
-export const DEFAULT_PRESETS: SettingsPreset[] = [
-  {
-    id: "preset_kanji_normal",
-    name: "漢字ノーマル",
-    settings: { ...DEFAULT_SETTINGS, showCanvas: false, speakButton: true, keyboardSpeak: true, typedEnabled: false },
-  },
-  {
-    id: "preset_kanji_write",
-    name: "漢字手書き",
-    settings: { ...DEFAULT_SETTINGS, showCanvas: true, speakButton: true, keyboardSpeak: true, typedEnabled: false },
-  },
-  {
-    id: "preset_english_normal",
-    name: "英単語ノーマル",
-    settings: { ...DEFAULT_SETTINGS, showCanvas: false, speakButton: true, keyboardSpeak: true, typedEnabled: true },
-  },
-  {
-    id: "preset_english_write",
-    name: "英単語手書き",
-    settings: { ...DEFAULT_SETTINGS, showCanvas: true, speakButton: true, keyboardSpeak: true, typedEnabled: false },
-  },
-  {
-    id: "preset_english_listen",
-    name: "英単語聞き取り",
-    settings: { ...DEFAULT_SETTINGS, showCanvas: false, speakButton: true, keyboardSpeak: true, typedEnabled: true, dictation: true, aSize: 1 },
-  },
-];
-
 const emptyData = (): AppData => ({
   guestId: crypto.randomUUID(),
   userId: null,
@@ -62,7 +33,6 @@ const emptyData = (): AppData => ({
   activeSession: null,
   settings: { ...DEFAULT_SETTINGS },
   stars: {},
-  presets: DEFAULT_PRESETS.map((p) => ({ ...p, settings: { ...p.settings } })),
   lastBookId: null,
   deadlinePlans: {},
 });
@@ -71,14 +41,14 @@ export function loadData(): AppData {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return emptyData();
-    const parsed = JSON.parse(raw) as Partial<AppData>;
+    const parsed = JSON.parse(raw) as Partial<AppData> & { presets?: unknown };
+    delete parsed.presets;
     return {
       ...emptyData(),
       ...parsed,
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
       deadlinePlans: parsed.deadlinePlans ?? {},
       stars: parsed.stars ?? {},
-      presets: Array.isArray(parsed.presets) && parsed.presets.length > 0 ? parsed.presets : emptyData().presets,
     };
   } catch {
     return emptyData();

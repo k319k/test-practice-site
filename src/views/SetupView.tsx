@@ -7,6 +7,7 @@ import { MATH_GROUPS, parseGen } from "../engine/math";
 interface Props {
   book: Book | null;
   data: AppData;
+  onOpenQuestionList: () => void;
   /** itemIds を渡すと、その項目だけから出題する（範囲・苦手） */
   onStart: (
     bookId: string,
@@ -21,8 +22,10 @@ interface Props {
 }
 
 const SIZES = [5, 10, 20];
+const MATH_GROUP_LABELS: Record<string, string> = { chu: "中学", "1a": "1A", "2b": "2B", "3c": "3C" };
+const shortMathName = (name: string) => name.replace(/\s*[（(].*$/, "").trim() || name;
 
-export function SetupView({ book, data, onStart, onBack }: Props) {
+export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: Props) {
   const [size, setSize] = useState(10);
   const [dir, setDir] = useState<Direction>(data.settings.dir);
   const [typed, setTyped] = useState(data.settings.typedEnabled);
@@ -180,7 +183,10 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
     <div className={`page page-narrow setup-page${rangeOpen ? " range-open" : ""}`}>
       <div className="setup-layout">
         <div className="setup-main">
-          <button className="btn-link small" onClick={onBack}>← ホーム</button>
+          <div className="setup-nav">
+            <button className="btn-link small" onClick={onBack}>← ホーム</button>
+            <button className="btn-link small" onClick={onOpenQuestionList}>問題リスト</button>
+          </div>
           <div className="kicker" style={{ marginTop: 14 }}>セット設定</div>
           <h1>{book.title}</h1>
           <p className="lede">
@@ -232,36 +238,43 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
 
             {isMath ? (
               <div className="field">
-                <span className="label">分野</span>
-                <div className="seg" role="group" aria-label="分野をまとめて選ぶ" style={{ marginBottom: 10 }}>
+                <span className="label">単元</span>
+                <div className="math-unit-grid" role="group" aria-label="数学の単元">
                   {MATH_GROUPS.filter((g) => groupState(g.id).nos.length > 0).map((g) => {
                     const st = groupState(g.id);
                     return (
-                      <button key={g.id} aria-pressed={st.state === "all"} data-state={st.state} onClick={() => toggleMathGroup(g.id)}>
-                        {g.name}
-                        <span className="num" style={{ marginLeft: 4, opacity: 0.75 }}>{st.on}/{st.nos.length}</span>
+                      <button
+                        key={g.id}
+                        className="math-unit-option"
+                        aria-label={`${MATH_GROUP_LABELS[g.id] ?? g.name}: ${st.on}/${st.nos.length}種類を選択`}
+                        aria-pressed={st.state === "all"}
+                        data-state={st.state}
+                        onClick={() => toggleMathGroup(g.id)}
+                      >
+                        <span className="math-unit-option-name">{MATH_GROUP_LABELS[g.id] ?? g.name}</span>
+                        <span className="math-unit-option-count">{st.on}/{st.nos.length}種類</span>
                       </button>
                     );
                   })}
                 </div>
                 <div className="range-head">
                   <button className="btn-link small" aria-expanded={mathListOpen} onClick={() => setMathListOpen((v) => !v)}>
-                    {mathListOpen ? "種類の一覧を閉じる" : "種類を個別に選ぶ"}
+                    {mathListOpen ? "一覧を閉じる" : "問題の種類を個別に選ぶ"}
                   </button>
                   <button className="btn-link small" onClick={() => setMathSel(new Set())} disabled={mathSel.size === 0}>
                     選択をすべて外す
                   </button>
                 </div>
                 <span className="tiny muted">
-                  {mathSel.size === 0 ? "分野か種類を選ぶと、はじめられます（初期は何も選ばれていません）" : `${mathSel.size}種類を選択中`}
+                  {mathSel.size === 0 ? "単元を選ぶと、はじめられます" : `${mathSel.size}種類を選択中`}
                 </span>
                 {mathListOpen && (
-                  <div className="range-wrap">
+                  <div className="range-wrap math-topic-list">
                     <div className="range-grid" role="group" aria-label="数学の種類">
                       {mathTpls.map((t) => (
                         <button key={t.no} className="range-chip" aria-pressed={mathSel.has(t.no)} onClick={() => toggleMathOne(t.no)}>
-                          <span>{t.name}</span>
-                          <span className="c">{t.groups.map((gid) => MATH_GROUPS.find((g) => g.id === gid)?.name ?? gid).join("・")}</span>
+                          <span>{shortMathName(t.name)}</span>
+                          <span className="c">{t.groups.map((gid) => MATH_GROUP_LABELS[gid] ?? gid).join("・")}</span>
                         </button>
                       ))}
                     </div>
@@ -393,7 +406,7 @@ export function SetupView({ book, data, onStart, onBack }: Props) {
                     ? "タイマー学習をはじめる"
                     : `${size}問をはじめる`
                   : isMath
-                    ? "分野か種類を選んでください"
+                    ? "単元を選んでください"
                     : "選んだ範囲に問題がありません"}
               </button>
             </div>

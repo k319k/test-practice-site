@@ -20,7 +20,7 @@ page.on("pageerror", (e) => errors.push(e.message));
 const path = () => new URL(page.url()).pathname;
 
 await page.goto(BASE, { waitUntil: "networkidle" });
-await page.waitForSelector(".book-row");
+await page.waitForSelector(".book-subject-card");
 check("home URL is /", path() === "/", page.url());
 
 // PC の左バー
@@ -39,10 +39,11 @@ await page.waitForSelector(".bar-chart");
 check("record opens at /progress", path() === "/progress", page.url());
 check("tab title is 記録", (await page.title()).startsWith("記録"), await page.title());
 await page.goBack();
-await page.waitForSelector(".book-row");
+await page.waitForSelector(".book-subject-card");
 check("back returns to /", path() === "/", page.url());
 
 // 教材の設定は URL に載り、再読み込みでも同じ画面
+await page.locator(".book-subject-card", { hasText: "漢字" }).first().click();
 await page.locator(".book-row").first().click();
 await page.waitForSelector(".seg");
 const setupPath = path() + new URL(page.url()).search;
@@ -69,6 +70,7 @@ check("quiz without state goes home", path() === "/", page.url());
 
 // 未ログインの 401 でオフラインにしない（2026-12-12 に直した不具合）
 await page.goto(BASE, { waitUntil: "networkidle" });
+await page.locator(".book-subject-card", { hasText: "漢字" }).first().click();
 await page.locator(".book-row").first().click();
 await page.getByRole("button", { name: "5問" }).click();
 await page.getByRole("button", { name: "5問をはじめる" }).click();
