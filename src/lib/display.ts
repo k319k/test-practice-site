@@ -5,15 +5,16 @@ export function displayName(user: { nickname?: string | null } | null | undefine
 }
 
 /**
- * 学年・組の表示。名簿や端末によって klass が "1" のことも "3-1" のこともあるので、
- * どちらでも「3-1」の形にそろえる（"3-3-1" にしない）。
+ * 学年・組の表示。組は 1, 2, 3, 4 の番号で表す（「3-1」は組番号ではない）。
+ * 古いデータに "3-1" のような学年付きの値が残っていても、組番号だけを取り出して
+ * 「3年1組」の形にする。
  */
 export function formatClass(grade: string | null | undefined, klass: string | null | undefined): string {
   const g = (grade ?? "").normalize("NFKC").trim().replace(/年$/, "");
-  const k = (klass ?? "").normalize("NFKC").trim();
+  const k = (klass ?? "").normalize("NFKC").trim().replace(/組$/, "");
   if (!k) return g ? `${g}年` : "";
   const combined = k.match(/^(\d+)\s*(?:年|[-‐‑–—−－ー/／.．の])\s*(\d+)$/);
-  if (combined) return `${Number(combined[1])}-${Number(combined[2])}`;
-  if (/^\d+$/.test(k)) return g ? `${Number(g)}-${Number(k)}` : `${Number(k)}組`;
+  const num = combined ? String(Number(combined[2])) : /^\d+$/.test(k) ? String(Number(k)) : null;
+  if (num) return g ? `${Number(g)}年${num}組` : `${num}組`;
   return g ? `${g}年${k}` : k;
 }

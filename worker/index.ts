@@ -1,7 +1,7 @@
 import { applyAnswer, clampAnswerMs, computeWeight, emptyState, timeSuspicious } from "../src/engine/scoring";
 import type { ItemState, QuestionMode } from "../src/engine/types";
 import { diffBook, makeDistractors, summarizeDiff, validateImportBook, type ExistingItem } from "./import";
-import { canTouchClaim, matchesRosterIdentity } from "./claims";
+import { canTouchClaim, classNumber, matchesRosterIdentity, normalizeGrade } from "./claims";
 import { assertSafeTables, retentionPlan } from "./retention";
 import { decideRosterLink } from "./roster";
 import { deviceNameFromUA } from "./device";
@@ -398,10 +398,10 @@ function scopeTargetFor(scope: MyTestScope, user: SessionUser["user"]): { ok: tr
   if (scope === "self") return { ok: true, target: null };
   if (scope === "class") {
     if (!user.klass) return { ok: false, message: "クラスが登録されていないため、クラスには公開できません" };
-    return { ok: true, target: user.klass };
+    return { ok: true, target: classNumber(user.klass, user.grade) ?? user.klass };
   }
   if (!user.grade) return { ok: false, message: "学年が登録されていないため、学年には公開できません" };
-  return { ok: true, target: user.grade };
+  return { ok: true, target: normalizeGrade(user.grade) ?? user.grade };
 }
 
 /** 自分または公開範囲内（クラス・学年）の自作テストか */
@@ -411,8 +411,12 @@ function canViewMyTest(
 ): boolean {
   if (user.role === "guest") return false;
   if (String(row.owner_id ?? "") === user.id) return true;
-  if (row.scope === "class" && user.klass && row.scope_target === user.klass) return true;
-  if (row.scope === "grade" && user.grade && row.scope_target === user.grade) return true;
+  if (row.scope === "class" && user.klass) {
+    const mine = classNumber(user.klass, user.grade);
+    const target = classNumber(String(row.scope_target ?? ""), user.grade);
+    if (mine !== null && target !== null && mine === target) return true;
+  }
+  if (row.scope === "grade" && user.grade && normalizeGrade(String(row.scope_target ?? "")) === normalizeGrade(user.grade)) return true;
   return false;
 }
 
@@ -1414,8 +1418,11 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     // 照合できても「仮」のまま作る。Chromebook で本人が選ぶまで記録を統合しない（10.3）。
     const userId = uuid();
     const name = familyName;
+    // 組は 1〜4 の番号で保存する（名簿が "3-1" 形式でも組番号だけにする）。
+    const rosterGrade = normalizeGrade(roster.grade) ?? roster.grade;
+    const rosterClass = classNumber(roster.klass, rosterGrade) ?? roster.klass;
     await env.DB.prepare("INSERT INTO users (id, status, grade, klass, name, role, rank_opt_in) VALUES (?,?,?,?,?,?,0)")
-      .bind(userId, "provisional", roster.grade, roster.klass, name, "student")
+      .bind(userId, "provisional", rosterGrade, rosterClass, name, "student")
       .run();
     const code = sixDigits();
     await env.DB.prepare("INSERT INTO email_auth (id, user_id, email_enc, email_hash, status, code_hash, expires_at, last_sent_at) VALUES (?,?,?,?,?,?,?,?)")
