@@ -33,7 +33,7 @@ import { ConsentView } from "./views/ConsentView";
 import { MyTestsView, type MySaveResult, type MyTestDraft } from "./views/MyTestsView";
 import { loadMyTests, MyTest, saveMyTests, toBook } from "./lib/myTests";
 import { RankingView } from "./views/RankingView";
-import { IconChart, IconDevices, IconHome, IconSettings, IconStar, IconTrophy, IconUser, IconX } from "./components/Icons";
+import { IconChart, IconDevices, IconHome, IconMenu, IconSettings, IconStar, IconTrophy, IconUser, IconX } from "./components/Icons";
 import { parsePath, routePath, routeTitle, type Route } from "./lib/routes";
 import { displayName } from "./lib/display";
 export type { Route, RouteName } from "./lib/routes";
@@ -61,6 +61,7 @@ export function App() {
     typeof window === "undefined" ? { name: "home" } : parsePath(window.location.pathname, window.location.search),
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"study" | "display">("study");
   const [timerSubject, setTimerSubject] = useState<Subject>("kanji");
   const [listOpen, setListOpen] = useState(false);
@@ -811,7 +812,7 @@ export function App() {
     setNoticePopupOpen(true);
     markNoticesRead(unread.map((notice) => notice.id));
   }, [bootstrapReady, markNoticesRead, needConsent, notices, route.name]);
-  // 行き先は1つの配列にまとめる。PC はヘッダー下のナビ、スマホは下タブが同じ配列を描く
+  // 行き先は1つの配列にまとめる。PC は左バー、1024px 未満はハンバーガーメニューが同じ配列を描く
   const links = useMemo(
     () => [
       { id: "home" as const, label: "ホーム", icon: <IconHome size={18} /> },
@@ -927,24 +928,19 @@ export function App() {
 
   return (
     <div className={`app${route.name === "quiz" ? " app-quiz" : ""}`}>
-      {/* ヘッダーは1段。タイトル・行き先・アカウント・設定を同じ行に置き、
-          2段目のタブ行を作らない（縦の余白を本文に返す）。スマホは下タブが行き先を持つ */}
+      {/* ヘッダーは1段。1024px 未満は左のハンバーガーからメニューを開き、
+          行き先・設定・端末の状態は引き出しにまとめる。PC は左のバーが同じ役割を持つ */}
       <header className="topbar">
         <div className="topbar-head">
+          <button
+            className="menu-btn"
+            aria-label="メニュー"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(true)}
+          >
+            <IconMenu />
+          </button>
           <h1 className="app-title">テスト等練習サイト</h1>
-          <nav className="desknav" aria-label="主要メニュー">
-            {links.map((n) => (
-              <button
-                key={n.id}
-                className="desknav-link"
-                aria-current={route.name === n.id ? "page" : undefined}
-                onClick={() => navigate({ name: n.id })}
-              >
-                <span className="desknav-ico" aria-hidden>{n.icon}</span>
-                <span>{n.label}</span>
-              </button>
-            ))}
-          </nav>
           <div className="topbar-end">
             {data.queue.length > 0 && (
               <span className="sync-pending" role="status" title="端末に保存済みです。つながると自動で送ります">
@@ -966,22 +962,96 @@ export function App() {
                 <span>ログイン</span>
               </button>
             )}
-            <button
-              className="icon-btn"
-              aria-label="設定"
-              aria-current={settingsOpen ? "page" : undefined}
-              title="設定"
-              onClick={() => setSettingsOpen(true)}
-            >
-              <IconSettings />
-            </button>
           </div>
         </div>
       </header>
 
+      {/* ハンバーガーメニューの引き出し（1024px 未満）。行き先・設定・アカウント・端末の状態を1か所にまとめる */}
+      <Dialog open={menuOpen} onOpenChange={setMenuOpen}>
+        <DialogContent
+          className="menu-drawer"
+          overlayClassName="menu-backdrop"
+          showCloseButton={false}
+          aria-label="メニュー"
+          aria-describedby={undefined}
+        >
+          <div className="menu-drawer-head">
+            <DialogTitle className="app-title">テスト等練習サイト</DialogTitle>
+            <button className="icon-btn" aria-label="メニューを閉じる" onClick={() => setMenuOpen(false)}>
+              <IconX />
+            </button>
+          </div>
+          <nav className="menu-drawer-nav" aria-label="主要メニュー">
+            {links.map((n) => (
+              <button
+                key={n.id}
+                className="menu-link"
+                aria-current={isCurrent(n.id) ? "page" : undefined}
+                onClick={() => {
+                  setMenuOpen(false);
+                  navigate({ name: n.id });
+                }}
+              >
+                <span className="menu-link-ico" aria-hidden>{n.icon}</span>
+                <span>{n.label}</span>
+              </button>
+            ))}
+          </nav>
+          <div className="menu-drawer-foot">
+            <span
+              className={`sidenav-status ${data.queue.length > 0 ? "has-queue" : ""}`}
+              role="status"
+              data-online={online ? "true" : "false"}
+              title={data.queue.length > 0 ? "端末に保存済みです。つながると自動で送ります" : undefined}
+            >
+              {data.queue.length > 0
+                ? `同期待ち ${data.queue.length}件（自動保存済み）`
+                : online
+                  ? "オンライン"
+                  : "オフライン（自動で送信します）"}
+            </span>
+            {me ? (
+              <button
+                className="menu-account"
+                title="アカウントと端末"
+                onClick={() => {
+                  setMenuOpen(false);
+                  navigate({ name: "devices" });
+                }}
+              >
+                <IconUser size={16} />
+                <span>{displayName(me)}<span className="topbar-user-suffix"> さん</span></span>
+              </button>
+            ) : (
+              <button
+                className="menu-account menu-login"
+                onClick={() => {
+                  setMenuOpen(false);
+                  navigate({ name: "login" });
+                }}
+              >
+                <IconUser size={16} />
+                <span>ログイン</span>
+              </button>
+            )}
+            <button
+              className="menu-account"
+              aria-label="設定"
+              onClick={() => {
+                setMenuOpen(false);
+                setSettingsOpen(true);
+              }}
+            >
+              <IconSettings size={18} />
+              <span>設定</span>
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {/* PC（1024px 以上）はヘッダーを左のバーへ移す。タイトル・行き先・アカウント・設定を
           すべてバーの中に置き、ヘッダーはその幅では隠す（styles.css）。
-          スマホの下タブ・タブレットのヘッダーと同じ配列を描く */}
+          1024px 未満のハンバーガーメニューと同じ配列を描く */}
       <aside className="sidenav" aria-label="メニュー">
         <div className="sidenav-inner">
           <span className="sidenav-title">テスト等練習サイト</span>
@@ -1250,27 +1320,7 @@ export function App() {
         </span>
       </footer>
 
-      {/* スマホだけの下タブ。参照には無いが、ヘッダーからタブを外したぶんの行き先をここに置く。
-          学習中は出さない（判定帯の「次へ」と重なって押せなくなる） */}
-      <nav className="tabbar" aria-label="主要メニュー" hidden={route.name === "quiz"}>
-        {links.filter((n) => n.id !== "teacher").map((n) => (
-          <button
-            key={n.id}
-            className="tab"
-            aria-current={isCurrent(n.id) ? "page" : undefined}
-            onClick={() => navigate({ name: n.id })}
-          >
-            {n.icon}
-            <span>{n.label}</span>
-          </button>
-        ))}
-        <button className="tab" aria-current={settingsOpen ? "page" : undefined} onClick={() => setSettingsOpen(true)}>
-          <IconSettings />
-          <span>設定</span>
-        </button>
-      </nav>
-
-      {/* 設定シート。参照は右上の歯車から開くモーダル。ここも同じ形にする。
+      {/* 設定シート。ヘッダー（幅が狭いときはメニューの中）の歯車から開くモーダル。ここも同じ形にする。
           開閉・Esc・背景クリック・フォーカス戻しは shadcn の Dialog（Radix）に任せる */}
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
         <DialogContent
