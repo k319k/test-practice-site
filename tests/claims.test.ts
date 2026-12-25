@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canTouchClaim, inRanking, matchesRosterIdentity, sameFamilyName } from "../worker/claims";
+import { canTouchClaim, classNumber, inRanking, matchesRosterIdentity, sameFamilyName } from "../worker/claims";
 
 /**
  * 設計書 10.3 / T-S16: 仮アカウントの可視範囲と「自分です」の判定。
@@ -83,6 +83,12 @@ describe("個人端末の仮登録名簿照合（10.3）", () => {
   });
   it("同学年・同じ組番号なら、組の表記が違っても仮アカウントを触れる", () => {
     expect(canTouchClaim({ grade: "3", klass: "1", name: "佐藤太郎" }, { grade: "3", klass: "3-1", name: "佐藤" })).toBe(true);
+  });
+  it("保存する組は 1〜4 の番号だけにする", () => {
+    expect(classNumber("3-1", "3")).toBe("1");
+    expect(classNumber("1", "3")).toBe("1");
+    expect(classNumber("3年4組", "3")).toBe("4");
+    expect(classNumber("4", "3")).toBe("4");
   });
 });
 

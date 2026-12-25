@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { BookItem, UserInfo } from "../lib/types";
+import { formatClass } from "../lib/display";
 import { checkMyTest, EMOJI_PALETTE, emojiKey, emojiUsedBy, firstEmoji, MAX_ITEMS, MyScope, MyTest, parseMyText, SCOPE_LABEL } from "../lib/myTests";
 
 export type MySaveResult = { ok: true } | { ok: false; message: string };
@@ -224,7 +225,7 @@ export function MyTestsView({ tests, user, onSave, onDelete, onStart, toast }: P
                 {(
                   [
                     { value: "self" as const, label: "自分のみ", disabled: false },
-                    { value: "class" as const, label: user.klass ? `クラスに公開（${user.klass}）` : "クラスに公開（クラス未登録）", disabled: !user.klass },
+                    { value: "class" as const, label: user.klass ? `クラスに公開（${formatClass(user.grade, user.klass)}）` : "クラスに公開（クラス未登録）", disabled: !user.klass },
                     { value: "grade" as const, label: user.grade ? `学年に公開（${user.grade}）` : "学年に公開（学年未登録）", disabled: !user.grade },
                   ]
                 ).map((opt) => (

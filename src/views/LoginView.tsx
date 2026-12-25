@@ -127,11 +127,11 @@ export function LoginView({ onSuccess, onGuest }: Props) {
               </label>
               <label className="grow">
                 <span className="label">組</span>
-                <input className="input" value={claim.klass} onChange={(e) => setClaim({ ...claim, klass: e.target.value })} placeholder="例: 1（3-1でも可）" />
+                <input className="input" value={claim.klass} onChange={(e) => setClaim({ ...claim, klass: e.target.value })} placeholder="例: 1" />
               </label>
               <label className="grow">
                 <span className="label">番号</span>
-                <input className="input" value={claim.schoolNo} onChange={(e) => setClaim({ ...claim, schoolNo: e.target.value })} placeholder="例: 9（109でも可）" />
+                <input className="input" value={claim.schoolNo} onChange={(e) => setClaim({ ...claim, schoolNo: e.target.value })} placeholder="例: 9" />
               </label>
               <label className="grow">
                 <span className="label">姓</span>
