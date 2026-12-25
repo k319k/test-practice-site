@@ -237,54 +237,57 @@ a { color: var(--ai); text-underline-offset: 3px; }
 .icon-btn:hover { background: var(--paper-2); color: var(--ink); }
 .icon-btn[aria-current="page"] { color: var(--blue-ink); background: var(--blue-pale); }
 
-/* ── スマホの下タブ ───────────────────────── */
-/* 参照には無い。ヘッダーからタブを外したので、行き先を指で届く所に置く */
-.tabbar {
-  display: none;
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-  background: var(--topbar);
-  backdrop-filter: blur(8px);
-  border-top: 1px solid var(--rule);
+/* ── ハンバーガーメニュー（1024px 未満）──────── */
+.menu-btn {
+  display: grid; place-items: center; flex: none;
+  width: 44px; height: 44px; margin-left: -8px; padding: 0;
+  border: 0; border-radius: var(--radius); background: none; color: var(--ink-soft);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.menu-btn:hover { background: var(--paper-2); color: var(--ink); }
+.menu-backdrop {
+  position: fixed; inset: 0; z-index: 40;
+  background: rgba(2, 6, 23, 0.55);
+}
+.menu-drawer {
+  position: fixed; top: 0; bottom: 0; left: 0; z-index: 50;
+  width: min(320px, 86vw); height: 100dvh;
+  display: flex; flex-direction: column;
+  background: var(--card); border-right: 1px solid var(--rule);
+  box-shadow: 12px 0 32px -16px rgba(0, 0, 0, 0.5);
   padding-bottom: env(safe-area-inset-bottom, 0px);
+  animation: menu-in 0.18s ease-out;
 }
-/* hidden 属性で消すとき、display:flex を打ち消す */
-.tabbar[hidden] { display: none !important; }
-.tab {
-  flex: 1 1 0; min-width: 0;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  min-height: 56px; padding: 6px 2px; border: 0; background: none;
-  color: var(--ink-faint); font-size: 10.5px; font-weight: 700; line-height: 1.2;
+@keyframes menu-in { from { transform: translateX(-16px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+.menu-drawer-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 64px; padding: 8px 10px 8px 20px;
+  border-bottom: 1px solid var(--rule);
 }
-.tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tab[aria-current="page"] { color: var(--blue-ink); }
-
-/* ── PC のナビ ─────────────────────────────── */
-/* スマホは下タブ、タブレット以上はこの行。同じ配列を描く。
-   幅が足りないとき（760px 未満）だけタイトルの下の2段目に回す。
-   高さ44px は確保する（DESIGN.md §8-2） */
-.desknav { display: none; }
-@media (min-width: 561px) {
-  .topbar-head { flex-wrap: wrap; }
-  .desknav {
-    display: flex; align-items: center; gap: 2px; order: 3; flex: 1 0 100%;
-    margin: 0 -8px 2px;
-  }
-  .desknav-link {
-    display: inline-flex; align-items: center; gap: 7px;
-    min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--radius);
-    background: none; color: var(--ink-faint); font-size: 14px; font-weight: 700;
-    transition: background 0.12s ease, color 0.12s ease;
-  }
-  .desknav-ico { display: inline-flex; }
-  .desknav-link:hover { background: var(--paper-2); color: var(--ink); }
-  .desknav-link[aria-current="page"] { background: var(--blue-pale); color: var(--blue-ink); }
+.menu-drawer-nav { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; overflow-y: auto; }
+.menu-link {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 12px;
+  border: 0; border-radius: var(--radius); background: none; color: var(--ink-soft);
+  font-size: 14px; font-weight: 700; text-align: left;
+  transition: background 0.12s ease, color 0.12s ease;
 }
-/* 余裕のある幅では1段に戻す。行き先は右寄せで、本文の幅と揃える */
-@media (min-width: 800px) {
-  .topbar-head { flex-wrap: nowrap; }
-  .desknav { order: 0; flex: 0 1 auto; margin: 0 0 0 auto; }
-  .desknav-link { padding: 0 11px; font-size: 13.5px; }
+.menu-link-ico { display: inline-flex; }
+.menu-link:hover { background: var(--paper-2); color: var(--ink); }
+.menu-link[aria-current="page"] { background: var(--blue-pale); color: var(--blue-ink); }
+.menu-drawer-foot {
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  margin-top: auto; padding: 12px 14px 10px; border-top: 1px solid var(--rule);
 }
+.menu-account {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--radius);
+  background: none; color: var(--ink-soft); font-size: 13px; font-weight: 700; text-align: left;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.menu-account > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-account:hover { background: var(--paper-2); color: var(--ink); }
+.menu-login { border: 1.5px solid var(--blue); background: transparent; color: var(--blue-ink); }
+.menu-login:hover { background: var(--blue-pale); color: var(--blue-ink); }
 
 /* ── PC の左バー（1024px 以上）──────────────── */
 /* ヘッダーを左の縦バーへ移す（タイトル・行き先・アカウント・設定）。
@@ -293,7 +296,6 @@ a { color: var(--ai); text-underline-offset: 3px; }
 .sidenav { display: none; }
 @media (min-width: 1024px) {
   .topbar { display: none; }
-  .desknav { display: none; }
   .app {
     display: grid;
     grid-template-columns: 240px minmax(0, 1fr);
@@ -452,16 +454,7 @@ a { color: var(--ai); text-underline-offset: 3px; }
 .switch[aria-checked="true"] { background: var(--blue); border-color: var(--blue); }
 .switch[aria-checked="true"] .knob { transform: translateX(22px); background: #fff; }
 
-/* 560px 以下は下タブを出し、その高さぶん本文に余白を足す */
-@media (max-width: 560px) {
-  .tabbar { display: flex; }
-  .app > main { padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
-  /* 下タブと二重にならないよう、狭い画面ではフッターを出さない。
-     .footer の display:flex は後ろで定義されるので、要素指定で勝たせる */
-  .app > .footer { display: none; }
-}
-
-/* transform を使うと position:fixed の基準がページ全体に変わり、下タブ上の
+/* transform を使うと position:fixed の基準がページ全体に変わり、
    開始ボタンがずれる（実測）。画面遷移は透明度だけで軽く見せる */
 .page { width: 100%; padding: 20px 20px 40px; animation: page-in 0.2s ease-out both; }
 @keyframes page-in { from { opacity: 0; } to { opacity: 1; } }
@@ -649,9 +642,7 @@ h3 { font-size: 16px; }
   .setup-page { padding-bottom: 104px; }
 }
 @media (max-width: 560px) {
-  /* 下タブ（56px）の上に置く。タブと重ならないよう少し離す */
-  .setup-foot-inline { bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
-  .setup-page { padding-bottom: 156px; }
+  .setup-page { padding-bottom: 104px; }
 }
 
 /* ── 設定の入力部品 ─────────────────────── */
@@ -777,8 +768,6 @@ h3 { font-size: 16px; }
   .app-title { font-size: 13.5px; }
   .topbar-icons { gap: 0; }
   .topbar-login { padding: 0 8px; gap: 4px; }
-  /* 200% 拡大（195px）でも下タブ5つが入るよう、字を詰める（44px は割らない） */
-  .tab { font-size: 9.5px; padding: 6px 0; }
 }
 .choice {
   position: relative; display: flex; align-items: center; gap: 12px;
