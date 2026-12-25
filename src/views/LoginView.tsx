@@ -25,6 +25,10 @@ export function LoginView({ onSuccess, onGuest }: Props) {
       setErr("メールアドレスの形が正しくありません。");
       return;
     }
+    if (tab === "new" && (!claim.grade.trim() || !claim.klass || !claim.schoolNo.trim() || !claim.familyName.trim())) {
+      setErr("学年・組・番号・姓を入力してください。");
+      return;
+    }
     if (tab === "new" && email !== email2) {
       setErr("メールアドレスが一致しません。");
       return;
@@ -127,7 +131,10 @@ export function LoginView({ onSuccess, onGuest }: Props) {
               </label>
               <label className="grow">
                 <span className="label">組</span>
-                <input className="input" value={claim.klass} onChange={(e) => setClaim({ ...claim, klass: e.target.value })} placeholder="例: 1" />
+                <select className="input" value={claim.klass} onChange={(e) => setClaim({ ...claim, klass: e.target.value })}>
+                  <option value="">選択</option>
+                  {["1", "2", "3", "4"].map((k) => <option key={k} value={k}>{k}組</option>)}
+                </select>
               </label>
               <label className="grow">
                 <span className="label">番号</span>
