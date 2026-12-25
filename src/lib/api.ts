@@ -48,7 +48,7 @@ export class ApiError extends Error {
 interface AppsScriptRunner {
   withSuccessHandler(handler: (value: unknown) => void): AppsScriptRunner;
   withFailureHandler(handler: (error: unknown) => void): AppsScriptRunner;
-  getSchoolIdentityToken(): void;
+  call(path: string, request: { method: string; body: string | null; headers: Record<string, string> }): void;
 }
 
 declare global {
@@ -65,53 +65,9 @@ let csrf: string | null = null;
 /** ログイン済み（CSRFトークン取得済み）か。起動直後の送信を避けるために使う */
 export const hasSession = () => csrf !== null;
 
-/** HtmlService の中継がある場合だけ、学校アカウントのIDトークンを取得する */
-export function getSchoolIdentityToken(): Promise<string | null> {
-  const runner = typeof window === "undefined" ? undefined : window.google?.script?.run;
-  if (runner) {
-    return new Promise((resolve, reject) => {
-      runner
-        .withSuccessHandler((value) => resolve(typeof value === "string" && value.length > 0 ? value : null))
-        .withFailureHandler(() => reject(new Error("学校アカウントを確認できませんでした")))
-        .getSchoolIdentityToken();
-    });
-  }
-  if (typeof window === "undefined") return Promise.resolve(null);
-  const allowedOrigins = new Set(["https://script.google.com", "https://script.googleusercontent.com"]);
-  const parentOrigin = document.referrer ? new URL(document.referrer).origin : null;
-  const isChromebook = typeof navigator !== "undefined" && /\bCrOS\b/.test(navigator.userAgent);
-  if (window.parent === window || (!isChromebook && (!parentOrigin || !allowedOrigins.has(parentOrigin)))) {
-    if (isChromebook) {
-      return Promise.reject(new Error("Chromebookの学校アカウント連携が未設定です。管理者に確認してください"));
-    }
-    return Promise.resolve(null);
-  }
-  return new Promise((resolve, reject) => {
-    const finish = (fn: () => void) => {
-      window.clearTimeout(timeout);
-      window.removeEventListener("message", receiveToken);
-      fn();
-    };
-    const receiveToken = (event: MessageEvent<unknown>) => {
-      if (event.source !== window.parent || !allowedOrigins.has(event.origin)) return;
-      const data = event.data as { type?: unknown; token?: unknown } | null;
-      if (data?.type !== "school-identity-token") return;
-      const token = data.token;
-      if (typeof token === "string" && token.length > 0) {
-        finish(() => resolve(token));
-      } else {
-        finish(() => reject(new Error("学校アカウントを確認できませんでした")));
-      }
-    };
-    const timeout = window.setTimeout(() => {
-      finish(() => reject(new Error("学校アカウントの自動ログイン中継が応答しません")));
-    }, 12_000);
-    window.addEventListener("message", receiveToken);
-    const requestOrigins = parentOrigin && allowedOrigins.has(parentOrigin) ? [parentOrigin] : [...allowedOrigins];
-    for (const origin of requestOrigins) {
-      window.parent.postMessage({ type: "school-identity-token-request" }, origin);
-    }
-  });
+/** GAS HtmlService から配信された画面か */
+export function isAppsScript(): boolean {
+  return typeof window !== "undefined" && typeof window.google?.script?.run?.call === "function";
 }
 
 async function call<T>(path: string, init?: Omit<RequestInit, "body"> & { body?: unknown; timeoutMs?: number }): Promise<T> {
@@ -120,23 +76,58 @@ async function call<T>(path: string, init?: Omit<RequestInit, "body"> & { body?:
   try {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (csrf) headers["X-CSRF"] = csrf;
-    const res = await fetch(path, {
-      ...init,
-      headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) },
-      credentials: "same-origin",
-      signal: controller.signal,
-      keepalive: (init as { keepalive?: boolean } | undefined)?.keepalive === true,
-      body: init?.body === undefined ? undefined : JSON.stringify(init.body),
-    });
-    const text = await res.text();
+    const requestHeaders = { ...headers, ...(init?.headers as Record<string, string> | undefined) };
+    const requestBody = init?.body === undefined ? null : JSON.stringify(init.body);
+    const runner = typeof window === "undefined" ? undefined : window.google?.script?.run;
+    let status: number;
+    let text: string;
+    if (runner) {
+      const response = await Promise.race([
+        new Promise<{ status: number; body: string }>((resolve, reject) => {
+          runner
+            .withSuccessHandler((value) => {
+              const result = value as { status?: unknown; body?: unknown } | null;
+              if (typeof result?.status !== "number" || typeof result.body !== "string") {
+                reject(new ApiError("bad_response", "中継サーバーの応答を読み取れませんでした"));
+                return;
+              }
+              resolve({ status: result.status, body: result.body });
+            })
+            .withFailureHandler((error) => {
+              const message =
+                error && typeof error === "object" && "message" in error && typeof error.message === "string"
+                  ? error.message
+                  : "中継サーバーに接続できませんでした";
+              reject(new ApiError("bridge_error", message));
+            })
+            .call(path, { method: init?.method ?? "GET", body: requestBody, headers: requestHeaders });
+        }),
+        new Promise<never>((_, reject) => {
+          controller.signal.addEventListener("abort", () => reject(new ApiError("timeout", "通信がタイムアウトしました")), { once: true });
+        }),
+      ]);
+      status = response.status;
+      text = response.body;
+    } else {
+      const res = await fetch(path, {
+        ...init,
+        headers: requestHeaders,
+        credentials: "same-origin",
+        signal: controller.signal,
+        keepalive: (init as { keepalive?: boolean } | undefined)?.keepalive === true,
+        body: requestBody ?? undefined,
+      });
+      status = res.status;
+      text = await res.text();
+    }
     let json: { ok?: boolean; data?: T; code?: string; message?: string } = {};
     try {
       json = text ? JSON.parse(text) : {};
     } catch {
-      throw new ApiError("bad_response", "サーバーの応答を読み取れませんでした", res.status);
+      throw new ApiError("bad_response", "サーバーの応答を読み取れませんでした", status);
     }
-    if (!res.ok || json.ok === false) {
-      throw new ApiError(json.code ?? "http_" + res.status, json.message ?? "通信に失敗しました", res.status);
+    if (status < 200 || status >= 300 || json.ok === false) {
+      throw new ApiError(json.code ?? "http_" + status, json.message ?? "通信に失敗しました", status);
     }
     return json.data as T;
   } finally {
@@ -218,10 +209,10 @@ export const api = {
   },
 
   /** 学校アカウントのIDトークンで自動ログインする（10.1 / A1） */
-  async schoolLogin(idToken: string): Promise<{ user: UserInfo; csrf: string }> {
+  async schoolLogin(): Promise<{ user: UserInfo; csrf: string }> {
     const data = await call<{ user: UserInfo; csrf: string }>("/api/auth/school", {
       method: "POST",
-      body: { idToken },
+      body: {},
     });
     csrf = data.csrf;
     return data;

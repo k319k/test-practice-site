@@ -2,9 +2,11 @@
 
 共通: 応答は `{ok:true,data}` または `{ok:false,code,message}`。POST/PUT/DELETE は `X-CSRF` ヘッダ必須（bootstrap／verify で受け取る `csrf`）。Cookie は HttpOnly。以下は設計書第7版に沿って今回追加・変更したものだけ。
 
-## 認証まわり（既存・変更なし）
+## 認証まわり
 `/api/auth/email/start|verify`、`/api/auth/claim/start`、`/api/auth/school`、`/api/auth/link/register`、`/api/auth/claims`、`/api/auth/claims/:id/resolve`、`/api/auth/logout`。
 Gemini案の `POST /api/auth/merge-temp` は作らず、設計書どおり **claims（候補提示→本人が選ぶ→resolve）** で統合する。
+
+学校ChromebookのGAS中継では `/api/auth/school` に `Authorization: Bearer <Google ID token>` を付ける。直接接続クライアントとの互換性のため、JSON本文の `idToken` も受け入れる。
 
 ## POST /api/bootstrap（変更）
 追加フィールド:

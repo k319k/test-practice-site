@@ -13,7 +13,7 @@ import {
   clearLocalData,
   todayKey,
 } from "./lib/store";
-import { api, ApiError, getSchoolIdentityToken, hasSession, type ServerMyTest } from "./lib/api";
+import { api, ApiError, hasSession, isAppsScript, type ServerMyTest } from "./lib/api";
 import { loadBooks } from "./lib/books";
 import { useChime, useInterval, useOnline } from "./lib/hooks";
 import { applyTheme, loadTheme, saveTheme, watchTheme, type ThemeMode } from "./lib/theme";
@@ -181,7 +181,7 @@ export function App() {
   // replace=true は「戻るで元の画面に戻したくない」とき（結果表示・中断など）
   const go = useCallback((r: Route, replace = false) => {
     setRoute(r);
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || isAppsScript()) return;
     const url = routePath(r);
     const current = window.location.pathname + window.location.search;
     if (current !== url) window.history[replace ? "replaceState" : "pushState"]({ appRoute: r.name }, "", url);
@@ -192,14 +192,13 @@ export function App() {
     try {
       if (!autoSchoolLoginAttempted.current) {
         autoSchoolLoginAttempted.current = true;
-        try {
-          const idToken = await getSchoolIdentityToken();
-          if (idToken) {
-            await api.schoolLogin(idToken);
+        if (isAppsScript()) {
+          try {
+            await api.schoolLogin();
             autoSchoolLoginSucceeded.current = true;
+          } catch (e) {
+            showToast((e as Error).message, true);
           }
-        } catch (e) {
-          showToast((e as Error).message, true);
         }
       }
       const res = await api.bootstrap();
@@ -760,6 +759,7 @@ export function App() {
   // Void のページルーターも popstate を拾って画面を取り替えてしまうので、
   // capture で先に伝播を止め、アプリ側の切替だけにする。
   useEffect(() => {
+    if (isAppsScript()) return;
     const stopVoid = (e: PopStateEvent) => e.stopImmediatePropagation();
     const onPop = () => setRoute(parsePath(window.location.pathname, window.location.search));
     // 自分の処理を先に登録し、そのあとで Void のルーターを止める（capture の登録順で走る）

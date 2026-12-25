@@ -1431,11 +1431,13 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
   if (path === "/api/auth/school" && method === "POST") {
     if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
     const body = (await req.json().catch(() => null)) as { idToken?: string } | null;
-    if (!body?.idToken) return fail("invalid", "idToken がありません", 400);
+    const bearerToken = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+    const idToken = bearerToken ?? body?.idToken;
+    if (!idToken) return fail("invalid", "IDトークンがありません", 400);
     if (!env.GOOGLE_CLIENT_ID) return fail("not_configured", "学校アカウントの検証が未設定です", 503);
     let claims: IdTokenClaims;
     try {
-      claims = await verifyGoogleIdToken(body.idToken, {
+      claims = await verifyGoogleIdToken(idToken, {
         clientId: env.GOOGLE_CLIENT_ID,
         jwksUrl: env.GOOGLE_JWKS_URL ?? "https://www.googleapis.com/oauth2/v3/certs",
         allowedDomain: env.SCHOOL_DOMAIN,

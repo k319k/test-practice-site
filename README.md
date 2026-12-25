@@ -25,7 +25,7 @@ Cloudflare Worker（worker/index.ts）
   └─ Cloudflare D1（唯一のサーバー側データベース）
 
 学校 Chromebook の場合:
-ブラウザー → GAS HtmlService（認証中継）→ React 画面 → Worker → D1
+ブラウザー → GAS HtmlService（画面配信・google.script.run API中継）→ Worker → D1
 ```
 
 | 部分 | 役割 | 永続データ |
@@ -33,7 +33,7 @@ Cloudflare Worker（worker/index.ts）
 | React / ブラウザー | 学習画面、設定、オフライン中のキュー。ログイン後のイベントを API へ同期 | 端末内の `localStorage` |
 | Cloudflare Worker | API、セッション、アクセス制御、静的ファイル配信 | D1 を読み書き |
 | Cloudflare D1 | 利用者、教材、学習状態、日次集計、お知らせ、日程、研究データ | サーバー側の正本 |
-| Google Apps Script | 学校アカウントの ID トークンをブラウザーへ渡す HtmlService 中継 | アプリの利用者・学習データは保存しない |
+| Google Apps Script | 画面を配信し、APIをWorkerへ中継。学校IDトークンとAPIセッションを中継 | APIセッションCookieをGASユーザー単位で保持 |
 
 GAS にデータベースやアプリ API はありません。Cloudflare と GAS の実装・設定は、それぞれ [`docs/implementation-cloudflare.md`](./docs/implementation-cloudflare.md) と [`docs/implementation-gas.md`](./docs/implementation-gas.md) を参照してください。
 
