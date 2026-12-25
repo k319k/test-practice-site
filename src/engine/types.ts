@@ -45,6 +45,10 @@ export interface Item {
   answer: string;
   /** 選択肢候補（事前生成）。最大64語 */
   distractors?: string[];
+  /** 明示的な選択肢（正解を含む）。並び順を保持する */
+  choices?: string[];
+  /** 解答後に見せる意味・説明 */
+  explanation?: string;
   example?: string;
   /** 数学：式のひな形と変数の範囲（JSON文字列。6.4） */
   gen?: string;

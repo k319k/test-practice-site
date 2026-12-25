@@ -35,9 +35,24 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
 
   const groups = useMemo(() => {
     if (!book) return [];
-    // 漢字の教材はページ単位のまとまりに分ける（20〜40項目）
-    const chunk = 25;
     const out: Array<{ label: string; items: typeof book.items }> = [];
+    // 分類番号（CSVのSection）がある教材は、そのまとまりで選べるようにする。
+    // 区切りの数や1区切りの問題数は固定しない。
+    if (book.items.every((it) => Number.isInteger(it.groupNo))) {
+      const bySection = new Map<number, typeof book.items>();
+      for (const item of book.items) {
+        const key = item.groupNo as number;
+        const list = bySection.get(key);
+        if (list) list.push(item);
+        else bySection.set(key, [item]);
+      }
+      for (const [sectionNo, items] of bySection) {
+        out.push({ label: `セクション${sectionNo}`, items });
+      }
+      return out;
+    }
+    // 分類番号が無い教材は、これまでどおり通し番号を25項目ずつに区切る
+    const chunk = 25;
     for (let i = 0; i < book.items.length; i += chunk) {
       const items = book.items.slice(i, i + chunk);
       out.push({ label: `${items[0].no}–${items[items.length - 1].no}`, items });

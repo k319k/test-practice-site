@@ -14,10 +14,12 @@ interface ItemForm {
   sentence: string;
   gen: string;
   distractors: string;
+  choices: string;
+  explanation: string;
 }
 
 function emptyItemForm(no = ""): ItemForm {
-  return { no, prompt: "", answer: "", groupNo: "", pos: "", reading: "", example: "", sentence: "", gen: "", distractors: "" };
+  return { no, prompt: "", answer: "", groupNo: "", pos: "", reading: "", example: "", sentence: "", gen: "", distractors: "", choices: "", explanation: "" };
 }
 
 function toItemForm(item: BookItem): ItemForm {
@@ -32,6 +34,8 @@ function toItemForm(item: BookItem): ItemForm {
     sentence: item.sentence ?? "",
     gen: item.gen ?? "",
     distractors: item.distractors?.join("\n") ?? "",
+    choices: item.choices?.join("\n") ?? "",
+    explanation: item.explanation ?? "",
   };
 }
 
@@ -55,6 +59,8 @@ function importBody(book: Book, items: BookItem[]): Record<string, unknown> {
         ...(item.sentence ? { sentence: item.sentence } : {}),
         ...(item.gen ? { gen: item.gen } : {}),
         ...(item.distractors?.length ? { distractors: item.distractors } : {}),
+        ...(item.choices?.length ? { choices: item.choices } : {}),
+        ...(item.explanation ? { explanation: item.explanation } : {}),
       })),
     },
   };
@@ -87,6 +93,8 @@ export function QuestionAdmin({ books }: { books: Book[] }) {
     form.sentence,
     form.gen,
     form.distractors,
+    form.choices,
+    form.explanation,
   ].some((value) => value.trim() !== "");
 
   useEffect(() => {
@@ -174,6 +182,27 @@ export function QuestionAdmin({ books }: { books: Book[] }) {
       setError("数学の問題には、有効な問題生成テンプレートが必要です。");
       return;
     }
+    const choices = form.choices.trim()
+      ? form.choices.split("\n").map((line) => line.trim()).filter(Boolean)
+      : undefined;
+    if (choices) {
+      if (choices.length < 2 || choices.length > 16) {
+        setError("選択肢は2〜16個にしてください。");
+        return;
+      }
+      if (new Set(choices).size !== choices.length) {
+        setError("選択肢の中に同じ文が2つ以上あります。");
+        return;
+      }
+      if (!choices.includes(form.answer.trim())) {
+        setError("選択肢の中に答えと同じ文を含めてください。");
+        return;
+      }
+    }
+    if (form.explanation.trim().length > 500) {
+      setError("意味・説明は500文字までです。");
+      return;
+    }
     const item: BookItem = {
       ...(editingNo === null ? {} : items.find((current) => current.no === editingNo) ?? {}),
       no,
@@ -188,6 +217,8 @@ export function QuestionAdmin({ books }: { books: Book[] }) {
       distractors: form.distractors.trim()
         ? form.distractors.split("\n").map((line) => line.trim()).filter(Boolean).slice(0, 64)
         : undefined,
+      choices,
+      explanation: form.explanation.trim() || undefined,
     };
     const next = editingNo === null
       ? [...items, item]
@@ -338,7 +369,15 @@ export function QuestionAdmin({ books }: { books: Book[] }) {
                     <textarea className="input" rows={2} maxLength={500} value={form.sentence} onChange={(event) => setForm({ ...form, sentence: event.target.value })} />
                   </label>
                   <label className="field" style={{ display: "block", marginTop: 10 }}>
-                    <span className="label">選択肢（1行に1つ）</span>
+                    <span className="label">意味・説明（解答後に表示・任意）</span>
+                    <textarea className="input" rows={2} maxLength={500} value={form.explanation} onChange={(event) => setForm({ ...form, explanation: event.target.value })} />
+                  </label>
+                  <label className="field" style={{ display: "block", marginTop: 10 }}>
+                    <span className="label">選択肢（正解を含む・1行に1つ。空なら自動生成）</span>
+                    <textarea className="input" rows={4} value={form.choices} onChange={(event) => setForm({ ...form, choices: event.target.value })} />
+                  </label>
+                  <label className="field" style={{ display: "block", marginTop: 10 }}>
+                    <span className="label">自動選択の誤答候補（明示的な選択肢が無いとき）</span>
                     <textarea className="input" rows={3} value={form.distractors} onChange={(event) => setForm({ ...form, distractors: event.target.value })} />
                   </label>
                   {book.subject === "math" && (

@@ -232,13 +232,16 @@ export class SetSession {
       }
     }
     const o = orientProblem(item, this.subject, this.dir, this.allItems);
+    // 明示的な選択肢がある問題は、学校のテストと同じ選択肢を出すため常に選択式にする
+    const effectiveMode: QuestionMode = o.choices && o.choices.length > 0 ? "choice" : mode;
     return {
       item,
       prompt: o.prompt,
       answer: o.answer,
       answerPool: o.answerPool,
       distractors: o.distractors,
-      mode,
+      choices: o.choices,
+      mode: effectiveMode,
       retry,
       index,
     };
