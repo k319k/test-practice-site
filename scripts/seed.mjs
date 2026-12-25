@@ -10,7 +10,7 @@ const english = JSON.parse(readFileSync("public/data/english.json", "utf8"));
 const math = JSON.parse(readFileSync("public/data/math.json", "utf8"));
 const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
 const out = [];
-for (const t of ["sync_events","item_state","daily_log","sessions","email_auth","items","books","notice_reads","notices","ranking_cache","users"]) out.push(`DELETE FROM ${t};`);
+for (const t of ["sync_events","item_state","daily_log","sessions","email_auth","items","books","notice_reads","notices","exam_events","ranking_cache","users"]) out.push(`DELETE FROM ${t};`);
 
 for (const book of [...kanji, ...english, ...math]) {
   out.push(
@@ -57,6 +57,8 @@ out.push(
 // デモ用ログイン（email_auth）。コードは /api/auth/email/start で毎回発行する
 const demoMails = [
   ["demo-3-1-1", "demo.student@example.com"],
+  ["demo-3-1-2", "demo.student2@example.com"],
+  ["demo-3-2-1", "demo.other@example.com"],
   ["demo-teacher", "demo.teacher@example.com"],
   ["demo-admin", "demo.admin@example.com"],
 ];

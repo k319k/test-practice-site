@@ -77,6 +77,8 @@ export function App() {
   const userId = user?.id ?? null;
   const books = useMemo<Book[]>(() => [...serverBooks, ...myTests.map(toBook)], [serverBooks, myTests]);
   const [notices, setNotices] = useState<Notice[]>([]);
+  const [noticePopupOpen, setNoticePopupOpen] = useState(false);
+  const [bootstrapReady, setBootstrapReady] = useState(false);
   const [account, setAccount] = useState<AccountInfo | null>(null);
   // オフライン表示は「端末の回線」と「通信そのものが届かなかったか」の2つで決める。
   // 以前は 401/429/500 のような「応答が返ってきた失敗」でもオフラインにしていたため、
@@ -109,6 +111,23 @@ export function App() {
     setToast({ text, err });
     window.setTimeout(() => setToast(null), 3200);
   }, []);
+
+  const markNoticesRead = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    setNotices((current) => current.map((notice) => (ids.includes(notice.id) ? { ...notice, read: true } : notice)));
+    if (user) {
+      const requests: Array<Promise<{ marked: number }>> = [];
+      for (let i = 0; i < ids.length; i += 20) requests.push(api.markNoticesRead(ids.slice(i, i + 20)));
+      void Promise.all(requests).catch((e: unknown) => {
+        showToast(e instanceof ApiError ? e.message : "お知らせを既読にできませんでした。", true);
+      });
+    }
+  }, [showToast, user]);
+
+  const openNoticePopup = useCallback(() => {
+    setNoticePopupOpen(true);
+    markNoticesRead(notices.filter((notice) => notice.read !== true).map((notice) => notice.id));
+  }, [markNoticesRead, notices]);
 
   // 自作テストの読み込み。ログイン中はサーバ（自分の分＋公開範囲内の共有分）、ゲストは端末内の分だけ
   useEffect(() => {
@@ -175,6 +194,7 @@ export function App() {
   }, []);
 
   const boot = useCallback(async () => {
+    setBootstrapReady(false);
     try {
       if (!autoSchoolLoginAttempted.current) {
         autoSchoolLoginAttempted.current = true;
@@ -192,6 +212,7 @@ export function App() {
       setUser(res.user);
       setNotices(res.notices ?? []);
       setAccount(res.account ?? null);
+      setBootstrapReady(true);
       setNetDown(false);
       // 取り込んだ教材（D1にだけある本）は、端末の静的データに無いので取りに行く（M1/M2）。
       // ただし教材APIはログイン必須。未ログインで叩くと 401 が冊数ぶん並ぶだけなので、
@@ -635,6 +656,9 @@ export function App() {
     }
     setUser(null);
     setAccount(null);
+    setNotices([]);
+    setNoticePopupOpen(false);
+    setBootstrapReady(false);
     const fresh = clearLocalData();
     setData(fresh);
     saveData(fresh, true);
@@ -772,7 +796,26 @@ export function App() {
 
   const me = user;
   // 利用規約に同意するまでは学習画面へ進めない（研究への協力は任意。11.5）
-  const needConsent = !!me && !!account && account.termsVersion !== account.termsCurrent;
+  const requireTerms = !!me && !!account && account.termsVersion !== account.termsCurrent;
+  const needResearchConsent = me?.role === "student" && !!account && !account.consentAt;
+  const needConsent = requireTerms || needResearchConsent;
+  const popupNotices = useMemo(() => {
+    const seen = new Set<string>();
+    return notices.filter((notice) => {
+      const key = notice.body.trim();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [notices]);
+
+  useEffect(() => {
+    if (!bootstrapReady || needConsent || route.name === "login") return;
+    const unread = notices.filter((notice) => notice.read !== true);
+    if (unread.length === 0) return;
+    setNoticePopupOpen(true);
+    markNoticesRead(unread.map((notice) => notice.id));
+  }, [bootstrapReady, markNoticesRead, needConsent, notices, route.name]);
   // 行き先は1つの配列にまとめる。PC はヘッダー下のナビ、スマホは下タブが同じ配列を描く
   const links = useMemo(
     () => [
@@ -1057,12 +1100,14 @@ export function App() {
           <ConsentView
             account={account}
             userName={me?.name ?? ""}
+            requireTerms={requireTerms}
+            askResearch={me?.role === "student"}
             onAccepted={(acc) => setAccount(acc)}
             onLogout={() => void logout()}
           />
         ) : (
         <>
-        {route.name === "home" && (
+        {(route.name === "home" || route.name === "login") && (
           <HomeView
             books={books}
             data={data}
@@ -1074,11 +1119,7 @@ export function App() {
             onOpenBook={(id) => navigate({ name: "setup", bookId: id })}
             onResume={resume}
             onNavigate={navigate}
-            onDismissNotices={() => setNotices([])}
-            onMarkRead={(ids) => {
-              setNotices((ns) => ns.map((n) => (ids.includes(n.id) ? { ...n, read: true } : n)));
-              if (user) void api.markNoticesRead(ids).catch(() => undefined);
-            }}
+            onOpenNotices={openNoticePopup}
           />
         )}
 
@@ -1179,18 +1220,7 @@ export function App() {
           />
         )}
 
-        {route.name === "login" && (
-          <LoginView
-            onSuccess={(u) => {
-              setUser(u);
-              void boot();
-              go({ name: "home" }, true);
-            }}
-            onGuest={() => go({ name: "home" }, true)}
-          />
-        )}
-
-        {route.name === "teacher" && <TeacherView role={me?.role ?? "student"} />}
+        {route.name === "teacher" && <TeacherView role={me?.role ?? "student"} books={books} />}
 
         {route.name === "ranking" && (
           <RankingView
@@ -1204,6 +1234,64 @@ export function App() {
         </>
         )}
       </main>
+
+      <Dialog
+        open={route.name === "login"}
+        onOpenChange={(open) => {
+          if (!open && route.name === "login") go({ name: "home" });
+        }}
+      >
+        <DialogContent className="sheet-panel login-dialog" overlayClassName="sheet-backdrop" showCloseButton={false} aria-label="ログイン・登録">
+          <div className="sheet-head">
+            <DialogTitle className="text-base leading-[1.65] font-bold">ログイン・登録</DialogTitle>
+            <button className="icon-btn" aria-label="閉じる" onClick={() => go({ name: "home" })}>
+              <IconX />
+            </button>
+          </div>
+          <div className="sheet-body login-dialog-body">
+            <LoginView
+              onSuccess={(u) => {
+                setUser(u);
+                void boot();
+                go({ name: "home" }, true);
+              }}
+              onGuest={() => go({ name: "home" }, true)}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={noticePopupOpen} onOpenChange={setNoticePopupOpen}>
+        <DialogContent className="sheet-panel notice-popup" overlayClassName="sheet-backdrop" showCloseButton={false} aria-label="お知らせ">
+          <div className="sheet-head">
+            <DialogTitle className="text-base leading-[1.65] font-bold">お知らせ</DialogTitle>
+            <button className="icon-btn" aria-label="閉じる" onClick={() => setNoticePopupOpen(false)}>
+              <IconX />
+            </button>
+          </div>
+          <div className="sheet-body">
+            {popupNotices.length === 0 ? (
+              <p className="small muted">お知らせはありません。</p>
+            ) : (
+              <ul className="notice-list">
+                {popupNotices.map((notice) => (
+                  <li key={notice.id} className={notice.importance === "important" ? "important" : undefined}>
+                    <div className="notice-item-head">
+                      {notice.importance === "important" && <span className="chip important">重要</span>}
+                      <b>{notice.title ?? notice.author}</b>
+                      <span className="tiny muted">{notice.author}・{notice.createdAt.slice(0, 10)}</span>
+                    </div>
+                    <p>{notice.body}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div style={{ display: "flex", justifyContent: "flex-end", padding: "0 20px 18px" }}>
+            <button className="btn" onClick={() => setNoticePopupOpen(false)}>閉じる</button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* 端末の状態はサイドバー（1024px以上）に出す。狭い画面だけ下に1行残す。
           サイト名はヘッダーとサイドバーにあり、ここに繰り返さない */}

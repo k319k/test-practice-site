@@ -15,6 +15,7 @@ const check = (name, cond, extra = "") => {
 };
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 const errors = [];
+let checkedLoginDialog = false;
 async function newPage(vp = { width: 1280, height: 900 }) {
   const ctx = await browser.newContext({ viewport: vp, locale: "ja-JP" });
   const page = await ctx.newPage();
@@ -26,6 +27,12 @@ async function newPage(vp = { width: 1280, height: 900 }) {
 async function login(page, email) {
   await page.goto(BASE + "/login");
   await page.waitForSelector('input[type="email"]');
+  if (!checkedLoginDialog) {
+    const loginDialog = page.locator(".login-dialog");
+    const text = await loginDialog.innerText();
+    check("ログインは設計書どおりモーダルで、Chromebook先行の手順を案内する", await loginDialog.isVisible() && text.includes("Chromebookを先に使う"));
+    checkedLoginDialog = true;
+  }
   await page.locator('input[type="email"]').first().fill(email);
   const p = page.waitForResponse((r) => r.url().includes("/api/auth/email/start"));
   await page.locator("#send-code").click();
@@ -42,12 +49,33 @@ await login(wide, "demo.student@example.com");
 check("初回ログインで同意画面が出る", (await wide.locator("#consent").count()) === 1);
 check("同意前はホームの教科タイルが出ない", (await wide.locator(".subject-tile").count()) === 0);
 check("同意ボタンは規約チェックまで無効", await wide.locator("#consent-accept").isDisabled());
-check("研究協力は初期オフ（任意）", !(await wide.locator("#consent-research").isChecked()));
+check("研究協力は未回答から選ぶ", (await wide.locator('input[name="research-consent-choice"]:checked').count()) === 0);
 await wide.screenshot({ path: `${shots}/n01-consent.png` });
 await wide.locator("#consent-terms").check();
+check("研究協力の回答前は開始できない", await wide.locator("#consent-accept").isDisabled());
+await wide.locator('input[name="research-consent-choice"][value="no"]').check();
 await wide.locator("#consent-accept").click();
 await wide.waitForSelector("#consent", { state: "detached" });
 check("同意後にホームへ進める", (await wide.locator(".subject-tile").count()) >= 4);
+await wide.waitForSelector(".notice-popup");
+check("未読のお知らせがポップアップで表示される", (await wide.locator(".notice-popup .notice-list li").count()) > 0);
+await wide.locator(".notice-popup .btn").click();
+await wide.waitForSelector("#exam-calendar");
+const privateExamDate = await wide.evaluate(() => {
+  const date = new Date();
+  date.setDate(date.getDate() + 3);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+});
+await wide.locator("#exam-personal-date").fill(privateExamDate);
+await wide.locator("#exam-personal-title").fill("E2E 自分用試験日");
+await wide.locator("#exam-personal-details").fill("本人だけに表示");
+await wide.locator("#exam-personal-save").click();
+await wide.getByText("自分用日程を登録しました。他の人には表示されません。").waitFor();
+check("ホームのカレンダーに自分用日程を登録できる", (await wide.locator("#exam-calendar .exam-event-row", { hasText: "E2E 自分用試験日" }).count()) === 1);
+wide.once("dialog", (dialog) => void dialog.accept());
+await wide.locator("#exam-calendar .exam-event-row", { hasText: "E2E 自分用試験日" }).getByRole("button", { name: "削除" }).click();
+await wide.getByText("自分用日程を削除しました。").waitFor();
+check("自分用日程をカレンダーから削除できる", (await wide.locator("#exam-calendar .exam-event-row", { hasText: "E2E 自分用試験日" }).count()) === 0);
 
 // ── 数学：何も選ばれていない状態が初期 ──
 await wide.locator(".subject-tile", { hasText: "数学" }).click();
@@ -121,7 +149,7 @@ await wide.waitForTimeout(500);
 check("研究協力に後から同意でき、日時が出る", (await wide.getByText(/同意：\d{4}-/).count()) === 1);
 await wide.locator("#research-consent").click();
 await wide.waitForTimeout(500);
-check("撤回できる", (await wide.getByText(/撤回：\d{4}-/).count()) === 1);
+check("撤回できる", !(await wide.locator("#research-consent").isChecked()) && (await wide.getByText(/不同意：\d{4}-/).count()) === 1);
 await wide.screenshot({ path: `${shots}/n04-account.png`, fullPage: true });
 
 // ── 自作テスト：絵文字と重複防止 ──
@@ -177,6 +205,17 @@ await t.locator("#consent-terms").check();
 await t.locator("#consent-accept").click();
 await t.waitForSelector("#consent", { state: "detached" });
 await t.goto(BASE + "/teacher");
+await t.waitForSelector("#question-admin .question-row");
+check("教員画面で教材を選び、個別の問題編集UIを使える", (await t.locator("#question-admin .question-row").count()) > 0 && (await t.locator("#question-prompt").count()) === 1);
+check("教員画面に共有試験日程の管理UIがある", (await t.locator("#exam-admin").count()) === 1);
+const questionRow = t.locator("#question-admin .question-row").first();
+const originalPrompt = await questionRow.locator("strong").innerText();
+await questionRow.getByRole("button", { name: "編集" }).click();
+await t.locator("#question-prompt").fill(`${originalPrompt} E2E`);
+await t.locator("#question-admin").getByRole("button", { name: "一覧に反映" }).click();
+await t.locator("#question-preview").click();
+await t.locator("#question-admin .notice").filter({ hasText: "差分を確認してください" }).waitFor();
+check("問題の編集差分を確定前に確認できる", (await t.locator("#question-admin .notice").innerText()).includes("変更 1 件"));
 await t.waitForSelector("#notice-admin");
 await t.locator("#notice-admin input.input").first().fill("小テスト");
 await t.locator("#notice-admin textarea").fill("明日は1限に小テストです。");
@@ -189,15 +228,17 @@ check("管理者でない教員には研究書き出しが出ない", (await t.l
 await t.screenshot({ path: `${shots}/n06-teacher.png`, fullPage: true });
 resetLimits();
 await wide.goto(BASE + "/");
-await wide.waitForSelector(".notice-announce", { timeout: 8000 }).catch(async () => { await wide.screenshot({ path: `${shots}/fail-notice.png` }); console.log("URL", wide.url()); });
-check("重要なお知らせが帯の先頭に出て、未読の印が付く", (await wide.locator(".notice-announce .chip.important").count()) === 1 && (await wide.locator(".notice-announce .chip.unread").count()) === 1);
+await wide.waitForSelector(".notice-popup", { timeout: 8000 }).catch(async () => { await wide.screenshot({ path: `${shots}/fail-notice.png` }); console.log("URL", wide.url()); });
+check("重要なお知らせがポップアップに表示される", (await wide.locator(".notice-popup .notice-list li.important", { hasText: "明日は1限に小テスト" }).count()) === 1);
 await wide.screenshot({ path: `${shots}/n07-home-notice.png` });
+await wide.locator(".notice-popup .btn").click();
 await wide.locator(".notice-more").click();
-check("開くと全文が読める", (await wide.locator(".notice-list li", { hasText: "明日は1限に小テスト" }).count()) === 1);
+check("ホームから既読のお知らせもポップアップで再表示できる", (await wide.locator(".notice-popup .notice-list li", { hasText: "明日は1限に小テスト" }).count()) === 1);
+await wide.locator(".notice-popup .btn").click();
 await wide.waitForTimeout(500);
 await wide.reload();
 await wide.waitForSelector(".notice-announce");
-check("既読が保存される（未読の印が消える）", (await wide.locator(".notice-announce .chip.unread").count()) === 0);
+check("既読のお知らせは再ログイン時に自動ポップアップしない", (await wide.locator(".notice-popup").count()) === 0);
 
 // ── スマホ幅：数学の出題で横にあふれない ──
 const phone = await newPage({ width: 390, height: 844 });

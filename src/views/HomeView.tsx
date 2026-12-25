@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { AppData, Book, Notice, Subject, UserInfo } from "../lib/types";
 import { bookCount, bookShortTitle, subjectLabel } from "../lib/books";
 import { countWeak, periodCount, streakDays, todayKey } from "../lib/store";
-import { IconChevron, IconX } from "../components/Icons";
+import { IconChevron } from "../components/Icons";
+import { ExamCalendar } from "./ExamCalendar";
 
 interface Props {
   books: Book[];
@@ -15,9 +16,7 @@ interface Props {
   onOpenBook: (id: string) => void;
   onResume: () => void;
   onNavigate: (r: { name: "progress" | "ranking" | "login" | "mytests" }) => void;
-  onDismissNotices: () => void;
-  /** お知らせを既読にする（ログイン中はサーバにも記録） */
-  onMarkRead: (ids: string[]) => void;
+  onOpenNotices: () => void;
 }
 
 /** 参照実装の教科タイル。記号・色・副題は site.zip の SUBJECT_INFO に合わせる */
@@ -28,10 +27,9 @@ const SUBJECTS: Array<{ id: Subject; mark: string; label: string; tone: string }
   { id: "my", mark: "＋", label: "自作テスト", tone: "my" },
 ];
 
-export function HomeView({ books, data, user, notices, online, queueCount, booting, onOpenBook, onResume, onNavigate, onDismissNotices, onMarkRead }: Props) {
+export function HomeView({ books, data, user, notices, online, queueCount, booting, onOpenBook, onResume, onNavigate, onOpenNotices }: Props) {
   // 教材一覧は最初の4冊だけ出し、残りは「すべて見る」で開く（トップの情報量を減らす）
   const [showAllBooks, setShowAllBooks] = useState(false);
-  const [noticesOpen, setNoticesOpen] = useState(false);
   const streak = streakDays(data);
   const week = periodCount(data, 7);
   const today = data.daily[todayKey()];
@@ -40,17 +38,6 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
   const lastBook = books.find((b) => b.id === (data.activeSession?.bookId ?? data.lastBookId)) ?? books[0];
   const session = data.activeSession;
   const answered = session ? session.records.filter((r) => !r.retry).length : 0;
-
-  // 同じ本文の通知は1件にまとめる（教材の再取込で同一文が並ぶのを防ぐ）
-  const dedupedNotices = useMemo(() => {
-    const seen = new Set<string>();
-    return notices.filter((n) => {
-      const key = n.body.trim();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }, [notices]);
 
   // 教科ごとの教材（タイルから開くのは、その教科で最後に使った1冊）
   const bySubject = useMemo(() => {
@@ -143,60 +130,20 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
         </button>
       </section>
 
-      {/* お知らせ。学習の起点（上の開始ボタン）より弱く、帯には先頭の1件だけを出す。
-          全文と2件目以降は開いて読む（設計書 4.4・DESIGN.md §7） */}
-      {dedupedNotices.length > 0 && (() => {
-        const top = dedupedNotices[0];
-        const unread = dedupedNotices.filter((n) => n.read !== true);
-        const important = top.importance === "important";
-        return (
-          <div className={`notice notice-announce${important ? " important" : ""}`} role="region" aria-label={important ? "重要なお知らせ" : "お知らせ"}>
-            <div className="notice-line">
-              {important && <span className="chip important">重要</span>}
-              {top.read !== true && <span className="chip unread" aria-label="未読">未読</span>}
-              <span className="notice-text">
-                <b>{top.title ? `${top.title}　` : `${top.author}　`}</b>
-                {noticesOpen ? "" : top.body}
-              </span>
-              <button
-                className="btn-link small notice-more"
-                aria-expanded={noticesOpen}
-                aria-label={noticesOpen ? "お知らせを閉じる" : `お知らせを開く${unread.length > 0 ? `（未読${unread.length}件）` : ""}`}
-                onClick={() => {
-                  const next = !noticesOpen;
-                  setNoticesOpen(next);
-                  if (next && unread.length > 0) onMarkRead(unread.map((n) => n.id));
-                }}
-              >
-                {noticesOpen ? "閉じる" : "開く"}
-                {!noticesOpen && unread.length > 0 && (
-                  <span className="notice-more-count">（未読{unread.length}）</span>
-                )}
-                {!noticesOpen && unread.length === 0 && dedupedNotices.length > 1 && (
-                  <span className="notice-more-count">（{dedupedNotices.length}件）</span>
-                )}
-              </button>
-              <button className="notice-close" aria-label="お知らせを閉じる" title="閉じる" onClick={() => { if (unread.length > 0) onMarkRead(unread.map((n) => n.id)); onDismissNotices(); }}>
-                <IconX size={18} />
-              </button>
-            </div>
-            {noticesOpen && (
-              <ul className="notice-list">
-                {dedupedNotices.map((n) => (
-                  <li key={n.id} className={n.importance === "important" ? "important" : undefined}>
-                    <div className="notice-item-head">
-                      {n.importance === "important" && <span className="chip important">重要</span>}
-                      <b>{n.title ?? n.author}</b>
-                      <span className="tiny muted">{n.author}・{n.createdAt.slice(0, 10)}</span>
-                    </div>
-                    <p>{n.body}</p>
-                  </li>
-                ))}
-              </ul>
-            )}
+      {notices.length > 0 && (
+        <div className="notice notice-announce" role="region" aria-label="お知らせ">
+          <div className="notice-line">
+            <span className="notice-text">
+              お知らせ{notices.some((notice) => notice.read !== true) && (
+                <span className="notice-more-count">（未読{notices.filter((notice) => notice.read !== true).length}件）</span>
+              )}
+            </span>
+            <button className="btn-link small notice-more" onClick={onOpenNotices}>一覧を開く</button>
           </div>
-        );
-      })()}
+        </div>
+      )}
+
+      <ExamCalendar user={user} online={online} onLogin={() => onNavigate({ name: "login" })} />
 
       {/* PC は「統計2枚＋学習の記録」を横に並べ、その下に教科と教材を全幅で置く。
           2カラムのまま教科を左に詰めると、右半分と教科の下に大きな空白ができる */}

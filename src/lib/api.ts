@@ -1,4 +1,4 @@
-import { AccountInfo, AnswerEvent, Book, BookItem, Notice, ProgressEntry, ServerDaily, UserInfo, DeviceInfo } from "./types";
+import { AccountInfo, AnswerEvent, Book, BookItem, DeviceInfo, ExamEvent, Notice, ProgressEntry, ServerDaily, UserInfo } from "./types";
 import type { MyScope } from "./myTests";
 
 export interface ServerMyTestMeta {
@@ -257,6 +257,19 @@ export const api = {
 
   async notices(): Promise<{ notices: Notice[] }> {
     return call("/api/notices");
+  },
+
+  async exams(): Promise<{ exams: ExamEvent[] }> {
+    return call("/api/exams");
+  },
+  async createExam(body: { date: string; title: string; details?: string; visibility: ExamEvent["visibility"] }): Promise<{ exam: ExamEvent }> {
+    return call("/api/exams", { method: "POST", body });
+  },
+  async updateExam(id: string, body: { date: string; title: string; details?: string }): Promise<{ updated: boolean }> {
+    return call(`/api/exams/${encodeURIComponent(id)}`, { method: "PUT", body });
+  },
+  async deleteExam(id: string): Promise<{ deleted: boolean }> {
+    return call(`/api/exams/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   /** 監査ログ（T1）。教員・管理者だけ */

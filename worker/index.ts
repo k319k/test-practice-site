@@ -72,6 +72,24 @@ const fail = (code: string, message: string, status = 400, extra: ExtraHeaders =
   });
 
 const nowISO = () => new Date().toISOString();
+const isCalendarDate = (value: unknown): value is string => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
+function checkExamFields(body: unknown):
+  | { ok: true; date: string; title: string; details: string }
+  | { ok: false; message: string } {
+  if (!body || typeof body !== "object") return { ok: false, message: "日程の内容が不正です" };
+  const value = body as Record<string, unknown>;
+  const date = value.date;
+  const title = typeof value.title === "string" ? value.title.trim() : "";
+  const details = typeof value.details === "string" ? value.details.trim() : "";
+  if (!isCalendarDate(date)) return { ok: false, message: "日付を正しく指定してください" };
+  if (!title || title.length > 80) return { ok: false, message: "試験名は1〜80文字です" };
+  if (details.length > 500) return { ok: false, message: "詳細は500文字までです" };
+  return { ok: true, date, title, details };
+}
 
 /** お知らせを画面に返す形へ。importance は normal / important のどちらか。 */
 const noticeOut = (n: Record<string, unknown>) => ({
@@ -82,6 +100,13 @@ const noticeOut = (n: Record<string, unknown>) => ({
   author: n.author,
   createdAt: n.created_at,
   read: Number(n.is_read) === 1,
+});
+const examOut = (row: Record<string, unknown>) => ({
+  id: String(row.id),
+  date: String(row.date),
+  title: String(row.title),
+  details: String(row.details ?? ""),
+  visibility: row.owner_id === null ? "shared" as const : "private" as const,
 });
 const uuid = () => crypto.randomUUID();
 
@@ -985,7 +1010,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     if (!book) return fail("not_found", "教材が見つかりません", 404);
     // 自作テストは公開範囲（自分・クラス・学年）とゲスト除外をここでも守る
     if (book.kind === "my" && !canViewMyTest(session.user, book)) return fail("not_found", "教材が見つかりません", 404);
-    const items = await env.DB.prepare("SELECT no, prompt, answer, distractors, example, gen, reading, sentence FROM items WHERE book_id = ? ORDER BY no").bind(id).all();
+    const items = await env.DB.prepare("SELECT id, no, prompt, answer, group_no, pos, distractors, example, gen, reading, sentence FROM items WHERE book_id = ? ORDER BY no").bind(id).all();
     return json({
       version: book.version,
       book: {
@@ -997,6 +1022,9 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         note: book.note ?? undefined,
         items: items.results.map((r: Record<string, unknown>) => ({
           no: r.no,
+          uid: r.no === null ? String(r.id).slice(id.length + 1) : undefined,
+          groupNo: r.group_no === null ? undefined : Number(r.group_no),
+          pos: r.pos ?? undefined,
           prompt: r.prompt,
           answer: r.answer,
           distractors: r.distractors ? JSON.parse(String(r.distractors)) : undefined,
@@ -1687,6 +1715,90 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     return json({ marked: ids.length });
   }
 
+  // ── GET/POST /api/exams ・ PUT/DELETE /api/exams/:id ──
+  if (path === "/api/exams" || path.startsWith("/api/exams/")) {
+    const isStaff = session?.user.role === "teacher" || session?.user.role === "admin";
+    if (path === "/api/exams" && method === "GET") {
+      if (!session) return fail("auth_required", "ログインが必要です", 401);
+      if (session.user.role === "guest") return fail("forbidden", "ログインした生徒だけが日程を利用できます", 403);
+      if (await foreignUser(req, session)) return fail("forbidden", "他の利用者の日程は見られません", 403);
+      if (!(await rateLimit(env, `exams:${bucketOf(req, session)}`, 30, 60))) return fail("rate_limited", "回数が多すぎます", 429);
+      const rows = await env.DB.prepare(
+        "SELECT id, date, title, details, owner_id FROM exam_events WHERE owner_id IS NULL OR owner_id=? ORDER BY date, id",
+      )
+        .bind(session.user.id)
+        .all<Record<string, unknown>>();
+      return json({ exams: rows.results.map(examOut) });
+    }
+
+    if (method !== "POST" && method !== "PUT" && method !== "DELETE") return fail("not_found", "エンドポイントがありません", 404);
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (session.user.role === "guest") return fail("forbidden", "ログインした生徒だけが日程を利用できます", 403);
+    if (!csrfOk(req, session)) return fail("csrf", "CSRFトークンが一致しません", 403);
+    if (await foreignUser(req, session)) return fail("forbidden", "他の利用者の日程は変更できません", 403);
+    if (!(await rateLimit(env, `exams:${bucketOf(req, session)}`, 30, 60))) return fail("rate_limited", "回数が多すぎます", 429);
+
+    if (path === "/api/exams") {
+      if (method !== "POST") return fail("not_found", "エンドポイントがありません", 404);
+      const body = (await req.json().catch(() => null)) as { visibility?: unknown } | null;
+      if (body?.visibility !== "shared" && body?.visibility !== "private") {
+        return fail("invalid", "公開範囲を正しく指定してください", 400);
+      }
+      if (body.visibility === "shared" && !isStaff) return fail("forbidden", "共有日程の登録は教員・管理者だけができます", 403);
+      const fields = checkExamFields(body);
+      if (!fields.ok) return fail("invalid", fields.message, 400);
+      const id = uuid();
+      const timestamp = nowISO();
+      const ownerId = body.visibility === "private" ? session.user.id : null;
+      await env.DB.prepare(
+        "INSERT INTO exam_events (id, date, title, details, owner_id, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+      )
+        .bind(id, fields.date, fields.title, fields.details, ownerId, session.user.id, timestamp, timestamp)
+        .run();
+      if (body.visibility === "shared") {
+        await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
+          .bind(uuid(), session.user.id, "exam_create", id, timestamp)
+          .run();
+      }
+      return json({
+        exam: examOut({ id, date: fields.date, title: fields.title, details: fields.details, owner_id: ownerId }),
+      });
+    }
+
+    const id = decodeURIComponent(path.slice("/api/exams/".length));
+    const existing = await env.DB.prepare("SELECT id, owner_id FROM exam_events WHERE id=?")
+      .bind(id)
+      .first<{ id: string; owner_id: string | null }>();
+    if (!existing) return fail("not_found", "日程が見つかりません", 404);
+    if (existing.owner_id === null ? !isStaff : existing.owner_id !== session.user.id) {
+      return fail("forbidden", "この日程を変更する権限がありません", 403);
+    }
+
+    if (method === "PUT") {
+      const fields = checkExamFields(await req.json().catch(() => null));
+      if (!fields.ok) return fail("invalid", fields.message, 400);
+      const timestamp = nowISO();
+      await env.DB.prepare("UPDATE exam_events SET date=?, title=?, details=?, updated_at=? WHERE id=?")
+        .bind(fields.date, fields.title, fields.details, timestamp, id)
+        .run();
+      if (existing.owner_id === null) {
+        await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
+          .bind(uuid(), session.user.id, "exam_update", id, timestamp)
+          .run();
+      }
+      return json({ updated: true });
+    }
+
+    await env.DB.prepare("DELETE FROM exam_events WHERE id=?").bind(id).run();
+    if (existing.owner_id === null) {
+      await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
+        .bind(uuid(), session.user.id, "exam_delete", id, nowISO())
+        .run();
+    }
+    return json({ deleted: true });
+  }
+
   // ── POST /api/teacher/notices ・ PUT/DELETE /api/teacher/notices/:id （お知らせの配信管理。教員・管理者）──
   if (path === "/api/teacher/notices" || path.startsWith("/api/teacher/notices/")) {
     if (method !== "POST" && method !== "PUT" && method !== "DELETE") return fail("not_found", "エンドポイントがありません", 404);
@@ -1920,13 +2032,22 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     if (!v.ok) return fail("invalid", v.message, 400);
     const book = v.book;
 
-    const existingRows = await env.DB.prepare("SELECT id, no, prompt, answer, group_no FROM items WHERE book_id = ?").bind(book.id).all<Record<string, unknown>>();
+    const existingRows = await env.DB.prepare(
+      "SELECT id, no, prompt, answer, group_no, pos, example, gen, distractors, reading, sentence FROM items WHERE book_id = ?",
+    ).bind(book.id).all<Record<string, unknown>>();
     const existing: ExistingItem[] = existingRows.results.map((r) => ({
       id: String(r.id),
       no: r.no === null ? null : Number(r.no),
+      uid: r.no === null ? String(r.id).slice(book.id.length + 1) : undefined,
       prompt: String(r.prompt),
       answer: String(r.answer),
       group_no: r.group_no === null ? null : Number(r.group_no),
+      pos: r.pos === null ? null : String(r.pos),
+      example: r.example === null ? null : String(r.example),
+      gen: r.gen === null ? null : String(r.gen),
+      distractors: r.distractors ? JSON.parse(String(r.distractors)) as string[] : null,
+      reading: r.reading === null ? null : String(r.reading),
+      sentence: r.sentence === null ? null : String(r.sentence),
     }));
     const diff = diffBook(existing, book.items, book.subject);
     const summary = summarizeDiff(diff);
@@ -1960,7 +2081,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         `INSERT INTO items (id, book_id, no, prompt, answer, group_no, pos, example, gen, distractors, reading, sentence)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT(id) DO UPDATE SET
-           prompt=excluded.prompt, answer=excluded.answer, pos=excluded.pos, example=excluded.example,
+           prompt=excluded.prompt, answer=excluded.answer, group_no=excluded.group_no, pos=excluded.pos, example=excluded.example,
            gen=excluded.gen, distractors=excluded.distractors, reading=excluded.reading, sentence=excluded.sentence`,
       ).bind(
         id,

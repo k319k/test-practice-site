@@ -138,6 +138,27 @@ describe("再取込の差分（設計書 8.4 / M4）", () => {
     expect(matchKey({ group_no: 2, prompt: "問題A" }, "kanji")).toBe("gp:2:問題A");
   });
 
+  it("番号のある教材は教科を問わず番号で照合し、問題文の変更で削除扱いにしない", () => {
+    const d = diffBook(
+      [{ id: "kanji:1", no: 1, prompt: "旧問題", answer: "答え" }],
+      [{ no: 1, prompt: "新問題", answer: "答え" }],
+      "kanji",
+    );
+    expect(d.changed).toHaveLength(1);
+    expect(d.added).toHaveLength(0);
+    expect(d.removed).toHaveLength(0);
+  });
+
+  it("読みや例文などの詳細変更も差分に含める", () => {
+    const d = diffBook(
+      [{ id: "eng:1", no: 1, prompt: "word", answer: "意味", pos: "名詞" }],
+      [{ no: 1, prompt: "word", answer: "意味", pos: "動詞" }],
+      "english",
+    );
+    expect(d.changed).toHaveLength(1);
+    expect(d.unchanged).toBe(0);
+  });
+
   it("要約に追加・変更・削除と例を出す", () => {
     const d = diffBook(
       existing,

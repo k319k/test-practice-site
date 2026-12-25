@@ -269,7 +269,7 @@ export function DevicesView({ user, account, onAccountChange, onUserPatch, onDel
                   <br />
                   <span className="tiny muted">
                     いつでも撤回できます。すでに書き出し・公表したものは取り消せません。未成年の場合は保護者の同意が必要です。
-                    {account.consentAt ? `（${account.researchConsent ? "同意" : "撤回"}：${account.consentAt.slice(0, 10)}）` : ""}
+                    {account.consentAt ? `（${account.researchConsent ? "同意" : "不同意"}：${account.consentAt.slice(0, 10)}）` : ""}
                   </span>
                 </span>
               </label>

@@ -2021,3 +2021,66 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .ranking-page .ranking-empty-actions { margin-top: 0; }
 }
 
+.staff-db-nav, .exam-form-actions, .exam-event-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.staff-db-nav { margin-top: 14px; }
+.exam-countdown {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 14px;
+  margin: 14px 0; padding: 12px 14px; border-radius: var(--radius);
+  background: var(--blue-pale);
+}
+.exam-countdown-number { color: var(--blue-ink); font-size: 1.45rem; }
+.exam-calendar-toolbar {
+  display: flex; justify-content: center; align-items: center; gap: 12px; margin: 12px 0;
+}
+.exam-calendar-toolbar strong { min-width: 120px; text-align: center; }
+.exam-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.exam-calendar-weekday { padding: 5px 2px; text-align: center; color: var(--ink-soft); font-size: 12px; }
+.exam-calendar-day, .exam-calendar-empty {
+  min-width: 0; min-height: 54px; padding: 5px 4px; border: 1px solid var(--rule);
+  border-radius: 8px; background: var(--surface); color: var(--ink);
+}
+.exam-calendar-day { display: flex; flex-direction: column; justify-content: space-between; align-items: center; cursor: pointer; }
+.exam-calendar-day.today { border-color: var(--blue); }
+.exam-calendar-day[aria-pressed="true"] { background: var(--blue-pale); box-shadow: inset 0 0 0 1px var(--blue); }
+.exam-calendar-mark { color: var(--blue-ink); font-size: 10px; line-height: 1.2; }
+.exam-selected-day { margin-top: 16px; }
+.exam-selected-day h3 { margin-bottom: 6px; }
+.exam-event-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 10px 0; border-top: 1px solid var(--rule);
+}
+.exam-event-row > div { min-width: 0; }
+.exam-event-row .badge { margin-right: 8px; }
+.exam-event-row p { margin: 4px 0 0; }
+.exam-personal-form, .question-form, .exam-admin-list { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.exam-personal-form h3, .question-form h4 { margin-bottom: 6px; }
+.exam-personal-form .form-row { margin-top: 10px; }
+.exam-personal-form .exam-form-actions, .exam-admin-list { margin-top: 12px; }
+.question-list { margin-top: 14px; border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; }
+.question-list-head, .question-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px;
+}
+.question-list-head { background: var(--surface-in); }
+.question-row { border-top: 1px solid var(--rule); }
+.question-row-text { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; min-width: 0; }
+.question-row-text strong { overflow-wrap: anywhere; }
+.question-row-actions { display: flex; flex: none; gap: 10px; }
+.question-extra { margin-top: 12px; }
+.question-extra summary { cursor: pointer; color: var(--blue-ink); font-size: 13px; }
+.exam-login { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.login-dialog .sheet-body { display: block; padding: 14px 20px 22px; }
+.login-dialog-content { width: 100%; max-width: 760px; margin: 0 auto; }
+
+@media (max-width: 520px) {
+  .exam-calendar-day, .exam-calendar-empty { min-height: 46px; padding: 4px 2px; }
+  .exam-calendar-mark { font-size: 9px; }
+  .exam-countdown { gap: 4px 10px; }
+  .exam-event-row { align-items: flex-start; }
+  .question-row { align-items: flex-start; }
+  .question-row-text { flex-direction: column; gap: 2px; }
+  .question-row-actions { flex-direction: column; gap: 4px; }
+  .login-dialog .sheet-body { padding: 12px 16px 18px; }
+}
+

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { api, ApiError, ClassSummary, DailyActivityResponse } from "../lib/api";
-import { Notice } from "../lib/types";
+import { Book, Notice } from "../lib/types";
+import { SharedExamAdmin } from "./ExamCalendar";
+import { QuestionAdmin } from "./QuestionAdmin";
 
 interface DiffSummary {
   added: number;
@@ -46,7 +48,7 @@ function ResultBlock({ summary, committed }: { summary: DiffSummary; committed: 
   );
 }
 
-export function TeacherView({ role }: { role: string }) {
+export function TeacherView({ role, books }: { role: string; books: Book[] }) {
   const [rows, setRows] = useState<ClassSummary[]>([]);
   const [live, setLive] = useState(false);
   const [subjectTab, setSubjectTab] = useState<string>("kanji");
@@ -180,6 +182,11 @@ export function TeacherView({ role }: { role: string }) {
       <div className="kicker">教員・管理者</div>
       <h1>クラスの状況</h1>
       <p className="lede">個人の記録の閲覧は監査ログに残ります。ランキングや評価には使いません。</p>
+      <nav className="staff-db-nav" aria-label="教員向け管理メニュー">
+        <button className="btn ghost small" onClick={() => document.getElementById("question-admin")?.scrollIntoView({ behavior: "smooth" })}>問題データ</button>
+        <button className="btn ghost small" onClick={() => document.getElementById("exam-admin")?.scrollIntoView({ behavior: "smooth" })}>共有試験日程</button>
+        <button className="btn ghost small" onClick={() => document.getElementById("notice-admin")?.scrollIntoView({ behavior: "smooth" })}>お知らせ</button>
+      </nav>
       {live && rows.length === 0 && <div className="notice" style={{ marginTop: 16 }}>集計できるクラスがまだありません（仮アカウントは数えません）。</div>}
 
       <div className="panel" style={{ marginTop: 22 }}>
@@ -302,7 +309,11 @@ export function TeacherView({ role }: { role: string }) {
         )}
       </div>
 
-      <div className="panel" style={{ marginTop: 18 }}>
+      <QuestionAdmin books={books} />
+
+      <SharedExamAdmin />
+
+      <div className="panel" style={{ marginTop: 18 }} id="book-import">
         <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
           <h3>よく間違える項目</h3>
           <span className="tiny muted">初回の誤答が多い順・5回以上出題されたもの（個人は含みません）</span>
@@ -414,6 +425,9 @@ function auditLabel(action: string): string {
     claim_merge: "仮アカウントを統合した",
     claim_discard: "仮アカウントを破棄した",
     book_import: "教材を取り込んだ",
+    exam_create: "共有試験日程を登録した",
+    exam_update: "共有試験日程を更新した",
+    exam_delete: "共有試験日程を削除した",
     export_research: "研究用データを書き出した",
   };
   return map[action] ?? action;
