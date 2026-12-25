@@ -1,0 +1,36 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* ユーティリティの走査対象。styles.css は自前のCSSなので含めない */
+@source "./**/*.{ts,tsx}";
+
+/* 既存の色トークン（styles.css の :root）を shadcn の名前へ橋渡しする。
+   値は var() のままにするので、ライト／ダークの切替にもそのまま追従する。
+   @theme inline にしないと var() が展開されず、テーマ切替が効かない */
+@theme inline {
+  --color-background: var(--paper);
+  --color-foreground: var(--ink);
+  --color-card: var(--card);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--ink);
+  --color-primary: var(--blue);
+  --color-primary-foreground: #ffffff;
+  --color-secondary: var(--paper-2);
+  --color-secondary-foreground: var(--ink-soft);
+  --color-muted: var(--paper-2);
+  --color-muted-foreground: var(--ink-faint);
+  --color-accent: var(--blue-pale);
+  --color-accent-foreground: var(--blue-ink);
+  --color-destructive: var(--red);
+  --color-destructive-foreground: #ffffff;
+  --color-border: var(--rule);
+  --color-input: var(--rule-strong);
+  --color-ring: var(--blue-ink);
+
+  /* 角丸は DESIGN.md §3 の 8 / 12 / 16 / 24 の4段に合わせる */
+  --radius-sm: 8px;
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius-card);
+  --radius-xl: var(--radius-lg);
+}
