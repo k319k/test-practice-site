@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AccountInfo, AppData, DeviceInfo, UserInfo } from "../lib/types";
 import { TERMS_BODY } from "./ConsentView";
 import { api } from "../lib/api";
+import { displayName, formatClass } from "../lib/display";
 
 interface Props {
   user: UserInfo | null;
@@ -173,7 +174,7 @@ export function DevicesView({ user, account, onAccountChange, onUserPatch, onDel
         </div>
         <dl className="state-dl" style={{ display: "grid", gap: "10px 16px", margin: "16px 0 0", fontSize: 14 }}>
           <dt className="muted">アカウント</dt>
-          <dd style={{ margin: 0 }}>{user ? `${user.nickname ?? user.name}（${user.grade ?? ""}${user.klass ?? ""}）` : "ゲスト（記録はこの端末のみ）"}</dd>
+          <dd style={{ margin: 0 }}>{user ? `${displayName(user)}（${formatClass(user.grade, user.klass)}）` : "ゲスト（記録はこの端末のみ）"}</dd>
           <dt className="muted">未送信の解答</dt>
           <dd style={{ margin: 0 }} className="num">{data.queue.length}件</dd>
           <dt className="muted">中断中のセット</dt>
@@ -368,7 +369,7 @@ export function DevicesView({ user, account, onAccountChange, onUserPatch, onDel
           {claims?.map((c) => (
             <div key={c.id} className="mastery-row" style={{ gridTemplateColumns: "1fr auto", alignItems: "center" }}>
               <span>
-                {c.name}（{c.grade}-{c.klass}）<br />
+                {c.name}（{formatClass(c.grade, c.klass)}）<br />
                 <span className="tiny muted">{c.emailMasked}</span>
               </span>
               <span style={{ display: "flex", gap: 10 }}>

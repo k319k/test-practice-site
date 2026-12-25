@@ -35,6 +35,7 @@ import { loadMyTests, MyTest, saveMyTests, toBook } from "./lib/myTests";
 import { RankingView } from "./views/RankingView";
 import { IconChart, IconDevices, IconHome, IconSettings, IconStar, IconTrophy, IconUser, IconX } from "./components/Icons";
 import { parsePath, routePath, routeTitle, type Route } from "./lib/routes";
+import { displayName } from "./lib/display";
 export type { Route, RouteName } from "./lib/routes";
 
 function fromServerTest(t: ServerMyTest, userId: string): MyTest {
@@ -956,7 +957,7 @@ export function App() {
                 title="アカウントと端末"
                 onClick={() => navigate({ name: "devices" })}
               >
-                {me.name}
+                {displayName(me)}
                 <span className="topbar-user-suffix"> さん</span>
               </button>
             ) : (
@@ -1017,7 +1018,7 @@ export function App() {
                 <button className="sidenav-user" title="アカウントと端末" onClick={() => navigate({ name: "devices" })}>
                   <IconUser size={16} />
                   <span>
-                    {me.name}
+                    {displayName(me)}
                     <span className="topbar-user-suffix"> さん</span>
                   </span>
                 </button>

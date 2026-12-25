@@ -59,6 +59,31 @@ describe("個人端末の仮登録名簿照合（10.3）", () => {
   it("姓が一致しなければ不可", () => {
     expect(matchesRosterIdentity({ ...input, familyName: "鈴木" }, roster)).toBe(false);
   });
+  it("組を「3-1」で入力しても一致する", () => {
+    expect(matchesRosterIdentity({ ...input, klass: "3-1" }, roster)).toBe(true);
+  });
+  it("名簿の組が「1」でも、入力が「3-1」なら一致する", () => {
+    expect(matchesRosterIdentity({ ...input, klass: "3-1" }, { ...roster, klass: "1" })).toBe(true);
+  });
+  it("学年通し番号「109」と組内番号「9」を同一視する", () => {
+    const r = { ...roster, schoolNo: "109" };
+    expect(matchesRosterIdentity({ ...input, schoolNo: "9" }, r)).toBe(true);
+    expect(matchesRosterIdentity({ ...input, schoolNo: "09" }, r)).toBe(true);
+    expect(matchesRosterIdentity({ ...input, schoolNo: "109" }, r)).toBe(true);
+    expect(matchesRosterIdentity({ ...input, schoolNo: "8" }, r)).toBe(false);
+  });
+  it("逆に名簿が組内番号でも学年通し番号で一致する", () => {
+    expect(matchesRosterIdentity({ ...input, schoolNo: "109" }, { ...roster, schoolNo: "9" })).toBe(true);
+  });
+  it("全角数字や空白、学年付きの組でも一致する", () => {
+    expect(matchesRosterIdentity({ grade: "３", klass: "３－１", schoolNo: "１０９", familyName: "佐藤" }, { ...roster, schoolNo: "109" })).toBe(true);
+  });
+  it("別学年の同じ下2桁には一致しない", () => {
+    expect(matchesRosterIdentity({ ...input, grade: "2", schoolNo: "109" }, { ...roster, schoolNo: "109" })).toBe(false);
+  });
+  it("同学年・同じ組番号なら、組の表記が違っても仮アカウントを触れる", () => {
+    expect(canTouchClaim({ grade: "3", klass: "1", name: "佐藤太郎" }, { grade: "3", klass: "3-1", name: "佐藤" })).toBe(true);
+  });
 });
 
 describe("仮アカウントは集計に入れない（10.3）", () => {
