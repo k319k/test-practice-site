@@ -704,7 +704,7 @@ function devCodeFor(env: Env, email: string): boolean {
  * 画面のコード入力へ進ませないよう、行を作る前にここで止める。
  */
 function canDeliverCode(env: Env, email: string): boolean {
-  return Boolean(env.RESEND_API_KEY) || devCodeFor(env, email);
+  return (Boolean(env.RESEND_API_KEY) && Boolean(env.EMAIL_FROM?.trim())) || devCodeFor(env, email);
 }
 
 const MAIL_UNAVAILABLE = "いまメールを送れません。先生に連絡してください。";
@@ -718,12 +718,14 @@ function sixDigits(): string {
 }
 
 async function sendCodeMail(env: Env, email: string, code: string): Promise<boolean> {
-  if (!env.RESEND_API_KEY) return false;
+  // 送信元は必ず設定値（EMAIL_FROM）を使う。未設定のまま別アドレスへ送らない。
+  const from = env.EMAIL_FROM?.trim();
+  if (!env.RESEND_API_KEY || !from) return false;
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
     body: JSON.stringify({
-      from: env.EMAIL_FROM ?? "テスト等練習 <no-reply@example.com>",
+      from,
       to: [email],
       subject: "ログインコード",
       text: `ログインコードは ${code} です。10分間・1回だけ有効です。\n心当たりがない場合は破棄してください。`,
@@ -1394,17 +1396,19 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const exists = await env.DB.prepare("SELECT 1 FROM email_auth WHERE email_hash=?").bind(hash).first();
     if (exists) return fail("already_registered", "このメールは登録済みです。「登録済みの方」からログインしてください", 409);
 
-    const roster = await env.DB.prepare(
-      "SELECT id, school_no, grade, klass, name FROM users WHERE school_no=? AND status='active' LIMIT 1",
-    )
-      .bind(schoolNo)
-      .first<{ id: string; school_no: string | null; grade: string | null; klass: string | null; name: string | null }>();
-    if (!roster || !matchesRosterIdentity({ grade, klass, schoolNo, familyName }, {
-      schoolNo: roster.school_no,
-      grade: roster.grade,
-      klass: roster.klass,
-      name: roster.name,
-    })) {
+    // 名簿は 組="3-1"、番号="109"（学年通し）のような表記があり得る。
+    // 入力（学年=3・組=1 や 組=3-1、番号=9 や 109）をそろえて照合する。
+    const rosterRows = await env.DB.prepare(
+      "SELECT id, school_no, grade, klass, name FROM users WHERE status='active' AND role='student' LIMIT 5000",
+    ).all<{ id: string; school_no: string | null; grade: string | null; klass: string | null; name: string | null }>();
+    const input = { grade, klass, schoolNo, familyName };
+    const matched = rosterRows.results.filter((r) =>
+      matchesRosterIdentity(input, { schoolNo: r.school_no, grade: r.grade, klass: r.klass, name: r.name }),
+    );
+    const normNo = (v: string | null | undefined) => (v ?? "").normalize("NFKC").replace(/\s+/g, "").toUpperCase();
+    const exact = matched.filter((r) => normNo(r.school_no) === normNo(schoolNo));
+    const roster = matched.length === 1 ? matched[0] : exact.length === 1 ? exact[0] : undefined;
+    if (!roster) {
       return fail("roster_mismatch", "学年・組・番号・姓を名簿と照合できませんでした。入力内容を確認してください", 403);
     }
     // 照合できても「仮」のまま作る。Chromebook で本人が選ぶまで記録を統合しない（10.3）。
@@ -1417,6 +1421,8 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     await env.DB.prepare("INSERT INTO email_auth (id, user_id, email_enc, email_hash, status, code_hash, expires_at, last_sent_at) VALUES (?,?,?,?,?,?,?,?)")
       .bind(uuid(), userId, maskEmail(email), hash, "pending", await sha256(code), new Date(Date.now() + CODE_TTL_MS).toISOString(), nowISO())
       .run();
+    // デモ宛先（ローカル開発のみ）は送信せずにコードを返す。email/start と同じ扱い。
+    if (devCodeFor(env, email)) return json({ sent: true, devCode: code });
     if (!(await sendCodeMail(env, email, code))) {
       await env.DB.batch([
         env.DB.prepare("DELETE FROM email_auth WHERE user_id=?").bind(userId),
@@ -1424,7 +1430,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       ]);
       return fail("mail_unavailable", MAIL_UNAVAILABLE, 503);
     }
-    return json({ sent: true, ...(devCodeFor(env, email) ? { devCode: code } : {}) });
+    return json({ sent: true });
   }
 
   // ── POST /api/auth/school ──
@@ -1542,14 +1548,14 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     // 見えてしまい、「違います」で他人の記録を消せてしまう。
     // 名簿はフルネーム、仮登録は姓だけなので、判定は claims.ts に1つだけ置く。
     const me = { grade: session.user.grade, klass: session.user.klass, name: session.user.name ?? null };
+    // 名簿と仮登録で組の持ち方（"3-1" / "1"）が違うことがあるので、学年・組の比較は
+    // SQL ではなく canTouchClaim（claims.ts）に任せる。
     const rows = await env.DB.prepare(
       `SELECT u.id, u.grade, u.klass, u.name, e.email_enc
          FROM users u JOIN email_auth e ON e.user_id = u.id
-        WHERE u.status='provisional' AND e.status='verified' AND u.grade=? AND u.klass=?
-        ORDER BY u.created_at DESC LIMIT 50`,
-    )
-      .bind(me.grade ?? "", me.klass ?? "")
-      .all<Record<string, unknown>>();
+        WHERE u.status='provisional' AND e.status='verified'
+        ORDER BY u.created_at DESC LIMIT 200`,
+    ).all<Record<string, unknown>>();
     await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
       .bind(uuid(), session.user.id, "claims_list", session.user.id, nowISO())
       .run();

@@ -80,7 +80,7 @@ API・ブラウザーのテストには開発サーバーとローカル D1 の�
 
 ## デプロイ概要
 
-`void.config.ts` が Worker 名、D1 バインディング、互換日、公開設定を管理します。`main` への push または手動実行で GitHub Actions がテスト・型チェックを行い、`npm run deploy` で Cloudflare に配備します。Actions の Secrets に `CLOUDFLARE_API_TOKEN`、必要に応じて Variables に `CLOUDFLARE_WORKERS_SUBDOMAIN` を設定します。
+`void.config.ts` が Worker 名、D1 バインディング、互換日、公開設定を管理します。`main` への push または手動実行で GitHub Actions がテスト・型チェックを行い、`npm run deploy` で Cloudflare に配備します。Actions の Secrets に `CLOUDFLARE_API_TOKEN`、Variables に `CLOUDFLARE_WORKERS_SUBDOMAIN` を設定します。
 
 本番 D1 の初期構築・更新は、バックアップを取ったうえで [`docs/implementation-cloudflare.md`](./docs/implementation-cloudflare.md) の手順に従ってください。`worker/migrations/` の SQL は既存 DB 用です。教材更新用スクリプトはデモ用 DB を初期化するため、本番教材の更新には教員画面または内容を確認した専用の更新手順を使います。
 

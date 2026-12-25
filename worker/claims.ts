@@ -24,8 +24,9 @@ export interface ClaimRosterPerson extends ClaimPerson {
  * 呼び出し側で姓の長さを見る必要がある（下の sameName で扱う）。
  */
 export function sameFamilyName(a: string | null, b: string | null): boolean {
-  const x = (a ?? "").trim();
-  const y = (b ?? "").trim();
+  // 名簿は「佐藤 太郎」のように空白を含むことがある。全角・空白の違いは無視する。
+  const x = (a ?? "").normalize("NFKC").replace(/\s+/g, "");
+  const y = (b ?? "").normalize("NFKC").replace(/\s+/g, "");
   if (!x || !y) return false;
   if (x === y) return true;
   const [short, long] = x.length <= y.length ? [x, y] : [y, x];
@@ -34,8 +35,57 @@ export function sameFamilyName(a: string | null, b: string | null): boolean {
   return long.startsWith(short);
 }
 
+/** 学年の表記ゆれ（"3年"・全角数字・空白）を数字だけにそろえる */
+export function normalizeGrade(raw: string | null | undefined): string {
+  const s = (raw ?? "").normalize("NFKC").replace(/\s+/g, "").replace(/年$/, "");
+  return /^\d+$/.test(s) ? String(Number(s)) : s;
+}
+
+/**
+ * 組の表記を「学年を除いた組番号」にそろえる。
+ * 名簿や画面では "3-1" のような学年付きの値、入力では "1" のような組だけの値がある。
+ * 学年付きの値が別学年を指しているときは null（不一致）を返す。
+ */
+export function classNumber(klass: string | null | undefined, grade?: string | null): string | null {
+  const k = (klass ?? "").normalize("NFKC").replace(/\s+/g, "").replace(/組$/, "");
+  if (!k) return null;
+  const combined = k.match(/^(\d+)(?:年|[-‐‑–—−－ー/／.．の])(\d+)$/);
+  if (combined) {
+    const g = normalizeGrade(grade);
+    if (g && String(Number(combined[1])) !== g) return null;
+    return String(Number(combined[2]));
+  }
+  if (/^\d+$/.test(k)) return String(Number(k));
+  return k;
+}
+
 export function sameClass(a: ClaimPerson, b: ClaimPerson): boolean {
-  return (a.grade ?? "") === (b.grade ?? "") && (a.klass ?? "") === (b.klass ?? "");
+  const ga = normalizeGrade(a.grade);
+  const gb = normalizeGrade(b.grade);
+  if (ga !== gb) return false;
+  const ca = classNumber(a.klass, ga);
+  const cb = classNumber(b.klass, gb);
+  if (ca !== null && cb !== null) return ca === cb;
+  return (a.klass ?? "").normalize("NFKC").trim() === (b.klass ?? "").normalize("NFKC").trim();
+}
+
+/**
+ * 番号の照合。名簿は "109" のような学年通し番号、画面の入力は "9" のような
+ * 組内番号（またはその逆）。先頭ゼロの違いも含めて同じ番号なら一致とみなす。
+ * 学科など数字でない番号（"D1" 等）は完全一致だけ。
+ */
+export function sameSchoolNo(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = (a ?? "").normalize("NFKC").replace(/\s+/g, "").toUpperCase();
+  const y = (b ?? "").normalize("NFKC").replace(/\s+/g, "").toUpperCase();
+  if (!x || !y) return false;
+  if (x === y) return true;
+  if (!/^\d+$/.test(x) || !/^\d+$/.test(y)) return false;
+  const nx = Number(x);
+  const ny = Number(y);
+  if (nx === ny) return true;
+  const [short, long] = nx < ny ? [nx, ny] : [ny, nx];
+  // 学年通し番号（3桁以上）の下2桁と、組内番号（2桁以下）を同一視する
+  return short < 100 && long >= 100 && long % 100 === short;
 }
 
 /** 一覧に出す・統合してよい相手か */
@@ -48,15 +98,12 @@ export function matchesRosterIdentity(
   input: { grade: string; klass: string; schoolNo: string; familyName: string },
   roster: ClaimRosterPerson,
 ): boolean {
-  const grade = input.grade.trim();
-  const klass = input.klass.trim();
-  const rosterKlass = (roster.klass ?? "").trim();
-  return (
-    input.schoolNo.trim() === (roster.schoolNo ?? "").trim() &&
-    grade === (roster.grade ?? "").trim() &&
-    (klass === rosterKlass || `${grade}-${klass}` === rosterKlass) &&
-    sameFamilyName(roster.name, input.familyName)
-  );
+  const grade = normalizeGrade(input.grade);
+  if (!grade || grade !== normalizeGrade(roster.grade)) return false;
+  const inputClass = classNumber(input.klass, grade);
+  const rosterClass = classNumber(roster.klass, grade);
+  if (inputClass === null || rosterClass === null || inputClass !== rosterClass) return false;
+  return sameSchoolNo(input.schoolNo, roster.schoolNo) && sameFamilyName(roster.name, input.familyName);
 }
 
 /** 仮アカウントは集計（ランキング・クラス）に入れない（10.3） */

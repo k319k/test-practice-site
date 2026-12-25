@@ -76,7 +76,7 @@ npm run build
 npm run deploy
 ```
 
-GitHub Actions は `main` への push または手動実行で `npm ci`、テスト、型チェック、`npm run deploy` を実行します。Actions から配備するには `CLOUDFLARE_API_TOKEN` を Repository Secret に登録します。`CLOUDFLARE_WORKERS_SUBDOMAIN` は workflow の既定値を使うか Repository Variable で指定します。
+GitHub Actions は `main` への push または手動実行で `npm ci`、テスト、型チェック、`npm run deploy` を実行します。Actions から配備するには `CLOUDFLARE_API_TOKEN` を Repository Secret に登録します。`CLOUDFLARE_WORKERS_SUBDOMAIN` は Repository Variable で指定します（ソースに書かない）。
 
 配備後は少なくとも `/api/health` の DB 接続と教材数を確認し、認証が必要な画面/API と静的画面の読み込みを検証します。Worker コードに保持期間削除の `scheduled` handler はありますが、実行頻度は Cloudflare 側の Cron Trigger 設定でも確認してください。ハンドラーがあるだけでは定期実行の設定済みを意味しません。
 
