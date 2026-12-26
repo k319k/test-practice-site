@@ -1014,7 +1014,6 @@ export function App() {
       <aside className="sidenav" id="sidenav" aria-label="メニュー">
         <div className="sidenav-inner">
           <div className="sidenav-head">
-            <span className="sidenav-title">テスト等練習サイト</span>
             <button
               type="button"
               className="icon-btn sidenav-toggle"
@@ -1026,6 +1025,7 @@ export function App() {
             >
               <IconMenu />
             </button>
+            <span className="sidenav-title">テスト等練習サイト</span>
           </div>
           <span className="sidenav-label">メニュー</span>
           <nav className="sidenav-nav" aria-label="主要メニュー">

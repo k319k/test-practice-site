@@ -18,6 +18,10 @@ const closeNotice = async (page) => {
   if (await btn.isVisible().catch(() => false)) {
     await btn.click();
     await page.waitForTimeout(150);
+    // 閉じるボタンの位置にカーソルが残ると、直下のタイルが hover で2px持ち上がり
+    // 行の実測がずれる。計測前に左上へ逃がす
+    await page.mouse.move(1, 1).catch(() => {});
+    await page.waitForTimeout(170);
   }
 };
 
@@ -278,9 +282,17 @@ for (const { w, kind } of WIDTHS) {
       const r = b.getBoundingClientRect();
       return r.width > 0 && r.height > 0 && (r.height < 44 || r.width < 44);
     }).map((b) => (b.getAttribute("aria-label") || b.textContent || "").trim().slice(0, 12));
+    const titleEl = document.querySelector(".sidenav-title");
+    const icoEl = document.querySelector(".sidenav-link .sidenav-ico");
+    const toggleRect = toggle?.getBoundingClientRect();
+    const titleRect = titleEl?.getBoundingClientRect();
+    const icoRect = icoEl?.getBoundingClientRect();
     return {
       sideW: Math.round(sideRect.width),
       mainW: Math.round(mainRect.width),
+      toggleLeftOfTitle: !!(toggleRect && titleRect && toggleRect.right <= titleRect.left + 1),
+      toggleAlignedWithIcon: !!(toggleRect && icoRect && Math.abs((toggleRect.left + toggleRect.right) / 2 - (icoRect.left + icoRect.right) / 2) <= 1.5),
+      toggleCenterOffset: toggleRect ? Math.round((toggleRect.left + toggleRect.right) / 2 - sideRect.left - sideRect.width / 2) : 999,
       menuTextVisible: visibleTexts,
       icons: document.querySelectorAll(".sidenav-link .sidenav-ico svg").length,
       statusVisible,
@@ -293,10 +305,12 @@ for (const { w, kind } of WIDTHS) {
   });
   const before = await measure();
   check("PC 折りたたみ前は左バー240px", before.sideW === 240 && before.menuTextVisible >= 4, JSON.stringify(before));
+  check("PC 折りたたみボタンは左端でアイコン列に揃う", before.toggleLeftOfTitle && before.toggleAlignedWithIcon, JSON.stringify(before));
   await page.locator(".sidenav-toggle").click();
   await page.waitForTimeout(200);
   const collapsed = await measure();
   check("PC 折りたたみで左バー72px", collapsed.sideW === 72, JSON.stringify(collapsed));
+  check("PC 折りたたみ時もボタンは中央", Math.abs(collapsed.toggleCenterOffset) <= 1, JSON.stringify(collapsed));
   check(
     "PC 折りたたみでアイコンだけ",
     collapsed.collapsed && collapsed.icons >= 4 && collapsed.menuTextVisible === 0 && collapsed.statusVisible === false,
