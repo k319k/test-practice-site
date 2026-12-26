@@ -33,7 +33,7 @@ import { ConsentView } from "./views/ConsentView";
 import { MyTestsView, type MySaveResult, type MyTestDraft } from "./views/MyTestsView";
 import { loadMyTests, MyTest, saveMyTests, toBook } from "./lib/myTests";
 import { RankingView } from "./views/RankingView";
-import { IconChart, IconDevices, IconHome, IconSettings, IconStar, IconTrophy, IconUser, IconX } from "./components/Icons";
+import { IconChart, IconDevices, IconHome, IconMenu, IconSettings, IconStar, IconTrophy, IconUser, IconX } from "./components/Icons";
 import { parsePath, routePath, routeTitle, type Route } from "./lib/routes";
 import { displayName } from "./lib/display";
 export type { Route, RouteName } from "./lib/routes";
@@ -62,6 +62,26 @@ export function App() {
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"study" | "display">("study");
+  // PC の左バーは折りたためる（アイコンだけの表示）。状態はこの端末に保存する
+  const [sidenavCollapsed, setSidenavCollapsed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem("tps:sidenav") === "collapsed";
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidenav = () => {
+    setSidenavCollapsed((v) => {
+      const next = !v;
+      try {
+        window.localStorage.setItem("tps:sidenav", next ? "collapsed" : "expanded");
+      } catch {
+        /* 保存できなくても表示は切り替わる */
+      }
+      return next;
+    });
+  };
   const [timerSubject, setTimerSubject] = useState<Subject>("kanji");
   const [listOpen, setListOpen] = useState(false);
   const [listFilter, setListFilter] = useState<"all" | "star" | "miss" | "miss2" | "master">("all");
@@ -927,8 +947,15 @@ export function App() {
     showToast("集中学習を開始しました");
   };
 
+  const sidenavStatusText =
+    data.queue.length > 0
+      ? `同期待ち ${data.queue.length}件（自動保存済み）`
+      : online
+        ? "オンライン"
+        : "オフライン（自動で送信します）";
+
   return (
-    <div className={`app${route.name === "quiz" ? " app-quiz" : ""}`}>
+    <div className={`app${route.name === "quiz" ? " app-quiz" : ""}${sidenavCollapsed ? " sidenav-collapsed" : ""}`}>
       {/* ヘッダーは1段。タイトル・行き先・アカウント・設定を同じ行に置き、
           2段目のタブ行を作らない（縦の余白を本文に返す）。スマホは下タブが行き先を持つ */}
       <header className="topbar">
@@ -984,9 +1011,22 @@ export function App() {
       {/* PC（1024px 以上）はヘッダーを左のバーへ移す。タイトル・行き先・アカウント・設定を
           すべてバーの中に置き、ヘッダーはその幅では隠す（styles.css）。
           スマホの下タブ・タブレットのヘッダーと同じ配列を描く */}
-      <aside className="sidenav" aria-label="メニュー">
+      <aside className="sidenav" id="sidenav" aria-label="メニュー">
         <div className="sidenav-inner">
-          <span className="sidenav-title">テスト等練習サイト</span>
+          <div className="sidenav-head">
+            <span className="sidenav-title">テスト等練習サイト</span>
+            <button
+              type="button"
+              className="icon-btn sidenav-toggle"
+              aria-label={sidenavCollapsed ? "メニューを広げる" : "メニューを折りたたむ"}
+              aria-expanded={!sidenavCollapsed}
+              aria-controls="sidenav"
+              title={sidenavCollapsed ? "メニューを広げる" : "メニューを折りたたむ"}
+              onClick={toggleSidenav}
+            >
+              <IconMenu />
+            </button>
+          </div>
           <span className="sidenav-label">メニュー</span>
           <nav className="sidenav-nav" aria-label="主要メニュー">
             {links.map((n) => (
@@ -994,10 +1034,11 @@ export function App() {
                 key={n.id}
                 className="sidenav-link"
                 aria-current={isCurrent(n.id) ? "page" : undefined}
+                title={sidenavCollapsed ? n.label : undefined}
                 onClick={() => navigate({ name: n.id })}
               >
                 <span className="sidenav-ico" aria-hidden>{n.icon}</span>
-                <span>{n.label}</span>
+                <span className="sidenav-text">{n.label}</span>
               </button>
             ))}
           </nav>
@@ -1007,27 +1048,23 @@ export function App() {
               className={`sidenav-status ${data.queue.length > 0 ? "has-queue" : ""}`}
               role="status"
               data-online={online ? "true" : "false"}
-              title={data.queue.length > 0 ? "端末に保存済みです。つながると自動で送ります" : undefined}
+              title={sidenavCollapsed ? sidenavStatusText : data.queue.length > 0 ? "端末に保存済みです。つながると自動で送ります" : undefined}
             >
-              {data.queue.length > 0
-                ? `同期待ち ${data.queue.length}件（自動保存済み）`
-                : online
-                  ? "オンライン"
-                  : "オフライン（自動で送信します）"}
+              <span className="sidenav-status-text">{sidenavStatusText}</span>
             </span>
             <div className="sidenav-foot-row">
               {me ? (
                 <button className="sidenav-user" title="アカウントと端末" onClick={() => navigate({ name: "devices" })}>
                   <IconUser size={16} />
-                  <span>
+                  <span className="sidenav-text">
                     {displayName(me)}
                     <span className="topbar-user-suffix"> さん</span>
                   </span>
                 </button>
               ) : (
-                <button className="sidenav-login" onClick={() => navigate({ name: "login" })}>
+                <button className="sidenav-login" title={sidenavCollapsed ? "ログイン" : undefined} onClick={() => navigate({ name: "login" })}>
                   <IconUser size={16} />
-                  <span>ログイン</span>
+                  <span className="sidenav-text">ログイン</span>
                 </button>
               )}
               <button
