@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccountInfo, AppData, AnswerEvent, Book, DailyLog, Direction, Notice, ProgressEntry, SettingsPreset, StudySettings, Subject, UserInfo } from "./lib/types";
+import { AccountInfo, AppData, AnswerEvent, Book, DailyLog, Direction, Notice, ProgressEntry, StudySettings, Subject, UserInfo } from "./lib/types";
 import {
-  DEFAULT_PRESETS,
   adoptUser,
   bumpDaily,
   enqueue,
@@ -14,12 +13,12 @@ import {
   clearLocalData,
   todayKey,
 } from "./lib/store";
-import { api, ApiError, getSchoolIdentityToken, hasSession, type ServerMyTest } from "./lib/api";
+import { api, ApiError, hasSession, isAppsScript, type ServerMyTest } from "./lib/api";
 import { loadBooks } from "./lib/books";
 import { useChime, useInterval, useOnline } from "./lib/hooks";
 import { applyTheme, loadTheme, saveTheme, watchTheme, type ThemeMode } from "./lib/theme";
 import { SetSession } from "./engine/session";
-import { parseItems, toEngineState } from "./lib/quiz";
+import { toEngineState } from "./lib/quiz";
 import { QuizState } from "./lib/quizTypes";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import { HomeView } from "./views/HomeView";
@@ -61,14 +60,10 @@ export function App() {
     typeof window === "undefined" ? { name: "home" } : parsePath(window.location.pathname, window.location.search),
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<"study" | "display" | "preset" | "data">("study");
+  const [settingsTab, setSettingsTab] = useState<"study" | "display">("study");
   const [timerSubject, setTimerSubject] = useState<Subject>("kanji");
   const [listOpen, setListOpen] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
-  const [editText, setEditText] = useState("");
   const [listFilter, setListFilter] = useState<"all" | "star" | "miss" | "miss2" | "master">("all");
-  const [presetName, setPresetName] = useState("");
-  const importRef = useRef<HTMLInputElement | null>(null);
   const [serverBooks, setBooks] = useState<Book[]>([]);
   // 自作テスト（6.5）。ログイン中はサーバの自分の分＋共有分、ゲストはこの端末の分だけ
   const [myTests, setMyTests] = useState<MyTest[]>(() => loadMyTests().filter((t) => t.owner === "guest"));
@@ -77,6 +72,8 @@ export function App() {
   const userId = user?.id ?? null;
   const books = useMemo<Book[]>(() => [...serverBooks, ...myTests.map(toBook)], [serverBooks, myTests]);
   const [notices, setNotices] = useState<Notice[]>([]);
+  const [noticePopupOpen, setNoticePopupOpen] = useState(false);
+  const [bootstrapReady, setBootstrapReady] = useState(false);
   const [account, setAccount] = useState<AccountInfo | null>(null);
   // オフライン表示は「端末の回線」と「通信そのものが届かなかったか」の2つで決める。
   // 以前は 401/429/500 のような「応答が返ってきた失敗」でもオフラインにしていたため、
@@ -109,6 +106,23 @@ export function App() {
     setToast({ text, err });
     window.setTimeout(() => setToast(null), 3200);
   }, []);
+
+  const markNoticesRead = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    setNotices((current) => current.map((notice) => (ids.includes(notice.id) ? { ...notice, read: true } : notice)));
+    if (user) {
+      const requests: Array<Promise<{ marked: number }>> = [];
+      for (let i = 0; i < ids.length; i += 20) requests.push(api.markNoticesRead(ids.slice(i, i + 20)));
+      void Promise.all(requests).catch((e: unknown) => {
+        showToast(e instanceof ApiError ? e.message : "お知らせを既読にできませんでした。", true);
+      });
+    }
+  }, [showToast, user]);
+
+  const openNoticePopup = useCallback(() => {
+    setNoticePopupOpen(true);
+    markNoticesRead(notices.filter((notice) => notice.read !== true).map((notice) => notice.id));
+  }, [markNoticesRead, notices]);
 
   // 自作テストの読み込み。ログイン中はサーバ（自分の分＋公開範囲内の共有分）、ゲストは端末内の分だけ
   useEffect(() => {
@@ -156,7 +170,6 @@ export function App() {
         queue: [...prev.queue],
         settings: { ...prev.settings },
         stars: { ...prev.stars },
-        presets: prev.presets,
       };
       fn(next);
       saveData(next, immediate);
@@ -168,30 +181,31 @@ export function App() {
   // replace=true は「戻るで元の画面に戻したくない」とき（結果表示・中断など）
   const go = useCallback((r: Route, replace = false) => {
     setRoute(r);
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || isAppsScript()) return;
     const url = routePath(r);
     const current = window.location.pathname + window.location.search;
     if (current !== url) window.history[replace ? "replaceState" : "pushState"]({ appRoute: r.name }, "", url);
   }, []);
 
   const boot = useCallback(async () => {
+    setBootstrapReady(false);
     try {
       if (!autoSchoolLoginAttempted.current) {
         autoSchoolLoginAttempted.current = true;
-        try {
-          const idToken = await getSchoolIdentityToken();
-          if (idToken) {
-            await api.schoolLogin(idToken);
+        if (isAppsScript()) {
+          try {
+            await api.schoolLogin();
             autoSchoolLoginSucceeded.current = true;
+          } catch (e) {
+            showToast((e as Error).message, true);
           }
-        } catch (e) {
-          showToast((e as Error).message, true);
         }
       }
       const res = await api.bootstrap();
       setUser(res.user);
       setNotices(res.notices ?? []);
       setAccount(res.account ?? null);
+      setBootstrapReady(true);
       setNetDown(false);
       // 取り込んだ教材（D1にだけある本）は、端末の静的データに無いので取りに行く（M1/M2）。
       // ただし教材APIはログイン必須。未ログインで叩くと 401 が冊数ぶん並ぶだけなので、
@@ -635,6 +649,9 @@ export function App() {
     }
     setUser(null);
     setAccount(null);
+    setNotices([]);
+    setNoticePopupOpen(false);
+    setBootstrapReady(false);
     const fresh = clearLocalData();
     setData(fresh);
     saveData(fresh, true);
@@ -742,6 +759,7 @@ export function App() {
   // Void のページルーターも popstate を拾って画面を取り替えてしまうので、
   // capture で先に伝播を止め、アプリ側の切替だけにする。
   useEffect(() => {
+    if (isAppsScript()) return;
     const stopVoid = (e: PopStateEvent) => e.stopImmediatePropagation();
     const onPop = () => setRoute(parsePath(window.location.pathname, window.location.search));
     // 自分の処理を先に登録し、そのあとで Void のルーターを止める（capture の登録順で走る）
@@ -772,7 +790,26 @@ export function App() {
 
   const me = user;
   // 利用規約に同意するまでは学習画面へ進めない（研究への協力は任意。11.5）
-  const needConsent = !!me && !!account && account.termsVersion !== account.termsCurrent;
+  const requireTerms = !!me && !!account && account.termsVersion !== account.termsCurrent;
+  const needResearchConsent = me?.role === "student" && !!account && !account.consentAt;
+  const needConsent = requireTerms || needResearchConsent;
+  const popupNotices = useMemo(() => {
+    const seen = new Set<string>();
+    return notices.filter((notice) => {
+      const key = notice.body.trim();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [notices]);
+
+  useEffect(() => {
+    if (!bootstrapReady || needConsent || route.name === "login") return;
+    const unread = notices.filter((notice) => notice.read !== true);
+    if (unread.length === 0) return;
+    setNoticePopupOpen(true);
+    markNoticesRead(unread.map((notice) => notice.id));
+  }, [bootstrapReady, markNoticesRead, needConsent, notices, route.name]);
   // 行き先は1つの配列にまとめる。PC はヘッダー下のナビ、スマホは下タブが同じ配列を描く
   const links = useMemo(
     () => [
@@ -796,37 +833,11 @@ export function App() {
       d.settings[key] = value;
     });
 
-  const applyPreset = (p: SettingsPreset) => {
-    mutate((d) => {
-      d.settings = { ...d.settings, ...p.settings };
-    });
-    showToast(`プリセット「${p.name}」を適用しました`);
-  };
-
-  const savePreset = () => {
-    const name = presetName.trim();
-    if (!name) return;
-    const p: SettingsPreset = { id: `preset_${Date.now()}`, name, settings: { ...data.settings } };
-    mutate((d) => {
-      d.presets = [...d.presets, p];
-    });
-    setPresetName("");
-    showToast(`プリセット「${name}」を保存しました`);
-  };
-
-  const removePreset = (id: string) => {
-    mutate((d) => {
-      d.presets = d.presets.filter((p) => p.id !== id);
-    });
-    showToast("プリセットを削除しました");
-  };
-
   const exportData = () => {
     const payload = {
       version: 2,
       exportedAt: new Date().toISOString(),
       settings: data.settings,
-      presets: data.presets,
       stars: data.stars,
       progress: data.progress,
     };
@@ -846,14 +857,12 @@ export function App() {
       try {
         const parsed = JSON.parse(String(reader.result)) as {
           settings?: Partial<StudySettings>;
-          presets?: SettingsPreset[];
           stars?: Record<string, boolean>;
           progress?: AppData["progress"];
         };
         if (!window.confirm("バックアップを読み込みますか？（いまの設定と学習データに上書きされます）")) return;
         mutate((d) => {
           if (parsed.settings) d.settings = { ...d.settings, ...parsed.settings };
-          if (Array.isArray(parsed.presets)) d.presets = parsed.presets;
           if (parsed.stars) d.stars = { ...d.stars, ...parsed.stars };
           if (parsed.progress) d.progress = { ...d.progress, ...parsed.progress };
         }, true);
@@ -913,26 +922,6 @@ export function App() {
     setListOpen(false);
     startSet(listBook.id, Math.min(20, Math.max(5, ids.length)), listDir, data.settings.typedEnabled, ids);
     showToast("集中学習を開始しました");
-  };
-
-  // 問題データ編集。参照実装と同じく、この画面を開いている間だけ有効な上書き
-  // （再読み込みで配布データに戻る）。進捗は問題番号で引き継がれる
-  const openEdit = () => {
-    if (!listBook) return;
-    setEditText(listBook.items.map((it) => `${it.prompt}\t${it.answer}`).join("\n"));
-    setEditOpen(true);
-  };
-
-  const applyEdit = () => {
-    if (!listBook) return;
-    const items = parseItems(editText);
-    if (items.length === 0) {
-      showToast("問題が1問も読み取れませんでした", true);
-      return;
-    }
-    setBooks((prev) => prev.map((b) => (b.id === listBook.id ? { ...b, items } : b)));
-    setEditOpen(false);
-    showToast(`問題データを更新しました（${items.length}問）`);
   };
 
   return (
@@ -1057,12 +1046,14 @@ export function App() {
           <ConsentView
             account={account}
             userName={me?.name ?? ""}
+            requireTerms={requireTerms}
+            askResearch={me?.role === "student"}
             onAccepted={(acc) => setAccount(acc)}
             onLogout={() => void logout()}
           />
         ) : (
         <>
-        {route.name === "home" && (
+        {(route.name === "home" || route.name === "login") && (
           <HomeView
             books={books}
             data={data}
@@ -1074,11 +1065,7 @@ export function App() {
             onOpenBook={(id) => navigate({ name: "setup", bookId: id })}
             onResume={resume}
             onNavigate={navigate}
-            onDismissNotices={() => setNotices([])}
-            onMarkRead={(ids) => {
-              setNotices((ns) => ns.map((n) => (ids.includes(n.id) ? { ...n, read: true } : n)));
-              if (user) void api.markNoticesRead(ids).catch(() => undefined);
-            }}
+            onOpenNotices={openNoticePopup}
           />
         )}
 
@@ -1086,6 +1073,7 @@ export function App() {
           <SetupView
             book={books.find((b) => b.id === route.bookId) ?? null}
             data={data}
+            onOpenQuestionList={() => setListOpen(true)}
             onStart={startSet}
             onBack={() => navigate({ name: "home" })}
           />
@@ -1172,25 +1160,15 @@ export function App() {
               }, true);
               showToast("端末内のデータを消しました");
             }}
+            onExportBackup={exportData}
+            onImportBackup={importData}
+            onResetLearning={resetLearning}
             onLogout={() => void logout()}
             onLogin={() => navigate({ name: "login" })}
-            sound={data.settings.sound}
-            onToggleSound={() => mutate((d) => (d.settings.sound = !d.settings.sound))}
           />
         )}
 
-        {route.name === "login" && (
-          <LoginView
-            onSuccess={(u) => {
-              setUser(u);
-              void boot();
-              go({ name: "home" }, true);
-            }}
-            onGuest={() => go({ name: "home" }, true)}
-          />
-        )}
-
-        {route.name === "teacher" && <TeacherView role={me?.role ?? "student"} />}
+        {route.name === "teacher" && <TeacherView role={me?.role ?? "student"} books={books} />}
 
         {route.name === "ranking" && (
           <RankingView
@@ -1204,6 +1182,64 @@ export function App() {
         </>
         )}
       </main>
+
+      <Dialog
+        open={route.name === "login"}
+        onOpenChange={(open) => {
+          if (!open && route.name === "login") go({ name: "home" });
+        }}
+      >
+        <DialogContent className="sheet-panel login-dialog" overlayClassName="sheet-backdrop" showCloseButton={false} aria-label="ログイン・登録">
+          <div className="sheet-head">
+            <DialogTitle className="text-base leading-[1.65] font-bold">ログイン・登録</DialogTitle>
+            <button className="icon-btn" aria-label="閉じる" onClick={() => go({ name: "home" })}>
+              <IconX />
+            </button>
+          </div>
+          <div className="sheet-body login-dialog-body">
+            <LoginView
+              onSuccess={(u) => {
+                setUser(u);
+                void boot();
+                go({ name: "home" }, true);
+              }}
+              onGuest={() => go({ name: "home" }, true)}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={noticePopupOpen} onOpenChange={setNoticePopupOpen}>
+        <DialogContent className="sheet-panel notice-popup" overlayClassName="sheet-backdrop" showCloseButton={false} aria-label="お知らせ">
+          <div className="sheet-head">
+            <DialogTitle className="text-base leading-[1.65] font-bold">お知らせ</DialogTitle>
+            <button className="icon-btn" aria-label="閉じる" onClick={() => setNoticePopupOpen(false)}>
+              <IconX />
+            </button>
+          </div>
+          <div className="sheet-body">
+            {popupNotices.length === 0 ? (
+              <p className="small muted">お知らせはありません。</p>
+            ) : (
+              <ul className="notice-list">
+                {popupNotices.map((notice) => (
+                  <li key={notice.id} className={notice.importance === "important" ? "important" : undefined}>
+                    <div className="notice-item-head">
+                      {notice.importance === "important" && <span className="chip important">重要</span>}
+                      <b>{notice.title ?? notice.author}</b>
+                      <span className="tiny muted">{notice.author}・{notice.createdAt.slice(0, 10)}</span>
+                    </div>
+                    <p>{notice.body}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div style={{ display: "flex", justifyContent: "flex-end", padding: "0 20px 18px" }}>
+            <button className="btn" onClick={() => setNoticePopupOpen(false)}>閉じる</button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* 端末の状態はサイドバー（1024px以上）に出す。狭い画面だけ下に1行残す。
           サイト名はヘッダーとサイドバーにあり、ここに繰り返さない */}
@@ -1252,10 +1288,8 @@ export function App() {
           <div className="sheet-tabs" role="tablist" aria-label="設定の種類">
             {(
               [
-                { id: "study" as const, label: "学習" },
-                { id: "display" as const, label: "表示" },
-                { id: "preset" as const, label: "プリセット" },
-                { id: "data" as const, label: "データ" },
+                { id: "study" as const, label: "学習・回答" },
+                { id: "display" as const, label: "画面・音声" },
               ]
             ).map((t) => (
               <button
@@ -1273,6 +1307,7 @@ export function App() {
           <div className="sheet-body">
             {settingsTab === "study" && (
               <div className="set-list">
+                <div className="set-sep">出題・回答</div>
                 <SetRow
                   title="手書きキャンバス"
                   note="漢字は書いてから自己採点、数学は計算用のメモ（採点しません）"
@@ -1291,6 +1326,7 @@ export function App() {
                   pressed={data.settings.dir === "rev"}
                   onPress={() => updateSetting("dir", data.settings.dir === "rev" ? "fwd" : "rev")}
                 />
+                <div className="set-sep">タイマー</div>
                 <div className="set-row col">
                   <span className="set-row-title">タイマー学習の時間</span>
                   <div className="seg mini" role="group" aria-label="タイマー設定の教科" style={{ marginBottom: 8 }}>
@@ -1349,35 +1385,6 @@ export function App() {
                     ))}
                   </div>
                 </div>
-                <div className="set-sep">読み上げ</div>
-                <SetRow
-                  title="自動音声読み上げ"
-                  note="答えが出たときに読み上げます"
-                  pressed={data.settings.autoSpeak}
-                  onPress={() => updateSetting("autoSpeak", !data.settings.autoSpeak)}
-                />
-                <SetRow
-                  title="読み上げボタン"
-                  note="答えの横にスピーカーを出します"
-                  pressed={data.settings.speakButton}
-                  onPress={() => updateSetting("speakButton", !data.settings.speakButton)}
-                />
-                <SetRow
-                  title="キーボードで読み上げ"
-                  note="Space で読み上げ、Enter で次へ"
-                  pressed={data.settings.keyboardSpeak}
-                  onPress={() => updateSetting("keyboardSpeak", !data.settings.keyboardSpeak)}
-                />
-                <div className="set-row col">
-                  <span className="set-row-title">読み上げの速さ</span>
-                  <div className="seg mini" role="group" aria-label="読み上げの速さ">
-                    {["遅め", "少し遅め", "標準"].map((label, i) => (
-                      <button key={label} aria-pressed={data.settings.rateIndex === i} onClick={() => updateSetting("rateIndex", i)}>
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
                 <div className="set-sep">聞き取り</div>
                 <SetRow
                   title="聞き取り練習モード"
@@ -1390,9 +1397,10 @@ export function App() {
 
             {settingsTab === "display" && (
               <div className="set-list">
+                <div className="set-sep">画面</div>
                 <div className="sheet-group">
-                  <span className="label">画面の明るさ</span>
-                  <div className="theme-choice" role="group" aria-label="画面の明るさ">
+                  <span className="label">画面テーマ</span>
+                  <div className="theme-choice" role="group" aria-label="画面テーマ">
                     {(
                       [
                         { id: "auto" as const, label: "自動", note: "端末の設定に合わせる" },
@@ -1460,103 +1468,40 @@ export function App() {
                     ))}
                   </div>
                 </div>
-              </div>
-            )}
-
-            {settingsTab === "preset" && (
-              <div className="set-list">
-                <p className="tiny muted">いまの設定を名前を付けて保存し、あとで呼び出せます。</p>
-                <div className="preset-save">
-                  <input
-                    className="input"
-                    value={presetName}
-                    onChange={(e) => setPresetName(e.target.value)}
-                    placeholder="プリセット名"
-                    maxLength={24}
-                  />
-                  <button className="btn" onClick={savePreset} disabled={!presetName.trim()}>保存</button>
-                </div>
-                <div className="preset-list">
-                  {data.presets.map((p) => (
-                    <div className="preset-row" key={p.id}>
-                      <button className="preset-apply" onClick={() => applyPreset(p)}>
-                        <span className="preset-name">{p.name}</span>
-                        <span className="tiny muted">適用</span>
-                      </button>
-                      <button className="preset-del" onClick={() => removePreset(p.id)} aria-label={`${p.name}を削除`}>
-                        <IconX size={16} />
-                      </button>
-                    </div>
-                  ))}
-                  {data.presets.length === 0 && <p className="small muted">まだプリセットがありません。</p>}
-                </div>
-                <button
-                  className="btn-link small"
-                  onClick={() => {
-                    mutate((d) => {
-                      d.presets = DEFAULT_PRESETS.map((p) => ({ ...p, settings: { ...p.settings } }));
-                    });
-                    showToast("初期プリセットに戻しました");
-                  }}
-                >
-                  初期プリセットに戻す
-                </button>
-              </div>
-            )}
-
-            {settingsTab === "data" && (
-              <div className="set-list">
-                <button className="sheet-link" onClick={() => { setSettingsOpen(false); setListOpen(true); }}>
-                  問題リスト（{listBook ? listBook.items.length : 0}問）
-                </button>
-                <button className="sheet-link" onClick={() => { setSettingsOpen(false); openEdit(); }}>
-                  問題データを編集（{listBook ? listBook.title : "教材なし"}）
-                </button>
-                <div className="data-btns">
-                  <button className="btn ghost" onClick={exportData}>エクスポート</button>
-                  <button className="btn ghost" onClick={() => importRef.current?.click()}>インポート</button>
-                </div>
-                <input
-                  ref={importRef}
-                  type="file"
-                  accept="application/json,.json"
-                  hidden
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) importData(f);
-                    e.currentTarget.value = "";
-                  }}
+                <div className="set-sep">音声</div>
+                <SetRow
+                  title="正解時の音"
+                  note="正解したときに効果音を鳴らします"
+                  pressed={data.settings.sound}
+                  onPress={() => updateSetting("sound", !data.settings.sound)}
                 />
-                <p className="tiny muted">設定・要復習の星・学習の記録を JSON で保存／復元します。端末内だけのデータです。</p>
-                <div className="sheet-group">
-                  <span className="label">アカウント</span>
-                  {me ? (
-                    <button
-                      className="sheet-link"
-                      onClick={() => {
-                        setSettingsOpen(false);
-                        void logout();
-                      }}
-                    >
-                      ログアウト（{me.name}）
-                    </button>
-                  ) : (
-                    <button
-                      className="sheet-link"
-                      onClick={() => {
-                        setSettingsOpen(false);
-                        navigate({ name: "login" });
-                      }}
-                    >
-                      ログイン
-                    </button>
-                  )}
-                </div>
-                <div className="sheet-group">
-                  <span className="label">学習データ</span>
-                  <button className="sheet-link danger" onClick={resetLearning}>
-                    学習履歴をリセット（進捗と星）
-                  </button>
+                <SetRow
+                  title="自動音声読み上げ"
+                  note="答えが出たときに読み上げます"
+                  pressed={data.settings.autoSpeak}
+                  onPress={() => updateSetting("autoSpeak", !data.settings.autoSpeak)}
+                />
+                <SetRow
+                  title="読み上げボタン"
+                  note="答えの横にスピーカーを出します"
+                  pressed={data.settings.speakButton}
+                  onPress={() => updateSetting("speakButton", !data.settings.speakButton)}
+                />
+                <SetRow
+                  title="キーボードで読み上げ"
+                  note="Space で読み上げ、Enter で次へ"
+                  pressed={data.settings.keyboardSpeak}
+                  onPress={() => updateSetting("keyboardSpeak", !data.settings.keyboardSpeak)}
+                />
+                <div className="set-row col">
+                  <span className="set-row-title">読み上げの速さ</span>
+                  <div className="seg mini" role="group" aria-label="読み上げの速さ">
+                    {["遅め", "少し遅め", "標準"].map((label, i) => (
+                      <button key={label} aria-pressed={data.settings.rateIndex === i} onClick={() => updateSetting("rateIndex", i)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
@@ -1626,52 +1571,6 @@ export function App() {
             <button className="btn primary block" onClick={startFocused} disabled={filteredRows.length === 0}>
               この{filteredRows.length}問で集中学習
             </button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* 問題データの編集。参照実装と同じく、開いている間だけの上書き */}
-      <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent
-          className="sheet-panel list-panel"
-          overlayClassName="sheet-backdrop"
-          showCloseButton={false}
-          aria-label="問題データの編集"
-          aria-describedby={undefined}
-        >
-          <div className="sheet-head">
-            <DialogTitle className="text-base leading-[1.65] font-bold">
-              問題データの編集{listBook ? `（${listBook.title}）` : ""}
-            </DialogTitle>
-            <button className="icon-btn" aria-label="閉じる" onClick={() => setEditOpen(false)}>
-              <IconX />
-            </button>
-          </div>
-          <div className="edit-body">
-            <p className="tiny muted">
-              1行に1問「問題 [タブまたはスペース] 答え」で書きます。この画面を開いている間だけ有効で、再読み込みすると配布データに戻ります。
-            </p>
-            <textarea
-              className="input mono edit-text"
-              value={editText}
-              onChange={(e) => setEditText(e.target.value)}
-              spellCheck={false}
-              aria-label="問題データ"
-            />
-          </div>
-          <div className="edit-foot">
-            <button className="btn ghost" onClick={() => setEditOpen(false)}>戻る</button>
-            <button
-              className="btn ghost"
-              onClick={() => {
-                if (!listBook) return;
-                if (!window.confirm("編集中の問題データを配布データに戻しますか？")) return;
-                setEditText(listBook.items.map((it) => `${it.prompt}\t${it.answer}`).join("\n"));
-              }}
-            >
-              初期化
-            </button>
-            <button className="btn primary" onClick={applyEdit}>適用</button>
           </div>
         </DialogContent>
       </Dialog>

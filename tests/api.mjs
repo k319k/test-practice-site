@@ -63,7 +63,7 @@ r = await s.call("POST", "/api/me", { termsVersion: "old" });
 check("古い版の同意は拒否", r.status === 400);
 const b0 = await s.boot();
 r = await s.call("POST", "/api/me", { termsVersion: b0.account.termsCurrent, researchConsent: false });
-check("利用規約に同意（研究は同意しない）", r.status === 200 && r.data.account.termsVersion === b0.account.termsCurrent && r.data.account.researchConsent === false, JSON.stringify(r));
+check("利用規約に同意（研究は同意しない回答も記録）", r.status === 200 && r.data.account.termsVersion === b0.account.termsCurrent && r.data.account.researchConsent === false && !!r.data.account.consentAt, JSON.stringify(r));
 const b1 = await s.boot();
 check("bootstrapに同意状態が返る", b1.account.termsVersion === b0.account.termsCurrent && b1.account.termsAt);
 r = await s.call("POST", "/api/me", { researchConsent: true });
@@ -89,11 +89,59 @@ r = await t.call("PUT", `/api/teacher/notices/${nid}`, { title: "小テスト（
 check("お知らせの編集", r.status === 200);
 r = await s.call("PUT", `/api/teacher/notices/${nid}`, { body: "x" });
 check("生徒は編集できない", r.status === 403);
+// ── 試験日程：共有と本人だけの個人日程 ──
+const sharedExamDate = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+const privateExamDate = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+r = await s.call("POST", "/api/exams", { date: sharedExamDate, title: "生徒からの共有試験", visibility: "shared" });
+check("生徒は共有日程を登録できない", r.status === 403);
+r = await t.call("POST", "/api/exams", { date: sharedExamDate, title: "共有試験", details: "全員に表示", visibility: "shared" });
+const sharedExamId = r.data?.exam?.id;
+check("教員は共有日程を登録できる", r.status === 200 && r.data.exam.visibility === "shared", JSON.stringify(r));
+r = await s.call("POST", "/api/exams", { date: privateExamDate, title: "自分用試験", details: "本人だけ", visibility: "private" });
+const privateExamId = r.data?.exam?.id;
+check("生徒は自分用日程を登録できる", r.status === 200 && r.data.exam.visibility === "private", JSON.stringify(r));
+r = await s.call("GET", "/api/exams");
+check("生徒は共有日程と自分用日程を見られる", r.status === 200 && r.data.exams.some((exam) => exam.id === sharedExamId) && r.data.exams.some((exam) => exam.id === privateExamId));
+r = await t.call("GET", "/api/exams");
+check("教員にも生徒の個人日程は表示されない", r.status === 200 && r.data.exams.some((exam) => exam.id === sharedExamId) && !r.data.exams.some((exam) => exam.id === privateExamId));
+r = await t.call("PUT", `/api/exams/${privateExamId}`, { date: privateExamDate, title: "教員から変更", details: "" });
+check("教員でも生徒の個人日程を変更できない", r.status === 403);
+r = await s.call("PUT", `/api/exams/${sharedExamId}`, { date: sharedExamDate, title: "生徒から変更", details: "" });
+check("生徒は共有日程を変更できない", r.status === 403);
+r = await s.call("POST", "/api/exams", { date: "2026-02-30", title: "不正日付", visibility: "private" });
+check("存在しない日付は拒否", r.status === 400);
+r = await t.call("PUT", `/api/exams/${sharedExamId}`, { date: sharedExamDate, title: "共有試験（更新）", details: "" });
+check("教員は共有日程を更新できる", r.status === 200);
+r = await s.call("PUT", `/api/exams/${privateExamId}`, { date: privateExamDate, title: "自分用試験（更新）", details: "" });
+check("生徒は自分用日程を更新できる", r.status === 200);
+r = await s.call("DELETE", `/api/exams/${privateExamId}`);
+check("生徒は自分用日程を削除できる", r.status === 200);
+r = await t.call("DELETE", `/api/exams/${sharedExamId}`);
+check("教員は共有日程を削除できる", r.status === 200);
 // ── クラス分析 ──
 r = await t.call("GET", "/api/analytics/class");
 check("クラス分析（個人は含まない）", r.status === 200 && Array.isArray(r.data.classes) && r.data.classes.every((c) => !("users" in c) && "inactiveWeek" in c), JSON.stringify(r).slice(0, 300));
 r = await s.call("GET", "/api/analytics/class");
 check("生徒はクラス分析を見られない", r.status === 403);
+const dailyDate = new Date().toISOString().slice(0, 10);
+const dailyBaseAt = Date.now() - 5000;
+const dailyEvents = [
+  { eventId: crypto.randomUUID(), bookId: "sample-en", itemId: "1", dir: "fwd", mode: "choice", correct: true, ms: 1500, retry: false, clientAt: dailyBaseAt },
+  { eventId: crypto.randomUUID(), bookId: "sample-en", itemId: "2", dir: "fwd", mode: "typed", correct: false, ms: 1800, retry: false, clientAt: dailyBaseAt + 2000 },
+];
+r = await s.call("POST", "/api/sync", { events: dailyEvents });
+check("日別集計用の解答を同期", r.status === 200 && r.data.accepted === 2, JSON.stringify(r));
+r = await t.call("GET", `/api/teacher/daily-activity?date=${dailyDate}&grade=3&klass=3-1`);
+const dailyStudent = r.data?.students?.find((student) => student.schoolNo === "D1");
+const dailyBook = dailyStudent?.books?.find((book) => book.bookId === "sample-en");
+check("教員は日・学年・組を指定して教材別の学習状況を見られる", r.status === 200 && dailyStudent?.total.answers === 2 && dailyBook?.cntChoice === 1 && dailyBook?.cntTyped === 1 && dailyBook?.cntRanked === 1 && dailyBook?.studySec === 4, JSON.stringify(r).slice(0, 300));
+check("クラス内の全生徒を一覧に含む", r.status === 200 && r.data.students.some((student) => student.schoolNo === "D2"));
+r = await t.call("GET", "/api/teacher/daily-activity?date=2026-02-30&grade=3&klass=3-1");
+check("不正な日付は拒否", r.status === 400 && r.code === "invalid_filter");
+r = await s.call("GET", `/api/teacher/daily-activity?date=${dailyDate}&grade=3&klass=3-1`);
+check("生徒は日別個人記録を見られない", r.status === 403);
+r = await t.call("GET", "/api/audit?limit=20");
+check("日別個人記録の閲覧を監査ログに記録", r.status === 200 && r.data.entries.some((entry) => entry.action === "teacher_daily_activity" && entry.targetId === "demo-3-1-1"));
 // ── 研究用書き出し ──
 // 11.5: 同じ受信セット・同じ方式の初回解答は1行にまとめ、正解数を積む（再出題は含めない）
 const researchSet = "api-research-set-1";

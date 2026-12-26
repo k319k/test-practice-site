@@ -99,9 +99,9 @@ for (const { w, kind } of WIDTHS) {
         const t = document.querySelector(".app-title");
         return t ? t.scrollWidth <= t.clientWidth + 1 : false;
       })(),
-      // 教材の棚が何段か（4冊が1行か2×2か）
+      // 教材を選ぶ教科カードが何段か（スマホ2×2、PC4列）
       shelfRows: (() => {
-        const rows = [...document.querySelectorAll(".book-list.shelf .book-row")];
+        const rows = [...document.querySelectorAll(".book-subject-grid .book-subject-card")];
         return new Set(rows.map((r) => Math.round(r.getBoundingClientRect().top))).size;
       })(),
       // 空きマスは枠線を持たず、面の塗りで見える（DESIGN §9-2）
@@ -132,10 +132,8 @@ for (const { w, kind } of WIDTHS) {
   check(`${w} 統計の足元の空白は40px以下`, home.statsGap <= 40, `gap=${home.statsGap}`);
   // 320 でもサイト名を省略しない
   check(`${w} サイト名が省略されない`, home.titleFits === true);
-  // 教材は 1260 以上で1段（4列・1列300px以上）、560〜1259 は2段、
-  // それ未満は1列。1200〜1259で4列にすると書名が2行に折れる
-  const shelfRows = w >= 1260 ? 1 : w >= 480 ? 2 : 4;
-  check(`${w} 教材は${shelfRows}段`, home.shelfRows === shelfRows, `rows=${home.shelfRows}`);
+  const shelfRows = w >= 900 ? 1 : 2;
+  check(`${w} 教材の教科選択は${shelfRows}段`, home.shelfRows === shelfRows, `rows=${home.shelfRows}`);
   // 28日の空きマスは枠線を使わない（DESIGN §9-2 に枠の記述がない）。
   // 面の塗りだけでマスの位置が分かること
   check(`${w} 28日の空きマスは枠線0`, home.sqFace?.border === 0, `border=${home.sqFace?.border}`);

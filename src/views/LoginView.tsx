@@ -37,7 +37,11 @@ export function LoginView({ onSuccess, onGuest }: Props) {
         await api.emailStart(email);
       }
       setStage("code");
-      setMsg("コードを送りました。届かない場合も、登録の有無は画面に出ません。");
+      setMsg(
+        tab === "new"
+          ? "仮アカウントを作成しました。メールのコードで確認したあと、学校のChromebookで本人の仮アカウントを選んでください。"
+          : "コードを送りました。届かない場合も、登録の有無は画面に出ません。",
+      );
     } catch (e) {
       const ae = e as ApiError;
       setErr(ae.message);
@@ -60,41 +64,61 @@ export function LoginView({ onSuccess, onGuest }: Props) {
   }
 
   return (
-    <div className="page page-narrow">
-      <div className="kicker">ログイン</div>
-      <h1>記録を残す</h1>
+    <div className="login-dialog-content">
       <p className="lede">
-        パスワードは使いません。登録した個人メールに届く6桁のコードでログインします。学校のChromebookでは学校アカウントで自動的にログインします。
+        パスワードは不要です。Chromebookから使う方法と、個人端末から仮登録する方法を選べます。
       </p>
+      <section className="panel" style={{ marginTop: 12 }} aria-labelledby="chromebook-first">
+        <h2 id="chromebook-first">Chromebookを先に使う（おすすめ）</h2>
+        <p className="small muted" style={{ marginTop: 8 }}>
+          学校のChromebookでは、学校アカウントで自動ログインします。学習後に個人端末でも記録を使いたい場合は、設定画面で個人メールアドレスを任意登録してください。メール登録をしなくてもChromebookで利用できます。
+        </p>
+        <ol className="small" style={{ margin: "10px 0 0", paddingLeft: 22 }}>
+          <li>学校のChromebookでサイトを開く</li>
+          <li>自動ログイン後、設定から個人メールを登録（任意）</li>
+          <li>個人端末では、そのメールに届くコードでログイン</li>
+        </ol>
+      </section>
 
-      {/* ゲスト入口はフォームより上に置く。下に置くと 390×844 で下タブの裏に潜り、
-          アカウントなしの人が最初の画面で先へ進めない（でしー監査 2026-12-22・高2） */}
-      <button className="btn ghost block login-guest" onClick={onGuest}>
-        ゲストで試す（記録は残りません）
-      </button>
+      <section style={{ marginTop: 22 }}>
+        <h2>個人端末から先に使う</h2>
+        <p className="small muted" style={{ marginTop: 6 }}>
+          学校のChromebookをまだ使っていない場合は、仮アカウントを登録します。メール確認後は個人端末で学習でき、あとでChromebookから本人の仮アカウントを選ぶと記録が本登録されます。
+        </p>
+      </section>
 
-      <div className="login-grid" style={{ marginTop: 16 }}>
+      <div className="login-grid" style={{ marginTop: 14 }}>
         <section>
-          <h3>登録済みの方</h3>
+          <h3>個人メールを登録済み</h3>
           <p className="small muted">個人メールにコードを送ります。</p>
           <button className="btn ghost block" aria-pressed={tab === "known"} onClick={() => { setTab("known"); setStage("email"); }}>
-            登録済みの方はこちら
+            個人メールでログイン
           </button>
         </section>
         <section>
-          <h3>はじめての方</h3>
-          <p className="small muted">学年・組・番号・姓を名簿と照合して仮アカウントを作ります。</p>
+          <h3>仮アカウントを登録</h3>
+          <p className="small muted">学年・組・番号・姓を名簿と照合します。</p>
           <button className="btn ghost block" aria-pressed={tab === "new"} onClick={() => { setTab("new"); setStage("email"); }}>
-            はじめての方はこちら
+            仮登録へ進む
           </button>
         </section>
       </div>
+
+      {/* ゲスト入口はフォームより上に置く。下に置くと 390×844 で下タブの裏に潜る */}
+      <button className="btn ghost block login-guest" style={{ marginTop: 14 }} onClick={onGuest}>
+        ログインせずに試す（記録は残りません）
+      </button>
 
       {err && <div className="notice" style={{ marginTop: 18, borderColor: "var(--shu)", background: "var(--shu-soft)" }}>{err}</div>}
       {msg && <div className="notice" style={{ marginTop: 18 }}>{msg}</div>}
 
       {stage === "email" ? (
         <div style={{ marginTop: 24 }}>
+          {tab === "new" && (
+            <p className="small notice" style={{ marginBottom: 14 }}>
+              これは仮登録です。学校のChromebookで自分の仮アカウントを選ぶと、学習記録が本登録アカウントにまとまります。
+            </p>
+          )}
           {tab === "new" && (
             <div className="form-row" style={{ marginBottom: 12 }}>
               <label className="grow">
@@ -133,14 +157,15 @@ export function LoginView({ onSuccess, onGuest }: Props) {
             </label>
           )}
           <button id="send-code" className="btn" onClick={() => void sendCode()} disabled={busy}>
-            {busy ? "送信中…" : "コードを送る"}
+            {busy ? "送信中…" : tab === "new" ? "仮登録してコードを送る" : "ログインコードを送る"}
           </button>
           <p className="tiny muted" style={{ marginTop: 10 }}>
-            学校のChromebookから先に使う場合は、学校アカウントで自動ログインしたあと、設定画面から個人メールを2回入力して登録できます（コードは送信されません）。
+            コードは10分間・1回だけ有効です。Chromebookから先に使う場合は、この仮登録フォームではなく学校アカウントの自動ログインを利用してください。
           </p>
         </div>
       ) : (
         <div style={{ marginTop: 24 }}>
+          <h3>{tab === "new" ? "仮登録メールの確認" : "ログインコードの確認"}</h3>
           <label className="field" style={{ display: "block" }}>
             <span className="label">6桁のコード</span>
             <input

@@ -35,18 +35,25 @@ export interface ImportBook {
 export interface ExistingItem {
   id: string;
   no: number | null;
+  uid?: string;
   prompt: string;
   answer: string;
   group_no?: number | null;
+  pos?: string | null;
+  example?: string | null;
+  gen?: string | null;
+  distractors?: string[] | null;
+  reading?: string | null;
+  sentence?: string | null;
 }
 
 export const IMPORT_MAX_ITEMS = 2000;
 export const IMPORT_MAX_TEXT = 500;
 
 /** 照合キー。英単語は語番号、それ以外は uid、最後は (group_no, prompt)（8.4） */
-export function matchKey(item: { no?: number | null; uid?: string; group_no?: number | null; prompt: string }, subject: string): string {
+export function matchKey(item: { no?: number | null; uid?: string; group_no?: number | null; prompt: string }, _subject: string): string {
   if (item.uid) return `uid:${item.uid}`;
-  if (subject === "english" && item.no != null) return `no:${item.no}`;
+  if (item.no != null) return `no:${item.no}`;
   return `gp:${item.group_no ?? 0}:${item.prompt}`;
 }
 
@@ -151,11 +158,21 @@ export function diffBook(existing: ExistingItem[], incoming: ImportItem[], subje
       continue;
     }
     used.add(key);
-    if (before.prompt === item.prompt && before.answer === item.answer) {
+    const extrasMatch =
+      (before.group_no ?? null) === (item.group_no ?? null) &&
+      (before.pos ?? null) === (item.pos ?? null) &&
+      (before.example ?? null) === (item.example ?? null) &&
+      (before.gen ?? null) === (item.gen ?? null) &&
+      JSON.stringify(before.distractors ?? []) === JSON.stringify(item.distractors ?? []) &&
+      (before.reading ?? null) === (item.reading ?? null) &&
+      (before.sentence ?? null) === (item.sentence ?? null);
+    if (before.prompt === item.prompt && before.answer === item.answer && extrasMatch) {
       unchanged += 1;
     } else {
       changed.push({ before, after: item });
-      if (before.prompt === item.prompt && before.answer !== item.answer) answerChanged.push({ before, after: item });
+      if (before.prompt === item.prompt && before.answer !== item.answer && extrasMatch) {
+        answerChanged.push({ before, after: item });
+      }
     }
   }
 

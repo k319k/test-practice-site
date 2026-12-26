@@ -1,0 +1,58 @@
+# Google Apps Script（GAS）側の実装・設定
+
+## GAS の役割
+
+学校 Chromebook では、GAS の HtmlService が画面を配信し、画面からのAPI呼び出しをGASがCloudflare Workerへ中継します。ブラウザーから `APP_URL` へ直接接続することはありません。D1を含む認証・権限・学習データの処理は引き続きWorkerが担当します。
+
+```text
+Chromebook のブラウザー
+  └─ GAS HtmlService（Index.html）
+       ├─ APP_URL/gas-app/index.html と単一バンドルをGASが取得してインライン配信
+       └─ google.script.run.call(path, request)
+            └─ GAS UrlFetchApp.fetch(APP_URL + path, ...)
+                 ├─ /api/auth/school: IDトークンをAuthorization: Bearerで送信
+                 ├─ APIセッションCookieをGASユーザー単位で中継
+                 └─ Workerが認証・権限確認・D1アクセス
+```
+
+[`../vite.gas.config.mts`](../vite.gas.config.mts) はアプリをGAS配信用の単一JavaScript・CSSバンドルとしてビルドし、`public/gas-app/` に出力します。`npm run build` と `npm run deploy` はこのビルドを実行するため、Cloudflareへデプロイする静的資産に `/gas-app/index.html` が含まれます。[`../apps-script/Code.gs`](../apps-script/Code.gs) はこのHTMLと同一オリジンのバンドル資産をGASサーバー側で取得し、HTMLへインライン化します。APIのパスは `/api/` に限定し、Workerの応答本文とHTTPステータスをブラウザーへ返します。IDトークンはブラウザーに返さず、`/api/auth/school` の `Authorization` ヘッダーにだけ付けます。Workerが発行したセッションCookieは `UserProperties` にユーザー単位で保持し、次の中継要求に使います。
+
+GAS上ではアプリ画面の切替にブラウザー履歴を書き換えません。これにより、`script.google.com` のウェブアプリURLを `/setup` などに誤って置き換えることを防ぎます。
+
+[`../apps-script/Index.html`](../apps-script/Index.html) はGASが取得・インライン化したHTMLをそのまま配信します。外部ページのiframeは使いません。画面側は [`../src/lib/api.ts`](../src/lib/api.ts) のGAS判定によりAPIの `fetch` を使わず、`google.script.run` で中継を呼びます。教材JSONもビルド時に画面へ含めるため、ブラウザーからの `/data/*.json` 取得はありません。
+
+## Apps Script プロジェクトの準備
+
+1. Apps Script で新しいプロジェクトを作成します。
+2. このリポジトリの `apps-script/Code.gs` をスクリプトファイルとして、`apps-script/Index.html` を HTML ファイルとして追加します。HTML ファイル名は `Index` にします。
+3. **プロジェクトの設定 → スクリプト プロパティ**に `APP_URL` を追加し、CloudflareサイトのルートHTTPS URL（例：`https://inkstudy.app`）を設定します。パス・クエリ・フラグメントは指定しません。
+4. Apps Script の `UrlFetchApp` と `ScriptApp.getIdentityToken()` に必要な承認を行います。Google Workspaceの学校アカウントに限定して利用してください。
+5. ウェブアプリとしてデプロイします。実行ユーザーは「アクセスしているユーザー」、アクセスできるユーザーは学校の運用ポリシーに合う範囲に限定します。
+6. Chromebook では通常のCloudflare URLではなく、デプロイしたGASウェブアプリURLを開きます。
+
+GASの公開範囲は学校のGoogle Workspace管理者のポリシーに従ってください。広く公開したり、信頼できないサイトを `APP_URL` に設定したりしないでください。GASを実行するユーザーごとにAPIセッションCookieが保存されるため、デプロイ時の実行ユーザー設定を変えないでください。
+
+## Cloudflare 側で必要な設定
+
+GASが発行するトークンを受け入れるにはWorker側も設定します。
+
+- `GOOGLE_CLIENT_ID`: 受け取るIDトークンの audience (`aud`) と一致させます。
+- `SCHOOL_DOMAIN`: 許可する学校ドメインを設定します。
+- `GOOGLE_JWKS_URL`: 必要な場合のみGoogleの公開鍵URLを上書きします。未設定時はWorkerの既定値を使います。
+- `/api/auth/school` は `Authorization: Bearer <ID token>` を検証します。従来の直接接続クライアントとの互換性のため、JSON本文の `idToken` も受け入れます。
+
+変数の配置・管理方法は [`implementation-cloudflare.md`](./implementation-cloudflare.md) の「Cloudflare の設定値」を参照してください。トークン検証を無効化したり、学校ドメインの確認を省略したりして動作確認を通すのではなく、両側の設定を一致させます。
+
+## 確認手順と制限
+
+1. GASのウェブアプリURLを学校アカウントで開き、画面・スタイル・教材が表示されることを確認します。
+2. ブラウザーのネットワーク記録で、画面表示後にCloudflareの画面資産や `/data/*.json` へ直接要求していないことを確認します。API要求は `google.script.run` からGASを経由します。
+3. Workerの `GOOGLE_CLIENT_ID` と `SCHOOL_DOMAIN` を設定した対象環境でログインし、D1の名簿アカウントと正しく対応することを確認します。
+4. APIのログイン・ログアウト後も、中継Cookieがユーザー間で共有されず、再読み込み後にセッションが正しく使われることを確認します。
+5. 通常のCloudflare URLを直接開いた場合は、従来どおり同一オリジンのAPI通信が動作することを確認します。
+
+ローカルのAPIテストだけでは、Google Workspaceの実アカウント、GASのデプロイ設定、学校ネットワークでの表示・IDトークン取得は検証できません。実アカウントによる確認結果とデプロイ版を [`verification.md`](./verification.md) に記録してください。
+
+## GAS 単独バックエンドについて
+
+GASからSheets等をデータベースとして利用する実装は、このリポジトリにはありません。GASだけでアプリAPIとデータベースを構成する場合は、現在のWorker / D1実装をそのまま置き換えられるとは限らず、認証、アクセス制御、同期の重複排除、同時更新、バックアップ、研究データ分離を含めた別途設計と移行が必要です。

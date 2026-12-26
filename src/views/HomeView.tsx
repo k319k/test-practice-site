@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { AppData, Book, Notice, Subject, UserInfo } from "../lib/types";
 import { bookCount, bookShortTitle, subjectLabel } from "../lib/books";
 import { countWeak, periodCount, streakDays, todayKey } from "../lib/store";
-import { IconChevron, IconX } from "../components/Icons";
+import { IconChevron } from "../components/Icons";
+import { ExamCalendar } from "./ExamCalendar";
 
 interface Props {
   books: Book[];
@@ -15,9 +16,7 @@ interface Props {
   onOpenBook: (id: string) => void;
   onResume: () => void;
   onNavigate: (r: { name: "progress" | "ranking" | "login" | "mytests" }) => void;
-  onDismissNotices: () => void;
-  /** お知らせを既読にする（ログイン中はサーバにも記録） */
-  onMarkRead: (ids: string[]) => void;
+  onOpenNotices: () => void;
 }
 
 /** 参照実装の教科タイル。記号・色・副題は site.zip の SUBJECT_INFO に合わせる */
@@ -28,10 +27,8 @@ const SUBJECTS: Array<{ id: Subject; mark: string; label: string; tone: string }
   { id: "my", mark: "＋", label: "自作テスト", tone: "my" },
 ];
 
-export function HomeView({ books, data, user, notices, online, queueCount, booting, onOpenBook, onResume, onNavigate, onDismissNotices, onMarkRead }: Props) {
-  // 教材一覧は最初の4冊だけ出し、残りは「すべて見る」で開く（トップの情報量を減らす）
-  const [showAllBooks, setShowAllBooks] = useState(false);
-  const [noticesOpen, setNoticesOpen] = useState(false);
+export function HomeView({ books, data, user, notices, online, queueCount, booting, onOpenBook, onResume, onNavigate, onOpenNotices }: Props) {
+  const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
   const streak = streakDays(data);
   const week = periodCount(data, 7);
   const today = data.daily[todayKey()];
@@ -41,17 +38,6 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
   const session = data.activeSession;
   const answered = session ? session.records.filter((r) => !r.retry).length : 0;
 
-  // 同じ本文の通知は1件にまとめる（教材の再取込で同一文が並ぶのを防ぐ）
-  const dedupedNotices = useMemo(() => {
-    const seen = new Set<string>();
-    return notices.filter((n) => {
-      const key = n.body.trim();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }, [notices]);
-
   // 教科ごとの教材（タイルから開くのは、その教科で最後に使った1冊）
   const bySubject = useMemo(() => {
     const m: Partial<Record<Subject, Book[]>> = {};
@@ -59,18 +45,12 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
     return m;
   }, [books]);
 
-  const recentBooks = useMemo(() => {
-    const kanji = books.filter((b) => b.subject === "kanji");
-    const others = books.filter((b) => b.subject !== "kanji");
-    return [...others, ...kanji];
-  }, [books]);
+  const selectedBooks = selectedSubject ? bySubject[selectedSubject] ?? [] : [];
 
-  // 苦手が残っている教材の数。独立した一覧は作らず、教材一覧の見出しに
-  // バッジとしてだけ出す（同じ教材リンクを2か所に並べない）
-  const weakCount = useMemo(
+  const selectedWeakCount = useMemo(
     () =>
-      books.filter((b) => countWeak(data, b.id, b.items.map((it) => String(it.no)), data.settings.dir) > 0).length,
-    [books, data],
+      selectedBooks.filter((b) => countWeak(data, b.id, b.items.map((it) => String(it.no)), data.settings.dir) > 0).length,
+    [selectedBooks, data],
   );
 
   const squares = useMemo(() => {
@@ -143,60 +123,20 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
         </button>
       </section>
 
-      {/* お知らせ。学習の起点（上の開始ボタン）より弱く、帯には先頭の1件だけを出す。
-          全文と2件目以降は開いて読む（設計書 4.4・DESIGN.md §7） */}
-      {dedupedNotices.length > 0 && (() => {
-        const top = dedupedNotices[0];
-        const unread = dedupedNotices.filter((n) => n.read !== true);
-        const important = top.importance === "important";
-        return (
-          <div className={`notice notice-announce${important ? " important" : ""}`} role="region" aria-label={important ? "重要なお知らせ" : "お知らせ"}>
-            <div className="notice-line">
-              {important && <span className="chip important">重要</span>}
-              {top.read !== true && <span className="chip unread" aria-label="未読">未読</span>}
-              <span className="notice-text">
-                <b>{top.title ? `${top.title}　` : `${top.author}　`}</b>
-                {noticesOpen ? "" : top.body}
-              </span>
-              <button
-                className="btn-link small notice-more"
-                aria-expanded={noticesOpen}
-                aria-label={noticesOpen ? "お知らせを閉じる" : `お知らせを開く${unread.length > 0 ? `（未読${unread.length}件）` : ""}`}
-                onClick={() => {
-                  const next = !noticesOpen;
-                  setNoticesOpen(next);
-                  if (next && unread.length > 0) onMarkRead(unread.map((n) => n.id));
-                }}
-              >
-                {noticesOpen ? "閉じる" : "開く"}
-                {!noticesOpen && unread.length > 0 && (
-                  <span className="notice-more-count">（未読{unread.length}）</span>
-                )}
-                {!noticesOpen && unread.length === 0 && dedupedNotices.length > 1 && (
-                  <span className="notice-more-count">（{dedupedNotices.length}件）</span>
-                )}
-              </button>
-              <button className="notice-close" aria-label="お知らせを閉じる" title="閉じる" onClick={() => { if (unread.length > 0) onMarkRead(unread.map((n) => n.id)); onDismissNotices(); }}>
-                <IconX size={18} />
-              </button>
-            </div>
-            {noticesOpen && (
-              <ul className="notice-list">
-                {dedupedNotices.map((n) => (
-                  <li key={n.id} className={n.importance === "important" ? "important" : undefined}>
-                    <div className="notice-item-head">
-                      {n.importance === "important" && <span className="chip important">重要</span>}
-                      <b>{n.title ?? n.author}</b>
-                      <span className="tiny muted">{n.author}・{n.createdAt.slice(0, 10)}</span>
-                    </div>
-                    <p>{n.body}</p>
-                  </li>
-                ))}
-              </ul>
-            )}
+      {notices.length > 0 && (
+        <div className="notice notice-announce" role="region" aria-label="お知らせ">
+          <div className="notice-line">
+            <span className="notice-text">
+              お知らせ{notices.some((notice) => notice.read !== true) && (
+                <span className="notice-more-count">（未読{notices.filter((notice) => notice.read !== true).length}件）</span>
+              )}
+            </span>
+            <button className="btn-link small notice-more" onClick={onOpenNotices}>一覧を開く</button>
           </div>
-        );
-      })()}
+        </div>
+      )}
+
+      <ExamCalendar user={user} online={online} onLogin={() => onNavigate({ name: "login" })} />
 
       {/* PC は「統計2枚＋学習の記録」を横に並べ、その下に教科と教材を全幅で置く。
           2カラムのまま教科を左に詰めると、右半分と教科の下に大きな空白ができる */}
@@ -283,7 +223,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
               const sub =
                 s.id === "math"
                   ? target
-                    ? "中学〜3C・分野で選ぶ"
+                      ? "中学〜3C・単元から選ぶ"
                     : "教材がありません"
                   : s.id === "my"
                     ? list.length > 0
@@ -312,47 +252,76 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
       {/* 教材一覧は全幅に置く。右の細い列に積むと、PC では右だけが長く伸びて
           左が途中で終わる（実測で確認）。横に並べれば一覧性も上がる */}
       <section className="book-shelf" aria-labelledby="shelf-head">
+        {selectedSubject && (
+          <button className="btn-link small shelf-back" onClick={() => setSelectedSubject(null)}>
+            ← 教科を選び直す
+          </button>
+        )}
         <div className="rule-head">
-          <h2 id="shelf-head">教材から選ぶ</h2>
+          <h2 id="shelf-head">{selectedSubject ? `${subjectLabel(selectedSubject)}の教材` : "教材から選ぶ"}</h2>
           <span className="shelf-meta">
-            {weakCount > 0 && <span className="weak-badge">苦手 {weakCount}冊</span>}
-            <span className="tiny muted">{books.length}冊</span>
+            {selectedSubject && selectedWeakCount > 0 && <span className="weak-badge">苦手 {selectedWeakCount}冊</span>}
+            <span className="tiny muted">{selectedSubject ? `${selectedBooks.length}冊` : `${books.length}冊`}</span>
           </span>
         </div>
 
-        <div className={`book-list shelf${showAllBooks ? " show-all" : ""}`}>
-          {(showAllBooks ? recentBooks : recentBooks.slice(0, 4)).map((b, i) => {
-            const weak = countWeak(
-              data,
-              b.id,
-              b.items.map((it) => String(it.no)),
-              data.settings.dir,
-            );
-            return (
-              <button className="book-row" key={b.id} onClick={() => onOpenBook(b.id)}>
-                <span className="book-mark">{roman(i + 1)}</span>
-                <span className="name">{b.title}</span>
-                <span className="sub">
-                  {subjectLabel(b.subject)}・{bookCount(b)}項目
-                  {weak > 0 && `　苦手 ${weak}`}
-                </span>
-                <IconChevron className="row-go" />
+        {selectedSubject ? (
+          <>
+            <div className="book-list shelf">
+              {selectedBooks.map((b) => {
+                const weak = countWeak(
+                  data,
+                  b.id,
+                  b.items.map((it) => String(it.no)),
+                  data.settings.dir,
+                );
+                return (
+                  <button className="book-row" key={b.id} onClick={() => onOpenBook(b.id)}>
+                    <span className="name">{b.title}</span>
+                    <span className="sub">{bookCount(b)}項目{weak > 0 && `・苦手 ${weak}`}</span>
+                    <IconChevron className="row-go" />
+                  </button>
+                );
+              })}
+              {selectedBooks.length === 0 && selectedSubject !== "my" && !booting && (
+                <div className="empty">この教科の教材はありません。</div>
+              )}
+            </div>
+            {selectedSubject === "my" && (
+              <button className="shelf-more" onClick={() => onNavigate({ name: "mytests" })}>
+                自作テストを作成・管理
               </button>
-            );
-          })}
-          {books.length === 0 && !booting && <div className="empty">教材が読み込めませんでした。通信状況を確認してください。</div>}
-        </div>
-        {recentBooks.length > 4 && (
-          <button className="shelf-more" onClick={() => setShowAllBooks((v) => !v)} aria-expanded={showAllBooks}>
-            {showAllBooks ? "表示を戻す" : `すべての教材を見る（${recentBooks.length}冊）`}
-          </button>
+            )}
+          </>
+        ) : (
+          <div className="book-subject-grid">
+            {SUBJECTS.map((s) => {
+              const list = bySubject[s.id] ?? [];
+              const itemCount = list.reduce((count, book) => count + bookCount(book), 0);
+              const disabled = s.id !== "my" && list.length === 0;
+              const meta = list.length > 0
+                ? `${list.length}教材・${itemCount}項目`
+                : s.id === "my" ? "作成したテスト" : "教材がありません";
+              return (
+                <button
+                  className={`book-subject-card tone-${s.tone}`}
+                  key={s.id}
+                  disabled={disabled}
+                  onClick={() => setSelectedSubject(s.id)}
+                >
+                  <span className="subject-mark" aria-hidden>{s.mark}</span>
+                  <span className="subject-label">{s.label}</span>
+                  <span className="subject-sub">{meta}</span>
+                  <IconChevron className="row-go" aria-hidden />
+                </button>
+              );
+            })}
+            {books.length === 0 && !booting && (
+              <div className="empty">教材が読み込めませんでした。通信状況を確認してください。</div>
+            )}
+          </div>
         )}
       </section>
     </div>
   );
-}
-
-function roman(n: number) {
-  const r = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
-  return r[n - 1] ?? String(n);
 }

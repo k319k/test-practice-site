@@ -5,13 +5,14 @@
   "main": "index.js",
   "scripts": {
     "dev": "vite dev --port 5180",
-    "build": "vite build",
+    "build": "npm run build:gas && vite build",
+    "build:gas": "vite build --config vite.gas.config.mts",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "db:schema": "void db execute --file worker/schema.sql",
     "db:seed": "node scripts/seed.mjs && void db execute --file worker/seed.sql",
-    "deploy": "void deploy --platform cloudflare"
+    "deploy": "npm run build:gas && void deploy --platform cloudflare"
   },
   "keywords": [],
   "author": "",

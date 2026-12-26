@@ -53,7 +53,7 @@ console.log(`元DB: ${path.basename(source)}`);
 const sql = fs.readFileSync(file, "utf8");
 execFileSync("sqlite3", [check], { input: sql, stdio: ["pipe", "pipe", "pipe"] });
 
-const tables = ["users", "items", "books", "item_state", "daily_log", "sync_events", "audit_log"];
+const tables = ["users", "items", "books", "item_state", "daily_log", "sync_events", "exam_events", "audit_log"];
 const counts = (db) => {
   const q = tables.map((t) => `select '${t}', count(*) from ${t};`).join(" ");
   const out = execFileSync("sqlite3", ["-separator", "|", db, q], { encoding: "utf8" });

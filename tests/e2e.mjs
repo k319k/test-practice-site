@@ -64,12 +64,12 @@ async function openViaSettings(name) {
     return;
   }
   await page.locator(".icon-btn:visible").last().click();
-  // 設定は「学習・表示・プリセット・データ」のタブに分かれた。
-  // ねらいの項目が別タブなら「データ」を開いてから押す
+  // 設定は「学習・回答」「画面・音声」の2タブに分かれた。
+  // ねらいの項目が別タブなら画面・音声を開いてから押す
   let target = page.locator(".sheet-link", { hasText: name }).first();
   if (!(await target.isVisible().catch(() => false))) {
-    const dataTab = page.getByRole("tab", { name: "データ" });
-    if (await dataTab.count()) await dataTab.click();
+    const displayTab = page.getByRole("tab", { name: "画面・音声" });
+    if (await displayTab.count()) await displayTab.click();
   }
   target = page.locator(".sheet-link", { hasText: name }).first();
   await target.click();
@@ -111,7 +111,7 @@ async function playSet(maxSteps = 40) {
 
 await page.goto(BASE, { waitUntil: "networkidle" });
 
-await page.waitForSelector(".book-row");
+await page.waitForSelector(".book-subject-card");
 check("home renders app title", (await page.title()).includes("テスト等練習"));
 // 1024px 以上はヘッダーを左バーへ移すので、サイト名はバーの先頭に出る
 check("site title is visible", (await page.locator("h1.app-title:visible, .sidenav-title:visible").first().innerText()).includes("テスト等練習サイト"));
@@ -119,17 +119,15 @@ check("site title is visible", (await page.locator("h1.app-title:visible, .siden
 check("header has one visible settings button", (await page.locator(".icon-btn:visible").count()) === 1);
 check("nav has ranking", await (await navLink("ランキング")).isVisible());
 check("nav has icons", (await page.locator(".sidenav-ico svg, .desknav-ico svg").count()) >= 4);
-check("home lists books", (await page.locator(".book-row").count()) >= 4);
+check("home lists subjects for book selection", (await page.locator(".book-subject-card").count()) === 4);
 check("home has stat strip", (await page.locator(".stat-pair .stat").count()) === 2);
 check("home has subject tiles", (await page.locator(".subject-tile").count()) === 4);
 check("footer has no server note", (await page.locator(".footer").innerText()).includes("外部フォント") === false);
 await page.screenshot({ path: `${shots}/01-home.png`, fullPage: true });
 
-// 教材一覧は4冊から「すべて見る」で開く（トップの情報量を減らす）
-await page.getByRole("button", { name: /すべての教材を見る/ }).click();
-check("home can show all books", (await page.locator(".book-row").count()) > 4);
-await page.getByRole("button", { name: "表示を戻す" }).click();
-
+// 教材一覧は教科を選んでから内容を選ぶ
+await page.locator(".book-subject-card", { hasText: "漢字" }).first().click();
+check("home filters books by selected subject", (await page.locator(".book-row").count()) > 0 && (await page.locator("#shelf-head").innerText()).includes("漢字"));
 await page.locator(".book-row").first().click();
 await page.waitForSelector(".seg");
 check("setup shows size choices", (await page.locator(".seg button").count()) >= 3);
@@ -210,10 +208,7 @@ await page.locator(".code-input").fill(devCode);
 await page.locator("#login-submit").click();
 await page.waitForTimeout(1500);
 await acceptConsent();
-await page.locator(".icon-btn:visible").last().click();
-await page.getByRole("tab", { name: "データ" }).click();
-check("login through demo code", (await page.locator(".sheet-link", { hasText: "ログアウト" }).count()) === 1);
-await page.locator(".sheet-head .icon-btn").click();
+check("login through demo code", (await page.locator(".topbar-user").count()) === 1);
 await page.screenshot({ path: `${shots}/08-loggedin.png`, fullPage: true });
 
 await openViaSettings("端末");
@@ -222,6 +217,7 @@ check("devices page shows current device", (await page.locator(".badge.sync").co
 await page.screenshot({ path: `${shots}/09-devices.png`, fullPage: true });
 
 await openViaSettings("ホーム");
+await page.locator(".book-subject-card", { hasText: "漢字" }).first().click();
 await page.waitForSelector(".book-row");
 await page.locator(".book-row", { hasText: "漢字テスト" }).first().click();
 await page.waitForSelector(".seg");
@@ -264,6 +260,7 @@ await page.screenshot({ path: `${shots}/12-audit.png`, fullPage: true });
 
 // 回線を本当に切ったときだけオフライン表示になり、戻すと消える
 await openViaSettings("ホーム");
+await page.locator(".book-subject-card", { hasText: "漢字" }).first().click();
 await page.waitForSelector(".book-row");
 await ctx.setOffline(true);
 await page.waitForTimeout(700);
@@ -280,6 +277,7 @@ const overflow = await mp.evaluate(() => document.documentElement.scrollWidth > 
 check("mobile has no horizontal overflow", !overflow);
 
 // セット設定の開始ボタンが下タブに隠れると、押したつもりで別画面が開く（監査13回目・高）
+await mp.locator(".book-subject-card", { hasText: "漢字" }).first().click();
 await mp.locator(".book-row", { hasText: "漢字" }).first().click();
 await mp.waitForSelector(".setup-page");
 await mp.waitForTimeout(200);

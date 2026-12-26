@@ -4,8 +4,11 @@ export type Mode = "choice" | "typed" | "writing";
 
 export interface BookItem {
   no: number;
+  uid?: string;
   prompt: string;
   answer: string;
+  groupNo?: number;
+  pos?: string;
   reading?: string;
   sentence?: string;
   example?: string;
@@ -60,7 +63,16 @@ export interface Notice {
   read?: boolean;
 }
 
-/** 同意の記録（利用規約・研究への協力。設計書 11.5） */
+/** 共有試験日程、または本人だけが閲覧できる個人日程 */
+export interface ExamEvent {
+  id: string;
+  date: string;
+  title: string;
+  details: string;
+  visibility: "shared" | "private";
+}
+
+/** 利用規約と研究協力の回答（同意／不同意）記録。設計書 11.5 */
 export interface AccountInfo {
   termsVersion: string | null;
   termsAt: string | null;
@@ -186,12 +198,6 @@ export interface StudySettings {
   canvasPosition: "auto" | "overlay" | "left" | "right";
 }
 
-export interface SettingsPreset {
-  id: string;
-  name: string;
-  settings: StudySettings;
-}
-
 export interface AppData {
   guestId: string;
   userId: string | null;
@@ -203,7 +209,6 @@ export interface AppData {
   settings: StudySettings;
   /** 要復習の星。key は `${bookId}|${itemId}|${dir}` */
   stars: Record<string, boolean>;
-  presets: SettingsPreset[];
   lastBookId: string | null;
   /** 試験日ごとの新規枠。日付が変わるまで枠は固定する */
   deadlinePlans: Record<string, {

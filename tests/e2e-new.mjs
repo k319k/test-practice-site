@@ -5,6 +5,7 @@ import { execSync } from "node:child_process";
 
 // ローカルだけ、起動APIの回数制限（1分10回）を空にする。画面テストは再読み込みが多いため
 const resetLimits = () => { try { execSync('npx void db execute "delete from rate_limits"', { stdio: "ignore" }); } catch { /* 本番相手では実行しない */ } };
+resetLimits();
 
 const BASE = process.env.BASE ?? "http://localhost:5180";
 const shots = process.env.SHOTS ?? "/tmp/shots";
@@ -15,6 +16,7 @@ const check = (name, cond, extra = "") => {
 };
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 const errors = [];
+let checkedLoginDialog = false;
 async function newPage(vp = { width: 1280, height: 900 }) {
   const ctx = await browser.newContext({ viewport: vp, locale: "ja-JP" });
   const page = await ctx.newPage();
@@ -26,6 +28,12 @@ async function newPage(vp = { width: 1280, height: 900 }) {
 async function login(page, email) {
   await page.goto(BASE + "/login");
   await page.waitForSelector('input[type="email"]');
+  if (!checkedLoginDialog) {
+    const loginDialog = page.locator(".login-dialog");
+    const text = await loginDialog.innerText();
+    check("ログインは設計書どおりモーダルで、Chromebook先行の手順を案内する", await loginDialog.isVisible() && text.includes("Chromebookを先に使う"));
+    checkedLoginDialog = true;
+  }
   await page.locator('input[type="email"]').first().fill(email);
   const p = page.waitForResponse((r) => r.url().includes("/api/auth/email/start"));
   await page.locator("#send-code").click();
@@ -42,23 +50,61 @@ await login(wide, "demo.student@example.com");
 check("初回ログインで同意画面が出る", (await wide.locator("#consent").count()) === 1);
 check("同意前はホームの教科タイルが出ない", (await wide.locator(".subject-tile").count()) === 0);
 check("同意ボタンは規約チェックまで無効", await wide.locator("#consent-accept").isDisabled());
-check("研究協力は初期オフ（任意）", !(await wide.locator("#consent-research").isChecked()));
+check("研究協力は未回答から選ぶ", (await wide.locator('input[name="research-consent-choice"]:checked').count()) === 0);
 await wide.screenshot({ path: `${shots}/n01-consent.png` });
 await wide.locator("#consent-terms").check();
+check("研究協力の回答前は開始できない", await wide.locator("#consent-accept").isDisabled());
+await wide.locator('input[name="research-consent-choice"][value="no"]').check();
 await wide.locator("#consent-accept").click();
 await wide.waitForSelector("#consent", { state: "detached" });
 check("同意後にホームへ進める", (await wide.locator(".subject-tile").count()) >= 4);
+await wide.waitForSelector(".notice-popup");
+check("未読のお知らせがポップアップで表示される", (await wide.locator(".notice-popup .notice-list li").count()) > 0);
+await wide.locator(".notice-popup .btn").click();
+await wide.waitForSelector("#exam-calendar");
+const kanjiShelf = wide.locator(".book-subject-card", { hasText: "漢字" }).first();
+await kanjiShelf.waitFor();
+const kanjiBookCount = Number((await kanjiShelf.innerText()).match(/(\d+)教材/)?.[1] ?? 0);
+check("教材を選ぶ前は内容一覧を表示しない", await wide.locator(".book-list.shelf .book-row").count() === 0);
+await kanjiShelf.click();
+const kanjiBooks = wide.locator(".book-list.shelf .book-row");
+await kanjiBooks.first().waitFor();
+check("教材は教科を選んでから、その教科の内容を選べる", kanjiBookCount > 0 && await kanjiBooks.count() === kanjiBookCount);
+check("教材一覧の内容に通し番号を出さない", (await wide.locator(".book-list.shelf .book-mark").count()) === 0);
+await wide.getByRole("button", { name: "← 教科を選び直す" }).click();
+check("教材一覧から教科を選び直せる", await wide.locator(".book-subject-card").count() === 4);
+const privateExamDate = await wide.evaluate(() => {
+  const date = new Date();
+  date.setDate(date.getDate() + 3);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+});
+await wide.locator("#exam-personal-date").fill(privateExamDate);
+await wide.locator("#exam-personal-title").fill("E2E 自分用試験日");
+await wide.locator("#exam-personal-details").fill("本人だけに表示");
+await wide.locator("#exam-personal-save").click();
+await wide.getByText("自分用日程を登録しました。他の人には表示されません。").waitFor();
+check("ホームのカレンダーに自分用日程を登録できる", (await wide.locator("#exam-calendar .exam-event-row", { hasText: "E2E 自分用試験日" }).count()) === 1);
+wide.once("dialog", (dialog) => void dialog.accept());
+await wide.locator("#exam-calendar .exam-event-row", { hasText: "E2E 自分用試験日" }).getByRole("button", { name: "削除" }).click();
+await wide.getByText("自分用日程を削除しました。").waitFor();
+check("自分用日程をカレンダーから削除できる", (await wide.locator("#exam-calendar .exam-event-row", { hasText: "E2E 自分用試験日" }).count()) === 0);
 
 // ── 数学：何も選ばれていない状態が初期 ──
 await wide.locator(".subject-tile", { hasText: "数学" }).click();
-await wide.waitForSelector("text=分野");
+await wide.waitForSelector("text=単元");
+await wide.locator(".setup-nav").getByRole("button", { name: "問題リスト" }).click();
+await wide.getByRole("dialog", { name: /問題リスト/ }).waitFor();
+await wide.getByRole("button", { name: "閉じる" }).click();
 const start = wide.locator("button", { hasText: /をはじめる|選んでください/ }).last();
 check("数学は初期で何も選ばれず、開始できない", (await start.isDisabled()) && /選んでください/.test(await start.innerText()));
-const groups = wide.locator('[aria-label="分野をまとめて選ぶ"] button');
-check("分野ボタンが4つ（中学・1A・2B・3C）", (await groups.count()) === 4);
+const groups = wide.locator('[aria-label="数学の単元"] button');
+check("単元を短い名前の大きなボタンから選べる", (await groups.count()) === 4 && (await groups.first().innerText()).includes("中学") && (await groups.first().boundingBox()).height >= 70);
+await wide.getByRole("button", { name: "問題の種類を個別に選ぶ" }).click();
+check("問題の種類一覧は縦に広く、短い名称で選べる", (await wide.locator(".math-topic-list .range-grid").evaluate((el) => el.getBoundingClientRect().height)) > 120 && (await wide.locator(".math-topic-list .range-chip").first().innerText()).includes("一次方程式"));
+await wide.getByRole("button", { name: "一覧を閉じる" }).click();
 await wide.screenshot({ path: `${shots}/n02-math-setup.png` });
 await groups.nth(0).click();
-check("中学数学を選ぶと開始できる", !(await start.isDisabled()));
+check("中学を選ぶと開始できる", !(await start.isDisabled()));
 await groups.nth(0).click();
 check("もう一度押すと外れる", await start.isDisabled());
 await groups.nth(1).click();
@@ -107,10 +153,14 @@ console.log("INFO retry-same-prompt observed:", sameAgain);
 // ── 設定：アカウント／ランキング ──
 await wide.goto(BASE + "/devices");
 await wide.waitForSelector("#account-panel");
+await wide.waitForTimeout(300);
 await wide.locator("#nickname").fill("デモ生徒1");
-await wide.getByRole("button", { name: "保存" }).first().click();
-await wide.waitForTimeout(500);
-check("本名と同じニックネームは拒否される", (await wide.locator(".notice", { hasText: "本名" }).count()) >= 1);
+const invalidNicknameRequest = wide.waitForResponse((response) => response.url().endsWith("/api/me") && response.request().method() === "POST");
+await wide.locator("#account-panel").getByRole("button", { name: "保存" }).click();
+const invalidNicknameResponse = await invalidNicknameRequest;
+const invalidNicknameBody = await invalidNicknameResponse.json();
+await wide.getByText(/本名と分かるものは使えません/).waitFor();
+check("本名と同じニックネームは拒否される", invalidNicknameResponse.status() === 400 && invalidNicknameBody.code === "invalid_nickname");
 await wide.locator("#nickname").fill("ほし");
 await wide.getByRole("button", { name: "保存" }).first().click();
 await wide.waitForTimeout(500);
@@ -121,8 +171,33 @@ await wide.waitForTimeout(500);
 check("研究協力に後から同意でき、日時が出る", (await wide.getByText(/同意：\d{4}-/).count()) === 1);
 await wide.locator("#research-consent").click();
 await wide.waitForTimeout(500);
-check("撤回できる", (await wide.getByText(/撤回：\d{4}-/).count()) === 1);
+check("撤回できる", !(await wide.locator("#research-consent").isChecked()) && (await wide.getByText(/不同意：\d{4}-/).count()) === 1);
 await wide.screenshot({ path: `${shots}/n04-account.png`, fullPage: true });
+check("端末管理から音設定を外し、学習設定へ集約する", await wide.getByRole("button", { name: /音 (オン|オフ)/ }).count() === 0);
+check("端末管理にバックアップ操作がある", (await wide.getByRole("button", { name: "バックアップを保存" }).count()) === 1);
+await wide.locator('.icon-btn[aria-label="設定"]:visible').first().click();
+const settingsTabs = await wide.getByRole("tab").allInnerTexts();
+check("設定を学習・回答と画面・音声の2タブに整理する", JSON.stringify(settingsTabs) === JSON.stringify(["学習・回答", "画面・音声"]), settingsTabs.join(" / "));
+check("設定からプリセットをなくす", !(await wide.getByText("プリセット").count()));
+await wide.getByRole("tab", { name: "画面・音声" }).click();
+const correctSound = wide.getByRole("switch", { name: "正解時の音" });
+check("正解音の切り替えを画面・音声設定に置く", await correctSound.count() === 1);
+const soundBefore = await correctSound.getAttribute("aria-checked");
+await correctSound.click();
+await wide.waitForFunction((before) => document.querySelector('[role="switch"][aria-label="正解時の音"]')?.getAttribute("aria-checked") !== before, soundBefore);
+check("画面・音声設定から正解音を切り替えられる", (await correctSound.getAttribute("aria-checked")) !== soundBefore);
+await correctSound.click();
+const speechRate = wide.getByRole("group", { name: "読み上げの速さ" });
+const speechRateLayout = await speechRate.evaluate((group) => {
+  const groupRect = group.getBoundingClientRect();
+  const buttons = Array.from(group.querySelectorAll("button")).map((button) => button.getBoundingClientRect());
+  return {
+    widthDifference: Math.max(...buttons.map((button) => button.width)) - Math.min(...buttons.map((button) => button.width)),
+    rightGap: groupRect.right - buttons.at(-1).right,
+  };
+});
+check("設定の選択肢が横幅いっぱいに均等配置される", speechRateLayout.widthDifference < 2 && speechRateLayout.rightGap < 8, JSON.stringify(speechRateLayout));
+await wide.getByRole("button", { name: "閉じる" }).click();
 
 // ── 自作テスト：絵文字と重複防止 ──
 await wide.goto(BASE + "/my");
@@ -177,6 +252,17 @@ await t.locator("#consent-terms").check();
 await t.locator("#consent-accept").click();
 await t.waitForSelector("#consent", { state: "detached" });
 await t.goto(BASE + "/teacher");
+await t.waitForSelector("#question-admin .question-row");
+check("教員画面で教材を選び、個別の問題編集UIを使える", (await t.locator("#question-admin .question-row").count()) > 0 && (await t.locator("#question-prompt").count()) === 1);
+check("教員画面に共有試験日程の管理UIがある", (await t.locator("#exam-admin").count()) === 1);
+const questionRow = t.locator("#question-admin .question-row").first();
+const originalPrompt = await questionRow.locator("strong").innerText();
+await questionRow.getByRole("button", { name: "編集" }).click();
+await t.locator("#question-prompt").fill(`${originalPrompt} E2E`);
+await t.locator("#question-admin").getByRole("button", { name: "一覧に反映" }).click();
+await t.locator("#question-preview").click();
+await t.locator("#question-admin .notice").filter({ hasText: "差分を確認してください" }).waitFor();
+check("問題の編集差分を確定前に確認できる", (await t.locator("#question-admin .notice").innerText()).includes("変更 1 件"));
 await t.waitForSelector("#notice-admin");
 await t.locator("#notice-admin input.input").first().fill("小テスト");
 await t.locator("#notice-admin textarea").fill("明日は1限に小テストです。");
@@ -189,22 +275,24 @@ check("管理者でない教員には研究書き出しが出ない", (await t.l
 await t.screenshot({ path: `${shots}/n06-teacher.png`, fullPage: true });
 resetLimits();
 await wide.goto(BASE + "/");
-await wide.waitForSelector(".notice-announce", { timeout: 8000 }).catch(async () => { await wide.screenshot({ path: `${shots}/fail-notice.png` }); console.log("URL", wide.url()); });
-check("重要なお知らせが帯の先頭に出て、未読の印が付く", (await wide.locator(".notice-announce .chip.important").count()) === 1 && (await wide.locator(".notice-announce .chip.unread").count()) === 1);
+await wide.waitForSelector(".notice-popup", { timeout: 8000 }).catch(async () => { await wide.screenshot({ path: `${shots}/fail-notice.png` }); console.log("URL", wide.url()); });
+check("重要なお知らせがポップアップに表示される", (await wide.locator(".notice-popup .notice-list li.important", { hasText: "明日は1限に小テスト" }).count()) === 1);
 await wide.screenshot({ path: `${shots}/n07-home-notice.png` });
+await wide.locator(".notice-popup .btn").click();
 await wide.locator(".notice-more").click();
-check("開くと全文が読める", (await wide.locator(".notice-list li", { hasText: "明日は1限に小テスト" }).count()) === 1);
+check("ホームから既読のお知らせもポップアップで再表示できる", (await wide.locator(".notice-popup .notice-list li", { hasText: "明日は1限に小テスト" }).count()) === 1);
+await wide.locator(".notice-popup .btn").click();
 await wide.waitForTimeout(500);
 await wide.reload();
 await wide.waitForSelector(".notice-announce");
-check("既読が保存される（未読の印が消える）", (await wide.locator(".notice-announce .chip.unread").count()) === 0);
+check("既読のお知らせは再ログイン時に自動ポップアップしない", (await wide.locator(".notice-popup").count()) === 0);
 
 // ── スマホ幅：数学の出題で横にあふれない ──
 const phone = await newPage({ width: 390, height: 844 });
 await login(phone, "demo.teacher@example.com");
 await phone.goto(BASE + "/setup?book=math");
-await phone.waitForSelector("text=分野");
-await phone.locator('[aria-label="分野をまとめて選ぶ"] button').first().click();
+await phone.waitForSelector("text=単元");
+await phone.locator('[aria-label="数学の単元"] button').first().click();
 await phone.locator("button", { hasText: "をはじめる" }).last().click();
 await phone.waitForSelector(".prompt");
 const ov = await phone.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
