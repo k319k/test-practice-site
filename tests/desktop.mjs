@@ -60,8 +60,10 @@ for (const { w, kind } of WIDTHS) {
     return {
       docW: document.documentElement.scrollWidth,
       over: [...document.querySelectorAll(".app *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length,
-      menuBtn: visible(document.querySelector(".menu-btn")),
+      desknav: visible(document.querySelector(".desknav")),
       sidenav: visible(document.querySelector(".sidenav")),
+      tabbar: visible(document.querySelector(".tabbar")),
+      navLabels: [...document.querySelectorAll(".desknav button")].map((b) => b.textContent.trim()),
       sideLabels: [...document.querySelectorAll(".sidenav-link")].map((b) => b.textContent.trim()),
       cols: getComputedStyle(document.querySelector(".home-cols")).gridTemplateColumns.split(" ").length,
       tilesPerRow: (() => {
@@ -153,41 +155,34 @@ for (const { w, kind } of WIDTHS) {
     // 1024px 以上は左の縦バー、900/768 はヘッダーの横ナビ（同じ行き先）
     const side = w >= 1024;
     check(`${w} ${side ? "左バーが出る" : "左バーは出ない"}`, home.sidenav === side);
-    check(`${w} ${side ? "ハンバーガーは出ない" : "ハンバーガーが出る"}`, home.menuBtn === !side);
+    check(`${w} 下タブは出ない`, home.tabbar === false);
     if (side) {
       check(`${w} 左バーにアイコン`, (await page.locator(".sidenav-ico svg").count()) >= 4);
       check(`${w} 左バーに記録と端末`, home.sideLabels.includes("記録") && home.sideLabels.includes("端末"), home.sideLabels.join("/"));
+      check(`${w} ヘッダーの横ナビは出ない`, home.desknav === false);
     } else {
-      await page.locator(".menu-btn").click();
-      await page.waitForSelector(".menu-drawer");
-      const labels = (await page.locator(".menu-link").allTextContents()).map((t) => t.trim());
-      check(`${w} メニューにアイコン`, (await page.locator(".menu-link-ico svg").count()) >= 4);
-      check(`${w} メニューに記録と端末`, labels.includes("記録") && labels.includes("端末"), labels.join("/"));
-      await page.locator('button[aria-label="メニューを閉じる"]').click();
-      await page.waitForSelector(".menu-drawer", { state: "detached" });
+      check(`${w} PCナビが出る`, home.desknav === true);
+      check(`${w} PCナビにアイコン`, (await page.locator(".desknav-ico svg").count()) >= 4);
+      check(`${w} PCナビに記録と端末`, home.navLabels.includes("記録") && home.navLabels.includes("端末"), home.navLabels.join("/"));
     }
     // 2カラムは 900px から。それ未満は1列のまま（読み幅を守る）
     check(`${w} ホームは${w >= 900 ? 2 : 1}カラム`, home.cols === (w >= 900 ? 2 : 1), `cols=${home.cols}`);
   } else {
-    check(`${w} ハンバーガーが出る`, home.menuBtn === true);
+    check(`${w} 下タブが出る`, home.tabbar === true);
+    check(`${w} PCナビは出ない`, home.desknav === false);
     check(`${w} ホームは1カラム`, home.cols === 1, `cols=${home.cols}`);
   }
 
   if (kind === "desk") {
     // 記録と端末へ、PC ナビから実際に届くか。端末の見出しは「この端末の記録」。
     // 以前は `|| label === "端末"` で常に真になり、遷移を見ていなかった（監査指摘）。
-    const openNav = async (label) => {
-      if (w >= 1024) return page.locator(".sidenav-link", { hasText: label }).first();
-      await page.locator(".menu-btn").click();
-      await page.waitForSelector(".menu-drawer");
-      return page.locator(".menu-link", { hasText: label }).first();
-    };
+    const navSel = w >= 1024 ? ".sidenav-link" : ".desknav-link";
     for (const label of ["記録", "端末"]) {
-      await (await openNav(label)).click();
+      await page.locator(navSel, { hasText: label }).first().click();
       await page.waitForTimeout(300);
       const head = (await page.locator("main h1, main h2").first().textContent().catch(() => "")) ?? "";
-      check(`${w} ナビから${label}を開ける`, head.includes(label), `head=${head.trim().slice(0, 16)}`);
-      await (await openNav("ホーム")).click();
+      check(`${w} PCナビから${label}を開ける`, head.includes(label), `head=${head.trim().slice(0, 16)}`);
+      await page.locator(navSel, { hasText: "ホーム" }).first().click();
       await page.waitForTimeout(200);
     }
 
@@ -218,9 +213,7 @@ for (const { w, kind } of WIDTHS) {
     await page.locator(".theme-opt", { hasText: "自動" }).click();
     await page.waitForTimeout(150);
   } else {
-    await page.locator(".menu-btn").click();
-    await page.waitForSelector(".menu-drawer");
-    await page.locator(".menu-account", { hasText: "設定" }).click();
+    await page.locator(".tab", { hasText: "設定" }).click();
     await page.getByRole("tab", { name: "表示" }).click();
     await page.locator(".theme-opt", { hasText: "ダーク" }).click();
     await page.locator(".theme-opt", { hasText: "自動" }).click();
