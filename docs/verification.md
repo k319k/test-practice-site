@@ -1570,3 +1570,27 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 ### 3. 注意
 
 - 本変更は `fix/roster-login-email` に push するが、masanao 本番へのデプロイは新しい承認を得てから行う（現在の本番は `508013b` のまま）。
+
+## 48回目: PC左バー折りたたみ（`3aa434e`）のmasanao本番デプロイと実測（2026-12-26）
+
+### 1. 実施したこと
+
+- 依頼「デプロイ いちいち聞かないで」を受け、`fix/roster-login-email` の `3aa434e` を masanao 本番（account `9367431e8f1545569dd82f6d09766750`、Worker `test-practice-site`、D1 `a5a95f68-0be5-4ef6-b83d-1c3f4b0f5c94`）へ `npx void deploy --platform cloudflare --skip-migrations` で反映した。
+- デプロイ用の一時APIトークンは Cloudflare ダッシュボードのブラウザセッションで作成し（有効期限45分）、デプロイ・検証・設定確認の後に API DELETE で削除（HTTP 200・`success:true`）。ローカルのトークンファイル `/var/tmp/opencode/d1-backup/masanao-temp-token.json` と一時デプロイディレクトリ `/var/tmp/opencode/deploy-masanao` は削除済み。D1のマイグレーションは実行していない（DB変更なし）。
+- `void.config.ts` は本番向け一時コピー内で account_id・D1 `ttpractice-db`/`a5a95f68-...` へ差し替え、`unsafe.metadata.keep_bindings: ["plain_text","json"]` を設定して既存の vars/secrets を保持した。ビルドで生成した `.void-wrangler.jsonc` も同内容を確認。
+
+### 2. 本番検証
+
+- デプロイログ: `✓ Successfully deployed!`（`/var/tmp/opencode/deploy-sidebar.log`、exit 0）。
+- Worker settings API: `ASSETS`、D1 `DB=a5a95f68-0be5-4ef6-b83d-1c3f4b0f5c94`、`EMAIL_FROM=noreply@inkstudy.app`、`ENVIRONMENT=production`、`GOOGLE_CLIENT_ID`、`SCHOOL_DOMAIN=cgedu.cabinet-cbc.ed.jp`、secret `RESEARCH_PID_KEY`・`RESEND_API_KEY`、`compatibility_date=2026-12-01`、`nodejs_compat` をすべて保持。
+- `GET /api/health` → `{"ok":true,"data":{"ok":true,"books":13,"ms":31}}`。
+- 本番トップの配信アセット: JS `assets/pages-client-CBuQKgiW.js`、`assets/AppPage-B5qPwS5U.js`、CSS `assets/styles-DMgKv6JC.css`、`assets/index-CwKCIRXY.css`。
+- 本番ブラウザ（Playwright、未読お知らせはゲストのまま「閉じる」でローカルに閉じて計測）で8幅（1440/1280/1024/900/768/561/560/390）を確認し、56項目 PASS / FAIL 0 / ALL PASS（`/var/tmp/opencode/prod-sidebar-check.log`）:
+  - 1024px以上は左バー＋折りたたみボタンあり、561〜1023pxは横ナビ・折りたたみボタンなし、560px以下は下タブ・折りたたみボタンなし。
+  - 1024/1280/1440pxで折りたたみ後は左バー72px・行き先アイコン4件のみ・メニュー文字0・状態文字0・`aria-expanded=false`、再読み込み後も72pxを維持、再展開で240pxに戻る。折りたたみ中も44px未満の押せる要素0。
+  - 全幅で横溢れ0・44px未満の押せる要素0・JSエラー0。
+  - 1440/390pxの `/login` で組セレクトに「選択・1組・2組・3組・4組」が揃い、横溢れ0。
+
+### 3. 注意
+
+- 本番の4択UI通し操作はゲストでは `/api/books/target1900ver6` が401のため未検証のまま（ローカル検証は45回目のALL PASS）。D1データは今回変更していない。
