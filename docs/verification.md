@@ -1637,3 +1637,25 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
   - 1440/390pxの `/login` 仮登録で組セレクト「選択・1組・2組・3組・4組」、横溢れ0。
   - `reducedMotion: reduce` でアニメーション停止（0.01ms・遅延0・無限ループ1回・内容表示）。
 - 未検証: 本番ゲストは `/api/books/target1900ver6` が401のため、本番の4択UI通し操作は今回も未実施（ローカルは45回目にALL PASS）。
+
+## 50回目: PR #2 と修正ブランチの main マージ・本番D1の既存ユーザー klass 正規化（2026-12-26）
+
+### 1. 実施したこと
+
+- `origin/pr2`（PR #2、`917bb5b`）を `main` にマージした（`6ca6506`）。続けて `fix/roster-login-email` の修正コミット（`621a2f7..116b614`）を `main` にチェリーピックし、`main` のツリーが `origin/fix/roster-login-email` と完全一致することを確認して push した（`origin/main = cb1f31e`）。
+- 本番D1（account `9367431e8f1545569dd82f6d09766750`、DB `a5a95f68-0be5-4ef6-b83d-1c3f4b0f5c94`）の既存ユーザーの `klass` を旧形式 `3-1`〜`3-4` から組番号 `1`〜`4` に正規化した。更新前に対象178行を `/var/tmp/opencode/d1-backup/users-before-klass-fix-20261226.json` に保存した（一時ファイル、リポジトリ外）。
+- 更新SQL: `UPDATE users SET klass = CASE klass WHEN '3-1' THEN '1' WHEN '3-2' THEN '2' WHEN '3-3' THEN '3' WHEN '3-4' THEN '4' ELSE klass END WHERE klass IN ('3-1','3-2','3-3','3-4')`。176行更新。
+- 更新後の内訳: 3年1組 生徒47・管理者1・教員1・仮1、3年2組 生徒47、3年3組 生徒39・管理者1、3年4組 生徒40、学年/組なし管理者1。旧形式 `3-1`〜`3-4` は0行。
+- D1操作用の一時APIトークンはダッシュボードのブラウザセッションで作成し、更新・確認後に削除した（削除後に同トークンでD1 APIを叩くとHTTP 401を確認）。トークン値はファイル・リポジトリに残していない。
+
+### 2. 検証
+
+- `npm run typecheck` 0エラー、`npm test` 17ファイル / 196件 PASS、`npm run build` 成功（756ms）。
+- `git diff --stat origin/fix/roster-login-email HEAD` 差分0（main とデプロイ済みブランチのツリー一致）。
+- `https://inkstudy.app/` と `https://test-practice-site.masanaosoftbank.workers.dev/` はどちらも HTTP 200、配信JSは `assets/pages-client-D8pX2MOG.js`、`/api/health` は `{"ok":true,"data":{"ok":true,"books":13,"ms":12}}`（同時刻比較）。`/robots.txt` は全許可のまま。
+- 本番D1の `users` を再集計し、`klass` が `1`〜`4` のみ（NULL 1行を除く）であることを確認した。
+
+### 3. 注意
+
+- 本番の `inkstudy.app` は同じ Worker / D1 を参照している。今回のDB変更は追加デプロイ無しで即時反映される。
+- ログイン後の本番ブラウザ通し操作（既存ユーザーでの表示確認）は未実施。DB集計とAPIヘルスチェック、ローカルテストまでの確認。
