@@ -1678,3 +1678,4 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - ローカルAPI（`tests/api.mjs` に追加したチェック）: 生徒は変更不可403、範囲外400、教員が4択保存→教材API／bootstrapに `choiceCount:4`、6択へ切替、未設定へ戻す、がすべてPASS。ローカルDBは過去テストの蓄積と `.env` の `DEMO_EMAILS` にadminが無いため全件完走はせず（既知のローカル環境要因）。
 - ローカルブラウザ（`tests/choice-count-browser.mjs`）: 7項目 ALL PASSED。教員が4択保存→生徒のセット設定に4択が反映→4択はCSVの4選択肢を並び順のまま表示→セット設定で6択へ切替→6択は明示的な4択に候補を2つ補って重複なし6選択肢・正解を含む→JSエラー0。
 - 既存の `tests/choices-browser.mjs` を、対象教材を削除したまっさらなローカルDBから実行し ALL PASSED（9項目）。4択CSVだけの教材が未設定でも4択として表示されることを確認した。
+- 本番反映（2026-12-26）: 本番D1 `books` に `choice_count INTEGER` を追加（`ALTER TABLE`、既存行はNULL）。`npx void deploy --platform cloudflare --skip-migrations` でWorkerをデプロイ。本番の配信JS `AppPage-BOFuyHJ_.js` に「選択肢の数」・`choiceCount`・`book-choice-count-4` が含まれること、`/api/books/target1900ver6` と `PUT /api/teacher/books/target1900ver6/settings` が未認証401（404ではない）を確認。`/api/health` 200。デプロイ用の一時APIトークンは削除し、verifyが401になることを確認した。
