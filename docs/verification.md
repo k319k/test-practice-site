@@ -1520,3 +1520,31 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - 本番 users の内訳は active 177人・provisional 1人（`47bd3ece-2e20-4fa8-a2c3-4e8545a91c56`、3年・`3-1`、姓 長谷川雅尚、メール認証済み `ma*************@gmail.com`）。既存の生徒・教員は `klass` が旧形式 `3-1`〜`3-4` のまま。新コードは表示・照合・保存時に組番号へ正規化するためDB値の一括書き換えはしていない。
 - 本番 Worker の配信ソースを取得して確認: `masanaosoftbank` を含む文字列は0件。メール送信は `from: EMAIL_FROM`（本番設定は `noreply@inkstudy.app`）、`to: [email]`。`email/verify` は `email_auth.status='verified'` にするだけで `users.status` は変更せず、仮登録ユーザーは `provisional` のままであることを確認した。本番の設定で `EMAIL_FROM` は `plain_text`、`RESEND_API_KEY` は `secret_text` で登録済み。
 - **未デプロイ**: 本番 Worker / アセットはまだ旧ビルドのまま。4択UI・新しいログイン画面・CSV取込は、デプロイ後に本番で使えるようになる（DBの追加テーブル・列は旧ビルドと後方互換）。
+
+## 46回目: ハンバーガーメニュー化の取り消しとmasanao本番への再デプロイ（2026-12-26）
+
+### 1. 実施したこと
+
+- 45回目の内容（`f3ea989`）をmasanao本番へデプロイした後、依頼によりナビだけをハンバーガーメニュー前に戻した。`0023d9e`（1024px 未満のハンバーガーメニュー化）を打ち消すコミット `508013b` を作成し、`fix/roster-login-email` へ push した（`origin/fix/roster-login-email` = `508013b`）。
+- 戻した後のナビ: 1024px 以上は左の縦バー（`.sidenav`）、561〜1023px はヘッダーの横ナビ（`.desknav`）、560px 以下は下タブ（`.tabbar`）。ヘッダー左の `.menu-btn`、引き出し `.menu-drawer`、`IconMenu`、関連CSS、ハンバーガー用の `tests/desktop.mjs` 検査を削除した。
+- 4択CSV・Section対応、ログインの組1〜4セレクト、名簿照合・本名非表示・メール送信元の修正はそのまま残した。DESIGN.md は変更していない。
+- masanao本番（account `9367431e8f1545569dd82f6d09766750`、Worker `test-practice-site`、D1 `a5a95f68-0be5-4ef6-b83d-1c3f4b0f5c94`）へ `npx void deploy --platform cloudflare --skip-migrations` で `508013b` をデプロイした。デプロイ用の一時APIトークンはダッシュボードのブラウザセッションで作成し、デプロイ後に削除（HTTP 200）、ローカルのトークンファイルと一時ディレクトリも削除した。
+
+### 2. 検証
+
+- `npm run typecheck` 0エラー、`npm test` 17ファイル / 196件 PASS、`npm run build` 成功（531ms）。
+- デプロイ後の本番設定（Worker settings API）: `DB` = D1 `a5a95f68-0be5-4ef6-b83d-1c3f4b0f5c94`、`ASSETS`、`EMAIL_FROM=noreply@inkstudy.app`、`GOOGLE_CLIENT_ID`、`SCHOOL_DOMAIN`、`ENVIRONMENT=production`、secret `RESEND_API_KEY`・`RESEARCH_PID_KEY` をすべて保持。`compatibility_date=2026-12-01`、`nodejs_compat`。
+- デプロイ後の本番Worker配信ソース: `menu-drawer` 0件、`menu-btn` 0件、`ハンバーガー` 0件、`tabbar` 1件、`desknav` 3件、`sidenav` 12件。4択関連の `セクション` 3件・`正解番号` 6件・`group_no` 20件は残存。`masanaosoftbank` 0件、`no-reply@example.com` 0件。
+- `GET /api/health` → `{"ok":true,"data":{"ok":true,"books":13,"ms":28}}`。トップページの配信スクリプトは `assets/pages-client-awmaEw_h.js`、CSSは `assets/styles-CcxFDhiL.css`。
+- 本番ブラウザ（Playwright、未読お知らせダイアログはゲストのまま「閉じる」でローカルに閉じてから計測）で9幅（1440/1280/1024/900/768/561/560/390/320）を確認し、105項目 PASS / FAIL 0:
+  - 全幅で `.menu-btn`・`.menu-drawer`・`.menu-link` は0件。
+  - 1024px以上は左バー表示・横ナビ非表示、561〜1023pxは横ナビ表示・左バー非表示、560px以下は下タブ表示。各幅で横スクロール0・画面外へのはみ出し0・44px未満の押せる要素0。
+  - 左バー／横ナビ／下タブから「記録」「端末」「ホーム」へ遷移でき、JSエラー0。
+  - `/login` の「仮登録へ進む」で表示される組セレクトは1440/390とも「選択・1組・2組・3組・4組」の5件で、ハンバーガー要素0。
+- 本番D1（ダッシュボード経由の読み取りSELECT）: `items WHERE book_id='target1900ver6'` は total 1900、`choices` あり300、`group_no` あり300で、デプロイ前から変化なし。
+- 本番の4択セットアップ画面はゲストでは `/api/books/target1900ver6` が401のため開けず（「教材が見つかりません。」）、本番UIでの4択操作は今回未検証。ローカルの `tests/choices-browser.mjs` 9項目・`tests/api.mjs` 94件は45回目にALL PASS済み。
+
+### 3. 注意
+
+- `tests/desktop.mjs` は既存の設定タブ名「表示」が現行UIの「画面・音声」と一致せず、本番では未読お知らせダイアログにも遮られて途中停止する。今回のナビ戻し検証は上記の専用読み取りスクリプトで代替した（リポジトリのテストは変更していない）。
+- 45回目の「未デプロイ」は解消し、現在の本番は `508013b`（ハンバーガーメニュー前のナビ＋4択・ログイン修正込み）。GitHub Actions の自動デプロイ設定は未対応のまま。
