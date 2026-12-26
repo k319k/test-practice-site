@@ -12,8 +12,6 @@ export default defineConfig({
     headers: process.env.NODE_ENV === "production" ? {
       // 画面はインライン script を実行しない（Void のページデータは JSON）。
       "/*": [
-        // 検索エンジンとアーカイブに載せない（robots.txt だけだと巡回されるため、応答ヘッダーでも指定する）
-        "X-Robots-Tag: noindex, nofollow, noarchive, nosnippet",
         "X-Content-Type-Options: nosniff",
         "Referrer-Policy: no-referrer",
         "Strict-Transport-Security: max-age=31536000; includeSubDomains",
