@@ -33,6 +33,8 @@ export interface Book {
   emoji?: string;
   /** 自作テスト：手書きで答えて自己採点する */
   hand?: boolean;
+  /** 選択式のときの選択肢の数（4択・6択など）。未設定は既定値 */
+  choiceCount?: number;
 }
 
 export interface UserInfo {
@@ -150,6 +152,8 @@ export interface StoredSession {
   itemIds?: string[];
   dir: Direction;
   typedEnabled: boolean;
+  /** 選択式の選択肢の数（中断復帰にも引き継ぐ） */
+  choiceCount?: number;
   timer?: { workMin: number; breakMin: number; longBreakMin: number };
   savedAt: number;
   servedIds: string[];

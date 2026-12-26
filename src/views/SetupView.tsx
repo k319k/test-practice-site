@@ -3,6 +3,7 @@ import { AppData, Book, Direction } from "../lib/types";
 import { countWeak, getProgress, todayKey } from "../lib/store";
 import { dirLabel } from "../lib/quiz";
 import { MATH_GROUPS, parseGen } from "../engine/math";
+import { bookChoiceCount, CHOICE_COUNT_OPTIONS } from "../lib/choiceCount";
 
 interface Props {
   book: Book | null;
@@ -17,6 +18,7 @@ interface Props {
     itemIds?: string[],
     timer?: { workMin: number; breakMin: number; longBreakMin: number },
     deadlinePlan?: { deadline: string; remainingDays: number; quota: number },
+    choiceCount?: number,
   ) => void;
   onBack: () => void;
 }
@@ -29,6 +31,10 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
   const [size, setSize] = useState(10);
   const [dir, setDir] = useState<Direction>(data.settings.dir);
   const [typed, setTyped] = useState(data.settings.typedEnabled);
+  const [choiceCount, setChoiceCount] = useState<number>(() => bookChoiceCount(book ?? {}));
+  useEffect(() => {
+    setChoiceCount(bookChoiceCount(book ?? {}));
+  }, [book?.id, book?.choiceCount, book?.items.length]);
   const [mode, setMode] = useState<"all" | "weak" | "new">("all");
   const [deadline, setDeadline] = useState("");
   const [timerEnabled, setTimerEnabled] = useState(false);
@@ -366,6 +372,22 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
                 慣れてきたら入力式に進みます。
               </p>
             </div>
+
+            {!isMath && (
+            <div className="field">
+              <span className="label">選択肢の数</span>
+              <div className="seg" role="group" aria-label="選択肢の数">
+                {CHOICE_COUNT_OPTIONS.map((n) => (
+                  <button key={n} aria-pressed={choiceCount === n} onClick={() => setChoiceCount(n)}>
+                    {n}択
+                  </button>
+                ))}
+              </div>
+              <p className="tiny muted field-note">
+                選択式のときに表示する選択肢の数です。
+              </p>
+            </div>
+            )}
           </div>
         </div>
 
@@ -391,6 +413,12 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
                 <dt>解答</dt>
                 <dd>{typed ? "選択＋入力" : "選択式"}</dd>
               </div>
+              {!isMath && (
+              <div>
+                <dt>選択肢</dt>
+                <dd className="num">{choiceCount}択</dd>
+              </div>
+              )}
             </dl>
             <p className="tiny muted setup-card-count">
               候補 {targetCount}項目から出題します
@@ -414,6 +442,7 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
                       }
                     : undefined,
                   deadlinePlan,
+                  choiceCount,
                 )}
               >
                 {canStart

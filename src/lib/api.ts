@@ -246,6 +246,11 @@ export const api = {
     return call("/api/teacher/books/import", { method: "POST", body });
   },
 
+  /** 教材の設定（教員）。選択肢の数など */
+  async updateBookSettings(id: string, body: { choiceCount: number | null }): Promise<{ choiceCount?: number }> {
+    return call(`/api/teacher/books/${encodeURIComponent(id)}/settings`, { method: "PUT", body });
+  },
+
   async notices(): Promise<{ notices: Notice[] }> {
     return call("/api/notices");
   },

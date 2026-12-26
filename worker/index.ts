@@ -1,6 +1,7 @@
 import { applyAnswer, clampAnswerMs, computeWeight, emptyState, timeSuspicious } from "../src/engine/scoring";
 import type { ItemState, QuestionMode } from "../src/engine/types";
 import { diffBook, makeDistractors, summarizeDiff, validateImportBook, type ExistingItem } from "./import";
+import { parseChoiceCount } from "../src/lib/choiceCount";
 import { canTouchClaim, classNumber, matchesRosterIdentity, normalizeGrade } from "./claims";
 import { assertSafeTables, retentionPlan } from "./retention";
 import { decideRosterLink } from "./roster";
@@ -895,7 +896,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       headers["set-cookie"] = setCookie(req, csrfCookieName(req), guestCsrf, { httpOnly: false, maxAge: 90 * 86400 });
     }
     // 自作テスト（kind=my）は公開範囲があるので、ここでは配らない（/api/my-tests でログイン者だけに返す）
-    const books = await env.DB.prepare("SELECT id, subject, title, version, note, item_count FROM books WHERE kind <> 'my' ORDER BY subject, title").all();
+    const books = await env.DB.prepare("SELECT id, subject, title, version, note, item_count, choice_count FROM books WHERE kind <> 'my' ORDER BY subject, title").all();
     // 同じ本文は新しい1件だけにまとめる（過去の重複した通知を画面に出さない）
     const notices = await env.DB.prepare(
       `SELECT id, body, title, importance, author, created_at,
@@ -993,6 +994,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
           version: b.version,
           itemCount: b.item_count,
           note: b.note ?? undefined,
+          choiceCount: parseChoiceCount(b.choice_count),
         })),
         notices: notices.results.map(noticeOut),
         account,
@@ -1012,7 +1014,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     if (!session) return fail("auth_required", "ログインが必要です", 401);
     if (!(await rateLimit(env, `book:${bucketOf(req, session)}`, 20, 60))) return fail("rate_limited", "回数が多すぎます", 429);
     const id = decodeURIComponent(path.slice("/api/books/".length));
-    const book = await env.DB.prepare("SELECT id, subject, kind, title, version, note, owner_id, scope, scope_target FROM books WHERE id = ?").bind(id).first();
+    const book = await env.DB.prepare("SELECT id, subject, kind, title, version, note, owner_id, scope, scope_target, choice_count FROM books WHERE id = ?").bind(id).first();
     if (!book) return fail("not_found", "教材が見つかりません", 404);
     // 自作テストは公開範囲（自分・クラス・学年）とゲスト除外をここでも守る
     if (book.kind === "my" && !canViewMyTest(session.user, book)) return fail("not_found", "教材が見つかりません", 404);
@@ -1026,6 +1028,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         title: book.title,
         version: book.version,
         note: book.note ?? undefined,
+        choiceCount: parseChoiceCount(book.choice_count),
         items: items.results.map((r: Record<string, unknown>) => ({
           no: r.no,
           uid: r.no === null ? String(r.id).slice(id.length + 1) : undefined,
@@ -2024,6 +2027,27 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const id = decodeURIComponent(path.slice("/api/devices/".length));
     await env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=? AND user_id=?").bind(nowISO(), id, session.user.id).run();
     return json({ revoked: true });
+  }
+
+  // ── PUT /api/teacher/books/:id/settings （教材の設定: 選択肢の数。教員・管理者）──
+  if (path.startsWith("/api/teacher/books/") && path.endsWith("/settings") && method === "PUT") {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (session.user.role !== "teacher" && session.user.role !== "admin") return fail("forbidden", "教員権限が必要です", 403);
+    if (!csrfOk(req, session)) return fail("csrf", "CSRFトークンが一致しません", 403);
+    if (!(await rateLimit(env, `book-settings:${session.user.id}`, 30, 60))) return fail("rate_limited", "保存の回数が多すぎます", 429);
+    const id = decodeURIComponent(path.slice("/api/teacher/books/".length, -"/settings".length));
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || !("choiceCount" in body)) {
+      return fail("invalid", "choiceCount を指定してください", 400);
+    }
+    const raw = (body as { choiceCount?: unknown }).choiceCount;
+    const choiceCount = raw === null ? null : parseChoiceCount(raw);
+    if (raw !== null && choiceCount === undefined) return fail("invalid", "選択肢の数は2〜16にしてください", 400);
+    const existing = await env.DB.prepare("SELECT id FROM books WHERE id = ? AND kind <> 'my'").bind(id).first();
+    if (!existing) return fail("not_found", "教材が見つかりません", 404);
+    await env.DB.prepare("UPDATE books SET choice_count = ? WHERE id = ?").bind(choiceCount, id).run();
+    return json({ choiceCount: choiceCount ?? undefined });
   }
 
   // ── POST /api/teacher/books/import （教材の取込: preview / commit。M1/M2/M4）──

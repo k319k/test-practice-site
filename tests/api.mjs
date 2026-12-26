@@ -85,6 +85,23 @@ r = await t.call("POST", "/api/teacher/books/import", { book: choiceBook, mode: 
 check("選択肢付き教材を取り込める", r.status === 200 && r.data.preview === false && r.data.version === 1, JSON.stringify(r).slice(0, 200));
 r = await s.call("GET", `/api/books/${choiceBookId}`);
 check("選択肢・意味・セクションをAPIが返す", r.status === 200 && JSON.stringify(r.data.book.items[0].choices) === JSON.stringify(choiceBook.items[0].choices) && r.data.book.items[0].explanation === "を創り出す；を引き起こす" && r.data.book.items[0].groupNo === 1, JSON.stringify(r).slice(0, 300));
+// ── 教材ごとの出題形式（選択肢の数） ──
+r = await s.call("PUT", `/api/teacher/books/${choiceBookId}/settings`, { choiceCount: 4 });
+check("生徒は教材の出題形式を変更できない", r.status === 403, JSON.stringify(r));
+r = await t.call("PUT", `/api/teacher/books/${choiceBookId}/settings`, { choiceCount: 1 });
+check("範囲外の選択肢の数は拒否", r.status === 400, JSON.stringify(r));
+r = await t.call("PUT", `/api/teacher/books/${choiceBookId}/settings`, { choiceCount: 4 });
+check("教員が4択に設定できる", r.status === 200 && r.data.choiceCount === 4, JSON.stringify(r));
+r = await s.call("GET", `/api/books/${choiceBookId}`);
+check("教材APIがchoiceCountを返す", r.status === 200 && r.data.book.choiceCount === 4, JSON.stringify(r).slice(0, 200));
+const bootChoice = await s.boot();
+check("bootstrapの教材一覧にもchoiceCountが入る", bootChoice.books.find((x) => x.id === choiceBookId)?.choiceCount === 4, JSON.stringify(bootChoice.books.find((x) => x.id === choiceBookId)));
+r = await t.call("PUT", `/api/teacher/books/${choiceBookId}/settings`, { choiceCount: 6 });
+r = await s.call("GET", `/api/books/${choiceBookId}`);
+check("6択に切り替えられる", r.status === 200 && r.data.book.choiceCount === 6, JSON.stringify(r).slice(0, 200));
+r = await t.call("PUT", `/api/teacher/books/${choiceBookId}/settings`, { choiceCount: null });
+r = await s.call("GET", `/api/books/${choiceBookId}`);
+check("未設定に戻せる", r.status === 200 && r.data.book.choiceCount === undefined, JSON.stringify(r).slice(0, 200));
 // ── お知らせ ──
 r = await s.call("POST", "/api/teacher/notices", { body: "x" });
 check("生徒はお知らせを作れない", r.status === 403);

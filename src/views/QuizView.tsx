@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppData, StudySettings } from "../lib/types";
 import { IconMic, IconSettings, IconStar, IconVolume } from "../components/Icons";
 import { QuizState } from "../lib/quizTypes";
-import { buildChoices } from "../engine/session";
+import { buildProblemChoices } from "../engine/session";
+import { bookChoiceCount } from "../lib/choiceCount";
 import { normalizeReading, normalizeWord, parseNumberLoose } from "../engine/scoring";
 import { dirLabel } from "../lib/quiz";
 import { HandCanvas, HandCanvasHandle } from "../components/HandCanvas";
@@ -213,18 +214,22 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
   const choices = useMemo(() => {
     if (!problem || problem.mode !== "choice") return [];
     // 数学は問題を作ったときに正解と誤りの選択肢が決まっている（種から再現できる。6.4）
-    if (problem.choices) return problem.choices;
+    if (problem.item.gen && problem.choices) return problem.choices;
     // 向きに合わせた問い・正解・候補を使う（設計書 6.1 の日→英は英語の見出し語から選ぶ）
-    // 自作テストは6件未満だと選択肢が足りないので4択にする（4件未満は入力式。6.5）
-    const count = quiz.book.subject === "my" && quiz.book.items.length < 6 ? 4 : 6;
-    return buildChoices(
-      { id: problem.item.id, prompt: problem.prompt, answer: problem.answer, distractors: problem.distractors },
+    // 選択肢の数は教材の設定・セット開始時の選択に従う（未設定は bookChoiceCount の既定値）
+    const count = quiz.choiceCount ?? bookChoiceCount(quiz.book);
+    return buildProblemChoices(
+      {
+        answer: problem.answer,
+        choices: problem.choices,
+        distractors: problem.distractors,
+      },
       problem.answerPool,
       Math.random,
       count,
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [problem?.item.id, problem?.mode, problem?.answer, problem?.seed, problem?.index]);
+  }, [problem?.item.id, problem?.mode, problem?.answer, problem?.seed, problem?.index, quiz.choiceCount]);
 
   const answered = phase.kind === "feedback";
 

@@ -1,6 +1,7 @@
 import { applyAnswer, modeForItem, normalizeReading, orientProblem, pickWeighted, computeWeight } from "./scoring";
 import { emptyState, Item, ItemState, QuestionMode } from "./types";
 import { genMath, mathChoices, newSeed, parseGen } from "./math";
+import { DEFAULT_CHOICE_COUNT, resolveChoiceCount } from "../lib/choiceCount";
 
 export interface Candidate {
   item: Item;
@@ -322,13 +323,22 @@ export class SetSession {
   }
 }
 
-/** 選択肢を作る。distractors から重みなしでシャッフルして5語選ぶ（設計書 6.2） */
+function shuffleInPlace<T>(list: T[], rng: () => number): T[] {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+/** 選択肢を作る。distractors から重みなしでシャッフルして count-1 語選ぶ（設計書 6.2） */
 export function buildChoices(
   item: Item,
   allAnswers: string[],
   rng: () => number = Math.random,
-  count = 6,
+  count = DEFAULT_CHOICE_COUNT,
 ): string[] {
+  const target = resolveChoiceCount(count);
   const answer = item.answer;
   const pool = (item.distractors && item.distractors.length > 0 ? item.distractors : allAnswers)
     .map((s) => s.trim())
@@ -342,19 +352,57 @@ export function buildChoices(
     unique.push(p);
     if (unique.length >= 64) break;
   }
-  // Fisher-Yates
-  for (let i = unique.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [unique[i], unique[j]] = [unique[j], unique[i]];
-  }
-  const n = Math.min(count - 1, unique.length);
+  shuffleInPlace(unique, rng);
+  const n = Math.min(target - 1, unique.length);
   const picked = unique.slice(0, n);
-  const out = [answer, ...picked];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
+  return shuffleInPlace([answer, ...picked], rng);
+}
+
+/**
+ * 出題する問題の選択肢を作る。
+ * 明示的な選択肢（CSVの4択など）がある場合はそれを基準にし、設定した数に足りなければ
+ * 候補から補い、多ければ答えを残して絞る。設定した数ちょうどのときは並び順を保つ。
+ */
+export function buildProblemChoices(
+  item: Pick<Item, "answer" | "choices" | "distractors">,
+  answerPool: string[],
+  rng: () => number = Math.random,
+  count = DEFAULT_CHOICE_COUNT,
+): string[] {
+  const target = resolveChoiceCount(count);
+  const answer = item.answer;
+  const explicit = (item.choices ?? []).map((s) => s.trim()).filter((s) => s.length > 0);
+  if (explicit.length === 0 || !explicit.includes(answer)) {
+    return buildChoices({ id: "", prompt: "", answer, distractors: item.distractors }, answerPool, rng, target);
   }
-  return out;
+  const seen = new Set<string>([normalizeReading(answer)]);
+  for (const c of explicit) seen.add(normalizeReading(c));
+
+  if (explicit.length === target) return explicit;
+
+  if (explicit.length > target) {
+    const others = explicit.filter((c) => c !== answer);
+    const keep = new Set([answer, ...others.slice(0, target - 1)]);
+    return explicit.filter((c) => keep.has(c));
+  }
+
+  // 足りない分を候補から補う
+  const pool = (item.distractors && item.distractors.length > 0 ? item.distractors : answerPool)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  const extra: string[] = [];
+  for (const p of pool) {
+    const k = normalizeReading(p);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    extra.push(p);
+    if (extra.length >= 64) break;
+  }
+  shuffleInPlace(extra, rng);
+  const padded = [...explicit, ...extra.slice(0, target - explicit.length)];
+  // 候補が足りず増やせないときは、明示的な選択肢をそのまま出す
+  if (padded.length === explicit.length) return explicit;
+  return shuffleInPlace(padded, rng);
 }
 
 export function emptyCandidates(items: Item[]): Candidate[] {

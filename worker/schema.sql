@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS books (
   item_count INTEGER NOT NULL DEFAULT 0,
   emoji TEXT,
   hand INTEGER NOT NULL DEFAULT 0,
+  choice_count INTEGER,
   created_at TEXT,
   updated_at TEXT
 );

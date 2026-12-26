@@ -24,6 +24,8 @@ export interface QuizState {
   itemIds?: string[];
   dir: Direction;
   typedEnabled: boolean;
+  /** 選択式の選択肢の数 */
+  choiceCount: number;
   session: SetSession;
   current: ServedProblem | null;
   startedAt: number;

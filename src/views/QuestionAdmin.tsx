@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, ApiError, type DiffSummary } from "../lib/api";
 import { Book, BookItem } from "../lib/types";
 import { parseGen } from "../engine/math";
+import { CHOICE_COUNT_OPTIONS, bookChoiceCount } from "../lib/choiceCount";
 
 interface ItemForm {
   no: string;
@@ -83,6 +84,7 @@ export function QuestionAdmin({ books }: { books: Book[] }) {
   const [pending, setPending] = useState<Record<string, unknown> | null>(null);
   const [summary, setSummary] = useState<DiffSummary | null>(null);
   const [committed, setCommitted] = useState(false);
+  const [settingBusy, setSettingBusy] = useState(false);
   const itemDraft = editingNo !== null || [
     form.prompt,
     form.answer,
@@ -238,6 +240,22 @@ export function QuestionAdmin({ books }: { books: Book[] }) {
     }
   }
 
+  async function saveChoiceCount(count: number) {
+    if (!book || settingBusy) return;
+    setSettingBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const saved = await api.updateBookSettings(book.id, { choiceCount: count });
+      setBook({ ...book, choiceCount: saved.choiceCount ?? count });
+      setMessage(`出題形式を${count}択に保存しました。`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "出題形式を保存できませんでした。");
+    } finally {
+      setSettingBusy(false);
+    }
+  }
+
   async function preview() {
     if (!book) return;
     setBusy(true);
@@ -301,6 +319,27 @@ export function QuestionAdmin({ books }: { books: Book[] }) {
               ))}
             </select>
           </label>
+          {book && (
+            <div className="field" style={{ marginTop: 12 }}>
+              <span className="label">出題形式（選択肢の数）</span>
+              <div className="seg" role="group" aria-label="出題形式（選択肢の数）">
+                {CHOICE_COUNT_OPTIONS.map((n) => (
+                  <button
+                    key={n}
+                    id={`book-choice-count-${n}`}
+                    aria-pressed={bookChoiceCount(book) === n}
+                    disabled={settingBusy}
+                    onClick={() => void saveChoiceCount(n)}
+                  >
+                    {n}択
+                  </button>
+                ))}
+              </div>
+              <p className="tiny muted field-note">
+                選択式のときに表示する選択肢の数です。明示的な選択肢が足りない問題は、候補から補います。
+              </p>
+            </div>
+          )}
           {error && <div className="notice" style={{ marginTop: 10 }}>{error}</div>}
           {message && <div className="notice" style={{ marginTop: 10 }}>{message}</div>}
           {loading ? <p className="small muted">教材を読み込み中…</p> : book && !book.items.every((item) => Number.isInteger(item.no) && item.no > 0) ? (
