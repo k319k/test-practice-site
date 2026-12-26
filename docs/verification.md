@@ -1609,7 +1609,7 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
   - 結果・記録: スコアのポップ、結果ボタンの順次フェード、誤答表の行フェード、棒グラフの下から伸びるアニメーション、メーターの左から伸びるアニメーション、今日マス・カレンダー予定印・接続ドットの穏やかな明滅、星・絵文字・要復習の選択時ポップ。
   - シート・お知らせ: 背景フェードイン、シート内行・リンク・設定行のフェードイン、お知らせの上からフェード、お知らせ閉じる×の hover 回転。
 - `@media (prefers-reduced-motion: reduce)` を拡張し、`animation-delay: 0s`・`animation-iteration-count: 1`・`transition-delay: 0s` も `!important` で無効化。無限ループのキーフレームは 0% / 100% が通常状態に戻る対称形にした。
-- `public/robots.txt` を `User-agent: * / Allow: /`（全許可）へ変更した（追加依頼「robots.txt,全部許可して」）。
+- `public/robots.txt` を `User-agent: * / Allow: /`（全許可）へ変更し、`void.config.ts` の本番ヘッダーにあった `X-Robots-Tag: noindex, nofollow, noarchive, nosnippet` も外した（追加依頼「robots.txt,全部許可して」。ヘッダーが noindex のままだと全許可と矛盾するため）。
 - `tests/desktop.mjs` の `closeNotice` で、閉じるボタンの位置にカーソルが残って直下のタイルが hover の transition 中になるのを避けるため、計測前に左上へマウスを逃がして170ms待つようにした。PC折りたたみ検査に「ボタンがタイトルより左」「行き先アイコンと中心揃え」「折りたたみ時は中央」を追加した。DESIGN.md は変更していない。
 
 ### 2. 検証
