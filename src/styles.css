@@ -300,6 +300,11 @@ a { color: var(--ai); text-underline-offset: 3px; }
     grid-template-rows: 1fr auto;
     background: linear-gradient(90deg, var(--card) 0 239px, var(--rule) 239px 240px, transparent 240px);
   }
+  /* 折りたたみ時はアイコンだけが収まる幅に縮め、本文を広く使う */
+  .app.sidenav-collapsed {
+    grid-template-columns: 72px minmax(0, 1fr);
+    background: linear-gradient(90deg, var(--card) 0 71px, var(--rule) 71px 72px, transparent 72px);
+  }
   .app > .sidenav { display: block; grid-column: 1; grid-row: 1 / 3; }
   /* 出題中はバーを隠して問題に幅を全部使う（終わると戻る） */
   .app.app-quiz { grid-template-columns: minmax(0, 1fr); background: none; }
@@ -313,11 +318,16 @@ a { color: var(--ai); text-underline-offset: 3px; }
     display: flex; flex-direction: column;
     height: 100vh; padding: 20px 14px 16px;
   }
+  .sidenav-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    padding: 0 0 12px 12px;
+  }
   .sidenav-title {
-    display: block; padding: 0 12px 16px;
+    display: block; min-width: 0;
     font-size: 15px; font-weight: 700; line-height: 1.4;
     color: var(--ink); letter-spacing: 0.01em;
   }
+  .sidenav-toggle { flex: none; color: var(--ink-soft); }
   .sidenav-label {
     padding: 0 12px 6px;
     font-size: 11px; letter-spacing: 0.12em; font-weight: 700;
@@ -362,6 +372,26 @@ a { color: var(--ai); text-underline-offset: 3px; }
     transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
   }
   .sidenav-login:hover { background: var(--blue-pale); color: var(--blue-ink); }
+
+  /* 折りたたみ時（幅72px）: 行き先・状態・アカウント・設定はアイコンだけを中央に並べる。
+     文字は読み上げ用に残し、見た目だけ隠す */
+  .sidenav-collapsed .sidenav-inner { padding: 20px 10px 16px; }
+  .sidenav-collapsed .sidenav-head { justify-content: center; padding: 0 0 12px; }
+  .sidenav-collapsed .sidenav-title,
+  .sidenav-collapsed .sidenav-label { display: none; }
+  .sidenav-collapsed .sidenav-link { justify-content: center; gap: 0; padding: 0; }
+  .sidenav-collapsed .sidenav-text,
+  .sidenav-collapsed .sidenav-status-text {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  .sidenav-collapsed .sidenav-status { justify-content: center; gap: 0; padding: 2px 0; }
+  .sidenav-collapsed .sidenav-foot-row { flex-direction: column; align-items: center; gap: 4px; }
+  .sidenav-collapsed .sidenav-user,
+  .sidenav-collapsed .sidenav-login {
+    flex: 0 0 auto; width: 44px; height: 44px; min-height: 44px;
+    justify-content: center; gap: 0; padding: 0;
+  }
 }
 
 /* 設定の画面表示は3択（自動・ダーク・ライト） */

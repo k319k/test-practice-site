@@ -12,6 +12,15 @@ const check = (name, cond, extra = "") => {
   }
 };
 
+// 未読のお知らせがあると起動直後にモーダルが開く。ゲストなので「閉じる」は端末内だけの操作
+const closeNotice = async (page) => {
+  const btn = page.locator('[role="dialog"][aria-label="お知らせ"] button', { hasText: "閉じる" }).last();
+  if (await btn.isVisible().catch(() => false)) {
+    await btn.click();
+    await page.waitForTimeout(150);
+  }
+};
+
 const lum = (rgb) => {
   const [r, g, b] = rgb.match(/\d+(\.\d+)?/g).slice(0, 3).map((v) => {
     const c = Number(v) / 255;
@@ -47,6 +56,7 @@ for (const { w, kind } of WIDTHS) {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(BASE, { waitUntil: "networkidle" });
   await page.waitForTimeout(400);
+  await closeNotice(page);
 
   const home = await page.evaluate(() => {
     const rect = (s) => document.querySelector(s)?.getBoundingClientRect() ?? null;
@@ -190,7 +200,7 @@ for (const { w, kind } of WIDTHS) {
     await page.locator(".icon-btn:visible").last().click();
     await page.waitForTimeout(200);
     // 設定はタブに分かれた。明るさの3択は「表示」タブにある
-    await page.getByRole("tab", { name: "表示" }).click();
+    await page.getByRole("tab", { name: "画面・音声" }).click();
     await page.waitForTimeout(150);
     const opts = await page.locator(".theme-opt").allTextContents();
     check(`${w} 設定に自動・ダーク・ライト`, opts.length === 3 && opts[0].startsWith("自動"), opts.join("/"));
@@ -214,7 +224,7 @@ for (const { w, kind } of WIDTHS) {
     await page.waitForTimeout(150);
   } else {
     await page.locator(".tab", { hasText: "設定" }).click();
-    await page.getByRole("tab", { name: "表示" }).click();
+    await page.getByRole("tab", { name: "画面・音声" }).click();
     await page.locator(".theme-opt", { hasText: "ダーク" }).click();
     await page.locator(".theme-opt", { hasText: "自動" }).click();
   }
@@ -240,6 +250,84 @@ for (const { w, kind } of WIDTHS) {
   }
 
   check(`${w} JSエラー0`, errors.length === 0, errors.join(" / "));
+  await ctx.close();
+}
+
+// PC の左バーを折りたたむとアイコンだけになり、本文が広がる。状態は再読み込み後も残る
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "ja-JP" });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(BASE, { waitUntil: "networkidle" });
+  await page.waitForTimeout(500);
+  await closeNotice(page);
+  const measure = () => page.evaluate(() => {
+    const side = document.querySelector(".sidenav");
+    const main = document.querySelector("main");
+    const toggle = document.querySelector(".sidenav-toggle");
+    const sideRect = side.getBoundingClientRect();
+    const mainRect = main.getBoundingClientRect();
+    const visibleTexts = [...document.querySelectorAll(".sidenav-link .sidenav-text")].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 20 && r.height > 5;
+    }).length;
+    const statusText = document.querySelector(".sidenav-status-text");
+    const statusVisible = statusText ? statusText.getBoundingClientRect().width > 20 : false;
+    const small = [...document.querySelectorAll(".sidenav button, main button, header button, nav button")].filter((b) => {
+      const r = b.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && (r.height < 44 || r.width < 44);
+    }).map((b) => (b.getAttribute("aria-label") || b.textContent || "").trim().slice(0, 12));
+    return {
+      sideW: Math.round(sideRect.width),
+      mainW: Math.round(mainRect.width),
+      menuTextVisible: visibleTexts,
+      icons: document.querySelectorAll(".sidenav-link .sidenav-ico svg").length,
+      statusVisible,
+      expanded: toggle?.getAttribute("aria-expanded"),
+      collapsed: document.querySelector(".app")?.classList.contains("sidenav-collapsed"),
+      docW: document.documentElement.scrollWidth,
+      over: [...document.querySelectorAll(".app *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length,
+      small,
+    };
+  });
+  const before = await measure();
+  check("PC 折りたたみ前は左バー240px", before.sideW === 240 && before.menuTextVisible >= 4, JSON.stringify(before));
+  await page.locator(".sidenav-toggle").click();
+  await page.waitForTimeout(200);
+  const collapsed = await measure();
+  check("PC 折りたたみで左バー72px", collapsed.sideW === 72, JSON.stringify(collapsed));
+  check(
+    "PC 折りたたみでアイコンだけ",
+    collapsed.collapsed && collapsed.icons >= 4 && collapsed.menuTextVisible === 0 && collapsed.statusVisible === false,
+    JSON.stringify(collapsed),
+  );
+  check("PC 折りたたみで本文が広がる", collapsed.mainW > before.mainW, `before=${before.mainW} after=${collapsed.mainW}`);
+  check("PC 折りたたみで横溢れ0", collapsed.docW <= 1440 && collapsed.over === 0, JSON.stringify(collapsed));
+  check("PC 折りたたみで44px未満0", collapsed.small.length === 0, collapsed.small.join(","));
+  check("PC 折りたたみでaria-expanded=false", collapsed.expanded === "false", collapsed.expanded ?? "");
+  await page.locator(".sidenav-link", { hasText: "記録" }).first().click();
+  await page.waitForTimeout(300);
+  const head = (await page.locator("main h1, main h2").first().textContent().catch(() => "")) ?? "";
+  check("PC 折りたたみ中もナビから記録を開ける", head.includes("記録"), `head=${head.trim().slice(0, 16)}`);
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForTimeout(500);
+  await closeNotice(page);
+  const reloaded = await measure();
+  check(
+    "PC 折りたたみ状態が再読み込み後も残る",
+    reloaded.sideW === 72 && reloaded.collapsed && reloaded.expanded === "false",
+    JSON.stringify(reloaded),
+  );
+  await page.locator(".sidenav-toggle").click();
+  await page.waitForTimeout(200);
+  const expanded = await measure();
+  check(
+    "PC メニューを広げ直せる",
+    expanded.sideW === 240 && expanded.menuTextVisible >= 4 && expanded.expanded === "true",
+    JSON.stringify(expanded),
+  );
+  check("PC 折りたたみJSエラー0", errors.length === 0, errors.join(" / "));
   await ctx.close();
 }
 
