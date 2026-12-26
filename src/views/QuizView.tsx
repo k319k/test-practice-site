@@ -462,7 +462,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
       </div>
 
       <div className={`quiz-body${sideClass}${isMath && showScratch ? " has-scratch" : ""}`}>
-      <div className="prompt-block">
+      <div className="prompt-block" key={`${problem.item.id}:${problem.index}:${problem.seed}`}>
         <h2
           className="prompt"
           aria-live="polite"

@@ -1594,3 +1594,31 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 ### 3. 注意
 
 - 本番の4択UI通し操作はゲストでは `/api/books/target1900ver6` が401のため未検証のまま（ローカル検証は45回目のALL PASS）。D1データは今回変更していない。
+
+## 49回目: 軽量アニメーション追加・PC折りたたみボタンを左端へ・robots.txt全許可（2026-12-26）
+
+### 1. 実施したこと
+
+- 依頼「もっとアニメーションが欲しい」「重くなりすぎない程度にいっぱい」「ハンバーガーメニューのボタンは左にあった方がいい」に対応した。
+- PC左バーの折りたたみボタン（`.sidenav-toggle`）を `sidenav-head` の先頭（タイトルより左）へ移動し、`.sidenav-head` を左寄せ（`justify-content: flex-start; padding-left: 0`）にした。44pxボタンの中心が下の行き先アイコン列の中心（22px）と揃う。折りたたみ時は従来どおり中央寄せ。
+- 左バーの幅切替をなめらかにするため、`.app` に `grid-template-columns 0.16s ease-out` の transition を追加（実測テストの待ち200msに収まる時間。出題中 `.app-quiz` は `transition: none`）。左バーの面・右罫線はグラデーションから `.sidenav` の背景色＋`box-shadow: inset -1px 0 0 var(--rule)` に変え、幅に追従するようにした。
+- 軽量アニメーションを `src/styles.css` 末尾に追加（transform / opacity 中心、0.16〜0.42s、fill は backwards。ぼかし・大面積フィルタ・レイアウトを動かす transition は不使用）:
+  - ナビ: 左バー行き先の順次スライドイン、アイコンの hover 拡大・タップ縮小、折りたたみボタンの hover 90度回転、現在地アイコンのポップ、下タブの現在地アンダーライン伸縮、横ナビ・下タブ・ログインの押下げ。
+  - ホーム・カード: 開始カード・統計・28日カード・パネル・セットアップカード・ログインカードのフェードイン、教科タイルと教材行の順次フェードイン、ホーム開始ボタン hover で矢印が左右に動く、各カード・選択肢・入力の hover 1px 浮き／押下げ。
+  - 出題・判定: 問題カード切替時のフェード＋スライド（`prompt-block` に問題キーを付与）、選択肢4件の順次フェードアップ、正解キーのポップ、誤答選択肢のシェイク、判定スタンプの回転ポップ、判定行の順次フェード、回答表示のフェードアップ、進捗セル `.pcell.now` の明滅。
+  - 結果・記録: スコアのポップ、結果ボタンの順次フェード、誤答表の行フェード、棒グラフの下から伸びるアニメーション、メーターの左から伸びるアニメーション、今日マス・カレンダー予定印・接続ドットの穏やかな明滅、星・絵文字・要復習の選択時ポップ。
+  - シート・お知らせ: 背景フェードイン、シート内行・リンク・設定行のフェードイン、お知らせの上からフェード、お知らせ閉じる×の hover 回転。
+- `@media (prefers-reduced-motion: reduce)` を拡張し、`animation-delay: 0s`・`animation-iteration-count: 1`・`transition-delay: 0s` も `!important` で無効化。無限ループのキーフレームは 0% / 100% が通常状態に戻る対称形にした。
+- `public/robots.txt` を `User-agent: * / Allow: /`（全許可）へ変更した（追加依頼「robots.txt,全部許可して」）。
+- `tests/desktop.mjs` の `closeNotice` で、閉じるボタンの位置にカーソルが残って直下のタイルが hover の transition 中になるのを避けるため、計測前に左上へマウスを逃がして170ms待つようにした。PC折りたたみ検査に「ボタンがタイトルより左」「行き先アイコンと中心揃え」「折りたたみ時は中央」を追加した。DESIGN.md は変更していない。
+
+### 2. 検証
+
+- `npm run typecheck` 0エラー、`npm test` 17ファイル / 196件 PASS、`npm run build` 成功（`robots.txt` が `dist/client/` と Worker アセットへコピーされることを確認）。
+- ローカル dev server（`http://localhost:5180`）で `BASE=http://localhost:5180 node tests/desktop.mjs` を実行し、281項目 PASS / FAIL 0 / ALL PASS（10幅 2560〜320px の横溢れ0・44px未満0、PC折りたたみ240↔72px・再読み込み保持・本文拡大、下タブ／横ナビ維持、JSエラー0）。
+- 実ブラウザの追加検証（Playwright、16項目 ALL PASS）:
+  - 1440pxで折りたたみボタンがタイトルより左・左バー内側余白の左端14pxと一致・行き先アイコン中心と差1px以内・44×44px、折りたたみ時はバー72pxの中央。
+  - ホーム（開始カード `fade-up`、統計 `fade-in`、教科タイル `fade-in`）、左バー行き先 `slide-in-left`、お知らせ `fade-down`、開始ボタン hover で矢印 `arrow-nudge`、設定画面カード、出題画面（`prompt-in`・選択肢 `fade-up`）のアニメーションが有効。設定画面・出題画面とも横溢れ0。
+  - `reducedMotion: reduce` でアニメーション時間 0.01ms・遅延0・無限ループ回数1・内容の不透明度1・折りたたみ即時72px（transition 停止）を確認。
+- `GET http://localhost:5180/robots.txt` → 200、本文 `# すべてのクローラーに許可する / User-agent: * / Allow: /`。
+- 注意: `tests/choices-browser.mjs` はローカルで教員ログイン後の生徒ログイン時、ローカル環境の `/api/auth/email/start` が `devCode` を返さず停止した（今回のUI変更より前のログインAPI応答。4択画面の検証には未到達）。4択のロジック・APIは45回目にALL PASS済みで、今回 `prompt-block` に表示用キーを追加しただけ。

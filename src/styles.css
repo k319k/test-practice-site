@@ -298,16 +298,18 @@ a { color: var(--ai); text-underline-offset: 3px; }
     display: grid;
     grid-template-columns: 240px minmax(0, 1fr);
     grid-template-rows: 1fr auto;
-    background: linear-gradient(90deg, var(--card) 0 239px, var(--rule) 239px 240px, transparent 240px);
+    background: none;
+    /* 左バーの開閉をなめらかに（0.2秒以内。直後の実測テストが待つ200msに収める） */
+    transition: grid-template-columns 0.16s ease-out;
   }
   /* 折りたたみ時はアイコンだけが収まる幅に縮め、本文を広く使う */
-  .app.sidenav-collapsed {
-    grid-template-columns: 72px minmax(0, 1fr);
-    background: linear-gradient(90deg, var(--card) 0 71px, var(--rule) 71px 72px, transparent 72px);
+  .app.sidenav-collapsed { grid-template-columns: 72px minmax(0, 1fr); }
+  .app > .sidenav {
+    display: block; grid-column: 1; grid-row: 1 / 3;
+    background: var(--card); box-shadow: inset -1px 0 0 var(--rule);
   }
-  .app > .sidenav { display: block; grid-column: 1; grid-row: 1 / 3; }
   /* 出題中はバーを隠して問題に幅を全部使う（終わると戻る） */
-  .app.app-quiz { grid-template-columns: minmax(0, 1fr); background: none; }
+  .app.app-quiz { grid-template-columns: minmax(0, 1fr); background: none; transition: none; }
   .app.app-quiz > .sidenav { display: none; }
   .app.app-quiz > main { grid-column: 1; }
   .app.app-quiz > .footer { grid-column: 1; }
@@ -317,10 +319,13 @@ a { color: var(--ai); text-underline-offset: 3px; }
     position: sticky; top: 0;
     display: flex; flex-direction: column;
     height: 100vh; padding: 20px 14px 16px;
+    transition: padding 0.16s ease-out;
   }
+  /* 折りたたみボタンは左端。下の行き先アイコンと同じ縦線に揃える
+     （パディング0の44pxボタン中央＝22px、行き先のアイコン中心も22px） */
   .sidenav-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 4px;
-    padding: 0 0 12px 12px;
+    display: flex; align-items: center; justify-content: flex-start; gap: 6px;
+    padding: 0 0 12px 0;
   }
   .sidenav-title {
     display: block; min-width: 0;
@@ -340,7 +345,7 @@ a { color: var(--ai); text-underline-offset: 3px; }
     border: 0; border-radius: var(--radius);
     background: none; color: var(--ink-soft);
     font-size: 14px; font-weight: 700; text-align: left;
-    transition: background 0.12s ease, color 0.12s ease;
+    transition: background 0.12s ease, color 0.12s ease, padding 0.16s ease, transform 0.14s ease;
   }
   .sidenav-ico { display: inline-flex; }
   .sidenav-link:hover { background: var(--paper-2); color: var(--ink); }
@@ -1419,7 +1424,13 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
 }
 
 @media print {
@@ -2126,3 +2137,149 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .login-dialog .sheet-body { padding: 12px 16px 18px; }
 }
 
+
+/* ══════════════════════════════════════════════════════════
+   軽量アニメーション（transform / opacity 中心・短時間）
+   - ぼかし・大面積フィルタ・レイアウトを動かす transition は使わない
+   - fill は backwards。終了後は通常の hover / active がそのまま効く
+   - prefers-reduced-motion: reduce で既存の !important ルールが全停止する
+   ══════════════════════════════════════════════════════════ */
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes fade-down { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes slide-in-left { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+@keyframes slide-in-right { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
+@keyframes icon-pop { 0% { transform: scale(1); } 50% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@keyframes stamp-pop { 0% { opacity: 0; transform: scale(0.5) rotate(-12deg); } 60% { opacity: 1; transform: scale(1.12) rotate(3deg); } 100% { opacity: 1; transform: none; } }
+@keyframes shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-4px); } 40% { transform: translateX(4px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(2px); } }
+@keyframes bar-rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes meter-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes pulse-soft { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+@keyframes arrow-nudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(3px); } }
+
+/* ── ナビ・ヘッダー・左バー ── */
+.app .icon-btn svg { transition: transform 0.2s ease; }
+.icon-btn:hover svg { transform: scale(1.1); }
+.icon-btn:active svg { transform: scale(0.9); }
+.sidenav-toggle:hover svg { transform: rotate(90deg); }
+.sidenav-toggle:active svg { transform: rotate(90deg) scale(0.9); }
+
+.sidenav-link, .sidenav-user, .sidenav-login, .desknav-link, .topbar-login, .topbar-user, .tab {
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.14s ease, padding 0.16s ease;
+}
+.sidenav-ico, .desknav-ico, .tab > svg { transition: transform 0.18s ease; }
+@media (min-width: 1024px) {
+  .sidenav-link:hover { transform: translateX(2px); }
+  .sidenav-collapsed .sidenav-link:hover { transform: none; }
+  .sidenav-link:hover .sidenav-ico, .desknav-link:hover .desknav-ico { transform: scale(1.15); }
+  .sidenav-link[aria-current="page"] .sidenav-ico { animation: icon-pop 0.24s ease-out; }
+  .sidenav-link { animation: slide-in-left 0.2s ease-out backwards; }
+  .sidenav-link:nth-child(2) { animation-delay: 0.03s; }
+  .sidenav-link:nth-child(3) { animation-delay: 0.06s; }
+  .sidenav-link:nth-child(4) { animation-delay: 0.09s; }
+  .sidenav-link:nth-child(5) { animation-delay: 0.12s; }
+  .sidenav-link:nth-child(n + 6) { animation-delay: 0.14s; }
+  .sidenav-foot { animation: fade-in 0.2s ease-out 0.1s backwards; }
+}
+.desknav-link:hover .desknav-ico, .desknav-link:active .desknav-ico { transform: scale(1.15); }
+.desknav-link:active, .sidenav-link:active, .tab:active, .topbar-login:active, .topbar-user:active {
+  transform: translateY(1px);
+}
+.tab { position: relative; }
+.tab::after {
+  content: ""; position: absolute; top: 0; left: 50%; width: 0; height: 2px;
+  border-radius: 0 0 2px 2px; background: var(--blue-ink);
+  transform: translateX(-50%); transition: width 0.2s ease;
+}
+.tab[aria-current="page"]::after { width: 56%; }
+.tab:hover > svg { transform: scale(1.14) translateY(-1px); }
+.tab:active > svg { transform: scale(0.9); }
+
+/* ── ボタン・入力・カード類の押し心地 ── */
+.btn:hover:not(:disabled) { transform: translateY(-1px); }
+.btn:active:not(:disabled) { transform: translateY(var(--press-h)); }
+.home-start:hover .home-go { animation: arrow-nudge 0.7s ease-in-out infinite; }
+.home-go { transition: background 0.15s ease; }
+
+.sheet-link, .theme-opt, .range-chip, .math-unit-option, .emoji-btn, .exam-calendar-day,
+.list-star, .quiz-star, .speak-btn, .shelf-more, .sheet-tab, .seg button {
+  transition: transform 0.12s ease, background 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+.sheet-link:hover, .theme-opt:hover, .range-chip:hover, .math-unit-option:hover:not(:disabled),
+.emoji-btn:hover:not(:disabled), .exam-calendar-day:hover, .list-star:hover, .quiz-star:hover,
+.speak-btn:hover, .shelf-more:hover {
+  transform: translateY(-1px);
+}
+.sheet-link:active, .theme-opt:active, .range-chip:active, .math-unit-option:active,
+.emoji-btn:active, .exam-calendar-day:active, .list-star:active, .quiz-star:active,
+.speak-btn:active, .shelf-more:active, .seg button:active, .sheet-tab:active {
+  transform: translateY(1px);
+}
+.input, .typed-input { transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease; }
+.sheet-tab { transition: color 0.15s ease, border-color 0.2s ease; }
+
+/* お知らせ・トースト・カードの出現 */
+.notice { animation: fade-down 0.24s ease-out backwards; }
+.notice-close { transition: background 0.14s ease, transform 0.18s ease; }
+.notice-close:hover { transform: translateY(-50%) rotate(90deg); }
+.panel, .setup-card, .exam-calendar, .login-grid, .empty, .stat-strip .stat {
+  animation: fade-in 0.22s ease-out backwards;
+}
+.login-grid > section { animation: fade-in 0.22s ease-out backwards; }
+.login-grid > section:nth-child(2) { animation-delay: 0.04s; }
+.sheet-backdrop { animation: fade-in 0.16s ease-out backwards; }
+.sheet-link, .set-row, .list-row { animation: fade-in 0.18s ease-out backwards; }
+
+/* ホームの各ブロックを少しずつ順に */
+.home-page .resume { animation: fade-up 0.24s ease-out backwards; }
+.home-page .home-stats .stat { animation: fade-in 0.24s ease-out backwards; }
+.home-page .home-stats .stat:nth-child(2) { animation-delay: 0.04s; }
+.home-page .home-activity { animation: fade-in 0.24s ease-out 0.06s backwards; }
+.home-page .home-subjects .subject-tile,
+.home-page .home-subjects .book-subject-card { animation: fade-in 0.22s ease-out backwards; }
+.home-page .home-subjects .subject-tile:nth-child(2),
+.home-page .home-subjects .book-subject-card:nth-child(2) { animation-delay: 0.03s; }
+.home-page .home-subjects .subject-tile:nth-child(3),
+.home-page .home-subjects .book-subject-card:nth-child(3) { animation-delay: 0.06s; }
+.home-page .home-subjects .subject-tile:nth-child(4),
+.home-page .home-subjects .book-subject-card:nth-child(4) { animation-delay: 0.09s; }
+.book-row { animation: fade-in 0.2s ease-out backwards; }
+.sq.on { animation: sq-pop 0.26s ease-out both; }
+.sq.today::after { animation: pulse-soft 1.8s ease-in-out infinite; }
+
+/* ── 出題・判定・結果・記録 ── */
+.prompt-block { animation: prompt-in 0.2s ease-out backwards; }
+@keyframes prompt-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+.choice { animation: fade-up 0.18s ease-out backwards; }
+.choice:nth-child(2) { animation-delay: 0.03s; }
+.choice:nth-child(3) { animation-delay: 0.06s; }
+.choice:nth-child(4) { animation-delay: 0.09s; }
+.choice:nth-child(n + 5) { animation-delay: 0.1s; }
+.choice:hover:not(:disabled) { transform: translateY(-1px); }
+.choice:active:not(:disabled) { transform: translateY(2px); }
+.choice .key { transition: transform 0.18s ease, background 0.14s ease, color 0.14s ease; }
+.choice.correct .key { animation: stamp-pop 0.26s ease-out; }
+.choice.wrong { animation: shake 0.26s ease-out; }
+.choice.wrong .key { animation: stamp-pop 0.26s ease-out; }
+.stamp { animation: stamp-pop 0.28s ease-out backwards; }
+.verdict-row { animation: fade-in 0.2s ease-out backwards; }
+.verdict-row:nth-child(2) { animation-delay: 0.04s; }
+.answer-reveal { animation: fade-up 0.22s ease-out backwards; }
+.pcell { transition: background-color 0.2s ease; }
+.pcell.now { animation: pulse-soft 1.4s ease-in-out infinite; }
+.quiz-star.on, .list-star.on, .emoji-btn.on { animation: icon-pop 0.24s ease-out; }
+
+.score-hero .big { animation: pop-in 0.28s ease-out backwards; }
+.result-actions .btn { animation: fade-up 0.22s ease-out backwards; }
+.result-actions .btn:nth-child(2) { animation-delay: 0.04s; }
+.result-actions .btn:nth-child(3) { animation-delay: 0.08s; }
+.wrong-table tbody tr, .list-row, .question-row { animation: fade-in 0.18s ease-out backwards; }
+.wrong-table tbody tr:nth-child(2) { animation-delay: 0.03s; }
+.wrong-table tbody tr:nth-child(3) { animation-delay: 0.06s; }
+.wrong-table tbody tr:nth-child(4) { animation-delay: 0.09s; }
+
+.bar-total, .bar-correct { transform-origin: bottom; animation: bar-rise 0.36s ease-out backwards; }
+.meter > i { transform-origin: left; animation: meter-grow 0.42s ease-out backwards; }
+.exam-calendar-mark { animation: pulse-soft 2s ease-in-out infinite; }
+.sidenav-status::before, .footer-status::before { animation: pulse-soft 2.4s ease-in-out infinite; }
