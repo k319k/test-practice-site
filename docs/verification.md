@@ -1622,3 +1622,17 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
   - `reducedMotion: reduce` でアニメーション時間 0.01ms・遅延0・無限ループ回数1・内容の不透明度1・折りたたみ即時72px（transition 停止）を確認。
 - `GET http://localhost:5180/robots.txt` → 200、本文 `# すべてのクローラーに許可する / User-agent: * / Allow: /`。
 - 注意: `tests/choices-browser.mjs` はローカルで教員ログイン後の生徒ログイン時、ローカル環境の `/api/auth/email/start` が `devCode` を返さず停止した（今回のUI変更より前のログインAPI応答。4択画面の検証には未到達）。4択のロジック・APIは45回目にALL PASS済みで、今回 `prompt-block` に表示用キーを追加しただけ。
+
+### 3. masanao本番デプロイと実測
+
+- `fix/roster-login-email` の `197273a`（`756ea6f` の軽量アニメーション・折りたたみボタン左端・robots.txt全許可＋`X-Robots-Tag` 削除）を masanao 本番（account `9367431e8f1545569dd82f6d09766750`、Worker `test-practice-site`、D1 `a5a95f68-0be5-4ef6-b83d-1c3f4b0f5c94`）へ `npx void deploy --platform cloudflare --skip-migrations` でデプロイした（`✓ Successfully deployed!`、`/var/tmp/opencode/deploy49.log`）。D1マイグレーションは実行していない（DB変更なし）。
+- デプロイ用の一時APIトークンはダッシュボードのブラウザセッションで作成し、設定確認後にAPI DELETE（HTTP 200・`success:true`）で削除。`/var/tmp/opencode/d1-backup/masanao-temp-token.json`、`/var/tmp/opencode/deploy-masanao`、検証用一時スクリプトは削除済み。
+- 本番 `GET /robots.txt` → HTTP 200、本文 `# すべてのクローラーに許可する / User-agent: * / Allow: /`。トップページ応答ヘッダーに `X-Robots-Tag` は無く（`noindex` 解除）、`Content-Security-Policy`・`X-Content-Type-Options: nosniff`・`Referrer-Policy: no-referrer`・`Strict-Transport-Security` は維持。
+- 本番 `GET /api/health` → `{"ok":true,"data":{"ok":true,"books":13,"ms":25}}`。配信アセットは JS `assets/pages-client-PUcv7NSz.js`、CSS `assets/styles-DzDHGBEG.css`・`assets/index-ClyfKqv2.css`。
+- Worker settings API: `ASSETS`、D1 `DB=a5a95f68-0be5-4ef6-b83d-1c3f4b0f5c94`、`EMAIL_FROM=noreply@inkstudy.app`、`ENVIRONMENT=production`、`GOOGLE_CLIENT_ID`、`SCHOOL_DOMAIN=cgedu.cabinet-cbc.ed.jp`、secret `RESEARCH_PID_KEY`・`RESEND_API_KEY` をすべて保持（`/var/tmp/opencode/d1-backup/worker-settings-after-anim.json`）。
+- 本番ブラウザ（Playwright、未読お知らせはゲストのまま「閉じる」でローカルに閉じて計測、`/var/tmp/opencode/prod49-check.log`）で 53項目 PASS / FAIL 0:
+  - 8幅（1440/1280/1024/900/768/561/560/390）でナビ表示種別（左バー／横ナビ／下タブ）が正しく、横溢れ0・44px未満の押せる要素0・JSエラー0。ホームのアニメーション（開始カード `fade-up`、教科タイル `fade-in`、左バー行き先 `slide-in-left`）が有効。
+  - 1440/1280/1024pxで折りたたみボタンがタイトルより左・行き先アイコン中心と揃う。1440pxで折りたたみ前240px・文字表示 → 折りたたみ後72px・アイコンのみ・中央・本文拡大・`aria-expanded=false`、再読み込み後も72px保持、再展開240px。
+  - 1440/390pxの `/login` 仮登録で組セレクト「選択・1組・2組・3組・4組」、横溢れ0。
+  - `reducedMotion: reduce` でアニメーション停止（0.01ms・遅延0・無限ループ1回・内容表示）。
+- 未検証: 本番ゲストは `/api/books/target1900ver6` が401のため、本番の4択UI通し操作は今回も未実施（ローカルは45回目にALL PASS）。
