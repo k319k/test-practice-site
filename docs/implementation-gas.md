@@ -19,6 +19,8 @@ Chromebook のブラウザー
 
 GAS上ではアプリ画面の切替にブラウザー履歴を書き換えません。これにより、`script.google.com` のウェブアプリURLを `/setup` などに誤って置き換えることを防ぎます。
 
+Cloudflare Web Analytics の beacon など、APP_URL と違う配信元の資産は取得も読み込みもせずタグごと外します。module スクリプトは `type="module"` のままインライン化し、`#root` ができる前に実行されないようにします。
+
 [`../apps-script/Index.html`](../apps-script/Index.html) はGASが取得・インライン化したHTMLをそのまま配信します。外部ページのiframeは使いません。画面側は [`../src/lib/api.ts`](../src/lib/api.ts) のGAS判定によりAPIの `fetch` を使わず、`google.script.run` で中継を呼びます。教材JSONもビルド時に画面へ含めるため、ブラウザーからの `/data/*.json` 取得はありません。
 
 ## Apps Script プロジェクトの準備

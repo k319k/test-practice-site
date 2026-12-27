@@ -76,6 +76,7 @@ describe("GAS Code.gs（V8 に URL が無い環境）", () => {
       '<link rel="icon" href="/favicon.ico">',
       '</head><body><div id="root"></div>',
       '<script type="module" crossorigin src="/gas-app/assets/index.js"></script>',
+      '<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/v123" integrity="sha512-abc" data-cf-beacon=\'{"token":"x"}\'></script>',
       "</body></html>",
     ].join("");
     const { sandbox, fetches } = loadGas({ APP_URL: "https://inkstudy.app/" }, (url) => {
@@ -87,9 +88,11 @@ describe("GAS Code.gs（V8 に URL が無い環境）", () => {
     const page = call(sandbox, "doGet") as { title: string; html: string };
     expect(page.title).toBe("テスト等練習サイト");
     expect(page.html).toContain("<style>body{color:red}</style>");
-    expect(page.html).toContain('<script defer>console.log("ok")</script>');
+    expect(page.html).toContain('<script type="module">console.log("ok")</script>');
     expect(page.html).not.toContain("src=");
     expect(page.html).not.toContain("favicon");
+    expect(page.html).not.toContain("cloudflareinsights");
+    expect(page.html).not.toContain("data-cf-beacon");
     expect(fetches.map((f) => f.url)).toEqual([
       "https://inkstudy.app/gas-app/index.html",
       "https://inkstudy.app/gas-app/assets/style.css",
@@ -97,10 +100,30 @@ describe("GAS Code.gs（V8 に URL が無い環境）", () => {
     ]);
   });
 
-  it("APP_URL と違う配信元の資産は拒否する", () => {
-    const html = '<script type="module" src="https://evil.example/x.js"></script>';
-    const { sandbox } = loadGas({ APP_URL: "https://inkstudy.app/" }, () => ({ code: 200, body: html }));
-    expect(() => call(sandbox, "inlineAssets", html, "https://inkstudy.app/")).toThrow("異なる配信元");
+  it("APP_URL と違う配信元の資産は取得も読み込みもせずタグを外す", () => {
+    const html = [
+      '<link rel="stylesheet" href="https://cdn.example/ext.css">',
+      '<link rel="stylesheet" href="/gas-app/assets/style.css">',
+      '<script type="module" src="https://evil.example/x.js"></script>',
+      '<script src="//cdn.example/proto.js"></script>',
+      '<script src="data:text/javascript,alert(1)"></script>',
+      '<script type="module" src="/gas-app/assets/index.js"></script>',
+    ].join("");
+    const { sandbox, fetches } = loadGas({ APP_URL: "https://inkstudy.app/" }, (url) => {
+      if (url.endsWith("/gas-app/assets/style.css")) return { code: 200, body: "body{color:red}" };
+      if (url.endsWith("/gas-app/assets/index.js")) return { code: 200, body: 'console.log("ok")' };
+      return { code: 404, body: "" };
+    });
+    const out = call(sandbox, "inlineAssets", html, "https://inkstudy.app/") as string;
+    expect(out).toContain("<style>body{color:red}</style>");
+    expect(out).toContain('<script type="module">console.log("ok")</script>');
+    expect(out).not.toContain("cdn.example");
+    expect(out).not.toContain("evil.example");
+    expect(out).not.toContain("alert(1)");
+    expect(fetches.map((f) => f.url)).toEqual([
+      "https://inkstudy.app/gas-app/assets/style.css",
+      "https://inkstudy.app/gas-app/assets/index.js",
+    ]);
   });
 
   it("call は /api/ 配下だけを同じ配信元へ中継する", () => {

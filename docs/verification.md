@@ -1729,3 +1729,23 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - `tests/gas-code.test.ts` を追加（7件）。`URL` を持たない vm サンドボックスで `Code.gs` を実行し、APP_URL の受理・拒否、doGet の HTML/CSS/JS インライン化、資産の同一配信元チェック、`/api/` 中継、学校認証の IDトークン付与、Cookie のユーザー単位保存を確認。
 - `npx vitest run tests/gas-code.test.ts` 7件 PASS、`npm test` 18ファイル207件 PASS、`npm run typecheck` 0エラー。
 - 未検証: 学校アカウントでの GAS 実画面。反映には GAS プロジェクトの `コード.gs` を最新の `apps-script/Code.gs` に差し替えて再デプロイが必要（Worker のデプロイは不要）。
+
+## 55回目: GAS 画面が開けない原因の修正（Cloudflare beacon と module スクリプト）（2026-12-27）
+
+### 1. 原因
+
+- GAS の実画面で「APP_URL と異なる配信元の資産は読み込めません」（`Code.gs` 159行目）を再現した。k319 アカウントに検証用の Apps Script プロジェクトを作り、`APP_URL=https://inkstudy.app/` で実際に `doGet` を動かして確認した。
+- Cloudflare が HTML の末尾に自動挿入する Web Analytics のスクリプト（`https://static.cloudflareinsights.com/beacon.min.js/...`）が、同じ配信元の資産という前提を崩していた。`curl` では beacon が付かないため、手元のモックでは再現しなかった。
+- beacon を外した後も画面が真っ白になることを確認した。module スクリプトを `type` なしの classic スクリプトに変えて `defer` を付けていたが、インラインの classic スクリプトでは `defer` が効かず、`#root` ができる前に React が起動して `Minified React error #299` で止まっていた。
+
+### 2. 修正
+
+- `apps-script/Code.gs`: APP_URL と違う配信元の資産（beacon など）は取得も読み込みもせず、タグごと外す。`data:` など取得しないスキームも同様に外す。
+- `apps-script/Code.gs`: module スクリプトは `type="module"` を残してインライン化する。インラインの module スクリプトは自動で遅延実行されるため、`#root` の後で動く。
+- `tests/gas-code.test.ts`: Cloudflare beacon が出力から消えて取得されないこと、外部 CSS・スクリプトを取得しないこと、module スクリプトが `type="module"` で残ることを追加して確認した。
+
+### 3. 検証
+
+- `npm test` 18ファイル207件 PASS、`npm run typecheck` 0エラー。
+- 本物の GAS（k319 アカウントの検証用プロジェクト、`APP_URL=https://inkstudy.app/`）に修正版 `Code.gs` と `Index.html` を push して開き、タイトル「テスト等練習サイト」、ホーム画面（漢字・英単語・数学の教科タイル、試験カレンダー、今日の目標）が表示され、`Minified React error #299` が出ないことを確認した。
+- 学校アカウントでのログイン・画面確認は未検証。友達の GAS プロジェクトには `apps-script/Code.gs` の差し替えと再デプロイが必要（Worker のデプロイは不要）。

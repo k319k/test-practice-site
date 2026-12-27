@@ -117,6 +117,7 @@ function inlineAssets(html, appUrl) {
       var href = getAttribute(attributes, "href");
       if (!href) throw new Error("画面のスタイルシートURLがありません");
       var css = fetchAppAsset(href, appUrl, appOrigin);
+      if (css === null) return "";
       return "<style>" + css.replace(/<\/style/gi, "<\\/style") + "</style>";
     }
     // 画像・接続先などの外部リンクをブラウザーに残さない。
@@ -127,36 +128,36 @@ function inlineAssets(html, appUrl) {
     var src = getAttribute(attributes, "src");
     if (!src) return tag;
     var script = fetchAppAsset(src, appUrl, appOrigin);
+    if (script === null) return "";
     var inlineAttributes = attributes.replace(/\s(?:src|crossorigin|integrity|referrerpolicy|nonce)(?=\s|=|$)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi, "");
-    if (getAttribute(attributes, "type") === "module") {
-      inlineAttributes = inlineAttributes.replace(/\stype\s*=\s*(?:"module"|'module'|module)/i, "") + " defer";
-    }
+    // type="module" は残す。インラインの module スクリプトは自動で遅延実行され、
+    // defer を付けた classic スクリプトにすると #root より先に動いて画面が空になる。
     return "<script" + inlineAttributes + ">" + script.replace(/<\/script/gi, "<\\/script") + "</script>";
   });
   return html;
 }
 
 function fetchAppAsset(assetPath, appUrl, appOrigin) {
-  if (
-    typeof assetPath !== "string" ||
-    !assetPath ||
-    /[\\\r\n]/.test(assetPath) ||
-    assetPath.indexOf("//") === 0
-  ) {
+  if (typeof assetPath !== "string" || !assetPath || /[\\\r\n]/.test(assetPath)) {
     throw new Error("画面に不正な資産URLがあります");
   }
   var assetUrl;
-  if (/^https:\/\//.test(assetPath)) {
+  if (assetPath.indexOf("//") === 0) {
+    assetUrl = "https:" + assetPath;
+  } else if (/^https:\/\//.test(assetPath)) {
     assetUrl = assetPath;
   } else if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(assetPath)) {
-    throw new Error("画面に不正な資産URLがあります");
+    // data: や blob: など、画面の資産として取得しないスキーム。
+    return null;
   } else if (assetPath.charAt(0) === "/") {
     assetUrl = appOrigin + assetPath;
   } else {
     assetUrl = appUrl + assetPath;
   }
   if (assetUrl.indexOf(appOrigin + "/") !== 0) {
-    throw new Error("APP_URL と異なる配信元の資産は読み込めません");
+    // Cloudflare Web Analytics の beacon など、配信元がHTMLへ自動挿入する外部資産は
+    // GASが取得も読み込みもしない（タグごと外す）。
+    return null;
   }
   var response = UrlFetchApp.fetch(assetUrl, {
     followRedirects: false,
