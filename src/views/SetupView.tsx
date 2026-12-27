@@ -97,7 +97,15 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
   }
 
   const [selected, setSelected] = useState<Set<number> | null>(null);
+  const [rangeFrom, setRangeFrom] = useState("");
+  const [rangeTo, setRangeTo] = useState("");
   const [rangeOpen, setRangeOpen] = useState(false);
+  useEffect(() => {
+    setSelected(null);
+    setMode("all");
+    setRangeFrom("");
+    setRangeTo("");
+  }, [book?.id]);
   // 一覧に入りきらないときだけ「下に続きがある」合図を出す（監査7回目・中1）
   const rangeRef = useRef<HTMLDivElement | null>(null);
   const [rangeMore, setRangeMore] = useState(false);
@@ -115,6 +123,8 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
   // 範囲を1つ外したら「全体」ではなくなる（監査5回目・高2）
   function toggleGroup(idx: number) {
     setMode("all");
+    setRangeFrom("");
+    setRangeTo("");
     const next = new Set(selected ?? groups.map((_, i) => i));
     if (next.has(idx)) next.delete(idx);
     else next.add(idx);
@@ -140,9 +150,38 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
   const deadlineRemaining = deadline
     ? Math.ceil((new Date(`${deadline}T23:59:59`).getTime() - Date.now()) / 86_400_000)
     : null;
+  // 番号で範囲を指定（例: 1〜100）。開始だけ・終了だけでも絞れる。
+  // 教材の項目番号は固定せず、実際の no をそのまま使う。
+  let minNo = book.items[0]?.no ?? 1;
+  let maxNo = minNo;
+  for (const it of book.items) {
+    if (it.no < minNo) minNo = it.no;
+    if (it.no > maxNo) maxNo = it.no;
+  }
+  const parseNo = (text: string): number | null => {
+    const trimmed = text.trim();
+    if (trimmed === "") return null;
+    return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+  };
+  const rangeFromNo = parseNo(rangeFrom);
+  const rangeToNo = parseNo(rangeTo);
+  const numericRangeActive = !isMath && (rangeFrom.trim() !== "" || rangeTo.trim() !== "");
+  const numericRangeError = numericRangeActive && (
+    Number.isNaN(rangeFromNo) || Number.isNaN(rangeToNo) ||
+    (rangeFromNo !== null && rangeToNo !== null && rangeFromNo > rangeToNo)
+  );
+  const numericRangeLabel = rangeFromNo !== null && rangeToNo !== null
+    ? `${rangeFromNo}〜${rangeToNo}`
+    : rangeFromNo !== null
+      ? `${rangeFromNo}〜${maxNo}`
+      : `${minNo}〜${rangeToNo ?? maxNo}`;
   // 範囲も苦手も、表示だけでなく出題の候補そのものを絞る（監査6回目・高1）
   let targetItems = book.items.filter((it) => {
     if (isMath) return mathSel.has(it.no);
+    if (numericRangeActive) {
+      if (numericRangeError) return false;
+      return (rangeFromNo === null || it.no >= rangeFromNo) && (rangeToNo === null || it.no <= rangeToNo);
+    }
     if (mode === "weak") {
       const p = getProgress(data, book.id, String(it.no), dir);
       return !!p && p.err > 0;
@@ -306,9 +345,47 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
             <div className="field">
               <span className="label">範囲</span>
               <div className="seg" role="group" aria-label="出題範囲" style={{ marginBottom: 10 }}>
-                <button aria-pressed={mode === "all" && !selected} onClick={() => { setMode("all"); setSelected(null); }}>全体</button>
-                <button aria-pressed={mode === "weak"} onClick={() => { setMode("weak"); setSelected(null); }}>苦手 {weakCount}</button>
+                <button aria-pressed={mode === "all" && !selected && !numericRangeActive} onClick={() => { setMode("all"); setSelected(null); setRangeFrom(""); setRangeTo(""); }}>全体</button>
+                <button aria-pressed={mode === "weak"} onClick={() => { setMode("weak"); setSelected(null); setRangeFrom(""); setRangeTo(""); }}>苦手 {weakCount}</button>
               </div>
+              <div className="number-range" role="group" aria-label="番号で範囲を指定">
+                <span className="tiny muted">番号で指定</span>
+                <input
+                  id="range-from"
+                  className="input num"
+                  type="number"
+                  inputMode="numeric"
+                  min={minNo}
+                  max={maxNo}
+                  step={1}
+                  placeholder={String(minNo)}
+                  aria-label="開始番号"
+                  value={rangeFrom}
+                  onChange={(e) => { setMode("all"); setSelected(null); setRangeFrom(e.target.value); }}
+                />
+                <span className="number-range-sep">〜</span>
+                <input
+                  id="range-to"
+                  className="input num"
+                  type="number"
+                  inputMode="numeric"
+                  min={minNo}
+                  max={maxNo}
+                  step={1}
+                  placeholder={String(maxNo)}
+                  aria-label="終了番号"
+                  value={rangeTo}
+                  onChange={(e) => { setMode("all"); setSelected(null); setRangeTo(e.target.value); }}
+                />
+                {numericRangeActive && (
+                  <button className="btn-link small" onClick={() => { setRangeFrom(""); setRangeTo(""); }}>クリア</button>
+                )}
+              </div>
+              {numericRangeError ? (
+                <p className="tiny muted field-note" role="alert">開始番号は終了番号以下にしてください。</p>
+              ) : (
+                <p className="tiny muted field-note">番号は {minNo}〜{maxNo} です。</p>
+              )}
               {/* ボタンは一覧より上に置く。下に置くと、開いた瞬間の2度目のタップが
                   同じ位置のチップに当たって範囲が変わる（監査10回目・参考） */}
               <div className="range-head">
@@ -328,7 +405,7 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
                   <div className="range-grid" ref={rangeRef} aria-label="出題範囲の区切り一覧" role="group">
                     {groups.map((g, idx) => {
                       // 「全体」なのに一部が外れている、という食い違いを作らない（監査5回目・高2）
-                      const active = mode === "weak" ? false : selected ? selected.has(idx) : true;
+                      const active = mode === "weak" || numericRangeActive ? false : selected ? selected.has(idx) : true;
                       return (
                         <button
                           key={g.label}
@@ -403,7 +480,7 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
               </div>
               <div>
                 <dt>範囲</dt>
-                <dd>{isMath ? `${mathSel.size}種類` : mode === "weak" ? "苦手だけ" : selected ? `${selected.size}区切り` : "全体"}</dd>
+                <dd>{isMath ? `${mathSel.size}種類` : numericRangeActive ? (numericRangeError ? "番号を確認" : numericRangeLabel) : mode === "weak" ? "苦手だけ" : selected ? `${selected.size}区切り` : "全体"}</dd>
               </div>
               <div>
                 <dt>向き</dt>

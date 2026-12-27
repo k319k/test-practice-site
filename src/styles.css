@@ -700,6 +700,10 @@ h3 { font-size: 16px; }
 .seg button[aria-pressed="true"] { background: var(--seg-sel); color: var(--seg-sel-ink); box-shadow: var(--seg-sel-shadow); }
 .seg-label { font-size: 11px; color: var(--ink-faint); margin-left: 6px; }
 
+.number-range { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.number-range .input { width: 5.5em; min-height: 44px; padding: 8px 10px; text-align: right; font-variant-numeric: tabular-nums; }
+.number-range-sep { color: var(--ink-faint); font-size: 13px; }
+.number-range .btn-link.small { min-height: 44px; }
 .range-more { margin: 6px 0 0; min-height: 17px; }
 .range-more.off { visibility: hidden; }
 .range-head { display: flex; align-items: center; justify-content: flex-start; gap: 12px; margin-top: 8px; flex-wrap: wrap; }

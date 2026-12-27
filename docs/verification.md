@@ -1679,3 +1679,19 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - ローカルブラウザ（`tests/choice-count-browser.mjs`）: 7項目 ALL PASSED。教員が4択保存→生徒のセット設定に4択が反映→4択はCSVの4選択肢を並び順のまま表示→セット設定で6択へ切替→6択は明示的な4択に候補を2つ補って重複なし6選択肢・正解を含む→JSエラー0。
 - 既存の `tests/choices-browser.mjs` を、対象教材を削除したまっさらなローカルDBから実行し ALL PASSED（9項目）。4択CSVだけの教材が未設定でも4択として表示されることを確認した。
 - 本番反映（2026-12-26）: 本番D1 `books` に `choice_count INTEGER` を追加（`ALTER TABLE`、既存行はNULL）。`npx void deploy --platform cloudflare --skip-migrations` でWorkerをデプロイ。本番の配信JS `AppPage-BOFuyHJ_.js` に「選択肢の数」・`choiceCount`・`book-choice-count-4` が含まれること、`/api/books/target1900ver6` と `PUT /api/teacher/books/target1900ver6/settings` が未認証401（404ではない）を確認。`/api/health` 200。デプロイ用の一時APIトークンは削除し、verifyが401になることを確認した。
+
+## 52回目: セット設定の範囲を番号（開始・終了）で指定（2026-12-27）
+
+### 1. 実施したこと
+
+- セット設定の「範囲」に、開始番号・終了番号の入力欄を追加した。教材の項目番号（`no`）をそのまま使い、開始だけ・終了だけでも絞れる。特定の教材IDや名前には依存しない。
+- 開始番号が終了番号より大きい場合はエラーを表示し、開始できないようにした。
+- 番号指定と区切り（Section）選択は同時に使わず、番号を入力すると区切り選択を解除し、区切りを選ぶ・「全体」を押すと番号欄を空にする。
+- サマリーの「範囲」に `51〜60` のように番号範囲を表示する。
+- GAS版は `APP_URL/gas-app/index.html` とバンドルを起動時に取得する構成で、`Code.gs` の変更はない。本番の `/gas-app/` が参照するJSに `choiceCount`・「選択肢の数」が含まれ、JS/CSSがHTTP 200で取得できることを確認した。
+
+### 2. 検証
+
+- `npm run typecheck` 0エラー、`npm test` 17ファイル / 200件 PASS、`npm run build` 成功（GAS用バンドルに「番号で指定」を含む）。
+- ローカルブラウザ（`tests/number-range-browser.mjs`）: 16項目 ALL PASSED。番号入力欄・範囲ヒント、51〜60で10項目に絞れること、サマリー表示、出題が51〜60の範囲内、開始>終了のエラーと開始不可、開始のみ指定、区切り選択で番号解除、全体で番号クリア、375px幅で横はみ出しなし・入力欄が画面内、JSエラー0を確認。
+- 既存の `tests/choices-browser.mjs`（対象教材を削除した状態から）9項目 ALL PASSED、`tests/choice-count-browser.mjs` 7項目 ALL PASSED。
