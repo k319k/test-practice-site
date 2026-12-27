@@ -1716,3 +1716,16 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 
 - この回はドキュメントのみの変更で、コード・DB・本番配信物は変更していない。追加デプロイは不要。
 - 点検結果の詳細と優先度は `docs/plan7-audit.md` を参照。
+
+## 54回目: GAS Code.gs の URL 非対応修正（2026-12-27）
+
+### 1. 原因と修正
+
+- GAS のエラー「スクリプトプロパティ APP_URL のURLが正しくありません」（`Code.gs` 101行目）を調査した。Apps Script の V8 には Web API の `URL` が無く、`getAppUrl()` の `new URL(configuredUrl)` が `ReferenceError: URL is not defined` になり、catch の101行目に化けていた（公式の V8 runtime limitations で `URL` が利用不可であることを確認）。
+- `apps-script/Code.gs` から `new URL` を全廃した（5か所）。APP_URL は文字列の正規表現で検証し、中継パスと資産URLも文字列で検証する。`/api/auth/school` の判定はクエリを除いたパスで行う。
+
+### 2. 検証
+
+- `tests/gas-code.test.ts` を追加（7件）。`URL` を持たない vm サンドボックスで `Code.gs` を実行し、APP_URL の受理・拒否、doGet の HTML/CSS/JS インライン化、資産の同一配信元チェック、`/api/` 中継、学校認証の IDトークン付与、Cookie のユーザー単位保存を確認。
+- `npx vitest run tests/gas-code.test.ts` 7件 PASS、`npm test` 18ファイル207件 PASS、`npm run typecheck` 0エラー。
+- 未検証: 学校アカウントでの GAS 実画面。反映には GAS プロジェクトの `コード.gs` を最新の `apps-script/Code.gs` に差し替えて再デプロイが必要（Worker のデプロイは不要）。
