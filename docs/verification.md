@@ -1695,3 +1695,4 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - `npm run typecheck` 0エラー、`npm test` 17ファイル / 200件 PASS、`npm run build` 成功（GAS用バンドルに「番号で指定」を含む）。
 - ローカルブラウザ（`tests/number-range-browser.mjs`）: 16項目 ALL PASSED。番号入力欄・範囲ヒント、51〜60で10項目に絞れること、サマリー表示、出題が51〜60の範囲内、開始>終了のエラーと開始不可、開始のみ指定、区切り選択で番号解除、全体で番号クリア、375px幅で横はみ出しなし・入力欄が画面内、JSエラー0を確認。
 - 既存の `tests/choices-browser.mjs`（対象教材を削除した状態から）9項目 ALL PASSED、`tests/choice-count-browser.mjs` 7項目 ALL PASSED。
+- 本番反映（2026-12-27）: Workerをデプロイ。本番配信JS `AppPage-BBxcFmS0.js` に「番号で指定」、GAS用 `/gas-app/` のバンドル `index-D6pEQ3Ok.js` に「番号で指定」・「選択肢の数」・`choiceCount` が含まれること、`/api/health` 200、GAS用CSS 200を確認。デプロイ用の一時APIトークンは削除し、verifyが401になることを確認した。GASの実画面は学校アカウント未使用のため未確認（`Code.gs` は変更なし、起動時に本番 `/gas-app/` を取得する構成）。
