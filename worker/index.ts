@@ -786,7 +786,7 @@ export async function verifyGoogleIdToken(
   const now = Math.floor((opts.now ?? Date.now()) / 1000);
   if (payload.exp < now) throw new Error("トークンの期限が切れています");
   if (payload.iat > now + 300) throw new Error("発行時刻が不正です");
-  if (payload.aud !== opts.clientId) throw new Error("aud が一致しません");
+  if (payload.aud !== opts.clientId) throw new Error("aud が一致しません（受け取った aud: " + String(payload.aud) + "）");
   if (payload.iss !== "https://accounts.google.com" && payload.iss !== "accounts.google.com") throw new Error("iss が不正です");
   if (opts.allowedDomain && payload.hd !== opts.allowedDomain) throw new Error("学校ドメイン以外は使えません");
   if (!payload.sub) throw new Error("sub がありません");
