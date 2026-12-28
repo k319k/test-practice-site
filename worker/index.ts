@@ -17,6 +17,7 @@ export interface Env {
   GOOGLE_CLIENT_ID?: string;
   SCHOOL_DOMAIN?: string;
   GOOGLE_JWKS_URL?: string;
+  GAS_BRIDGE_SECRET?: string;
   ENVIRONMENT?: string;
   /** 研究用の仮名ID(pid)を計算する秘密鍵（11.5）。別管理。未設定なら書き出しを拒否する */
   RESEARCH_PID_KEY?: string;
@@ -114,6 +115,14 @@ const uuid = () => crypto.randomUUID();
 async function sha256(s: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** 共有秘密を定数時間で比較する */
+async function secretsEqual(a: string, b: string): Promise<boolean> {
+  const [ha, hb] = await Promise.all([sha256(a), sha256(b)]);
+  let diff = 0;
+  for (let i = 0; i < ha.length; i++) diff |= ha.charCodeAt(i) ^ hb.charCodeAt(i);
+  return diff === 0;
 }
 
 function cookie(req: Request, name: string): string | null {
@@ -791,6 +800,30 @@ export async function verifyGoogleIdToken(
   if (opts.allowedDomain && payload.hd !== opts.allowedDomain) throw new Error("学校ドメイン以外は使えません");
   if (!payload.sub) throw new Error("sub がありません");
   return payload;
+}
+
+/** 学校アカウント系のログイン成功レスポンス（セッション発行）を共通化する */
+async function loginResponse(env: Env, req: Request, user: Record<string, unknown>): Promise<Response> {
+  const deviceName = deviceNameFromUA(req.headers.get("user-agent"));
+  const { cookie: c, csrf } = await createSession(env, req, String(user.id), deviceName);
+  return json(
+    {
+      user: {
+        id: user.id,
+        name: user.name ?? "",
+        nickname: user.nickname ?? null,
+        grade: user.grade ?? null,
+        klass: user.klass ?? null,
+        role: user.role,
+        status: user.status,
+        rankOptIn: Number(user.rank_opt_in) === 1,
+        emailMasked: null,
+      },
+      csrf,
+    },
+    200,
+    { "set-cookie": c },
+  );
 }
 
 // ── ルーティング ──────────────────────────────────────
@@ -1493,26 +1526,35 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       user = await env.DB.prepare("SELECT id, name, nickname, grade, klass, role, status, rank_opt_in FROM users WHERE google_sub=?").bind(claims.sub).first<Record<string, unknown>>();
     }
     if (!user) return fail("not_in_roster", "名簿に見つかりません。先生に確認してください", 403);
-    const deviceName = deviceNameFromUA(req.headers.get("user-agent"));
-    const { cookie: c, csrf } = await createSession(env, req, String(user.id), deviceName);
-    return json(
-      {
-        user: {
-          id: user.id,
-          name: user.name ?? "",
-          nickname: user.nickname ?? null,
-          grade: user.grade ?? null,
-          klass: user.klass ?? null,
-          role: user.role,
-          status: user.status,
-          rankOptIn: Number(user.rank_opt_in) === 1,
-          emailMasked: null,
-        },
-        csrf,
-      },
-      200,
-      { "set-cookie": c },
-    );
+    return loginResponse(env, req, user);
+  }
+
+  // ── POST /api/auth/gas （GAS が「実行ユーザー=自分」で中継する学校ログイン）──
+  // 利用者ごとの OAuth 同意・未確認アプリ警告を出さずに済ませるため、GAS は
+  // Session.getActiveUser().getEmail() を共有秘密付きで Worker に渡す。
+  // ブラウザーからは直接呼べない（GAS のスクリプトプロパティにある秘密が必要）。
+  if (path === "/api/auth/gas" && method === "POST") {
+    if (!env.GAS_BRIDGE_SECRET) return fail("not_configured", "学校アカウント連携が未設定です", 503);
+    const provided = req.headers.get("x-gas-secret") ?? "";
+    if (!provided || !(await secretsEqual(provided, env.GAS_BRIDGE_SECRET))) {
+      return fail("forbidden", "認証情報が正しくありません", 403);
+    }
+    const body = (await req.json().catch(() => null)) as { email?: unknown } | null;
+    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+    const domain = (env.SCHOOL_DOMAIN ?? "cgedu.cabinet-cbc.ed.jp").toLowerCase();
+    if (!email || !/^[^@\s]+@[^@\s]+$/.test(email) || !email.endsWith("@" + domain)) {
+      return fail("invalid_email", "学校ドメイン以外は使えません", 403);
+    }
+    if (!(await rateLimit(env, `gas:${email}`, 30, 3600))) {
+      return fail("rate_limited", "試行が多すぎます。時間をおいてください", 429);
+    }
+    const user = await env.DB.prepare(
+      "SELECT id, name, nickname, grade, klass, role, status, rank_opt_in FROM users WHERE school_email_hash=? AND status='active' LIMIT 1",
+    )
+      .bind(await sha256(email))
+      .first<Record<string, unknown>>();
+    if (!user) return fail("not_in_roster", "名簿に見つかりません。先生に確認してください", 403);
+    return loginResponse(env, req, user);
   }
 
   // ── POST /api/auth/link/register （Chromebookから個人メールを登録: A5）──

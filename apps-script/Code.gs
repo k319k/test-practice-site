@@ -65,11 +65,26 @@ function call(path, request) {
     if (method !== "POST") {
       throw new Error("学校アカウント認証はPOSTのみです");
     }
-    var identityToken = ScriptApp.getIdentityToken();
-    if (!identityToken) {
-      throw new Error("学校アカウントのIDトークンを取得できませんでした");
+    // 「実行ユーザー: 自分」で配信する場合、利用者ごとの OAuth 同意画面
+    // （未確認アプリの警告）を出さずに済む。GAS がアクセス中の学校メールを
+    // 共有秘密付きで Worker の /api/auth/gas に渡す。
+    var bridgeSecret = PropertiesService.getScriptProperties().getProperty("BRIDGE_SECRET");
+    if (bridgeSecret) {
+      var email = Session.getActiveUser().getEmail();
+      if (!email) {
+        throw new Error("学校アカウントのメールアドレスを取得できませんでした");
+      }
+      target = appUrl + "api/auth/gas";
+      headers["X-GAS-Secret"] = bridgeSecret;
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify({ email: email });
+    } else {
+      var identityToken = ScriptApp.getIdentityToken();
+      if (!identityToken) {
+        throw new Error("学校アカウントのIDトークンを取得できませんでした");
+      }
+      headers.Authorization = "Bearer " + identityToken;
     }
-    headers.Authorization = "Bearer " + identityToken;
   }
 
   var options = {

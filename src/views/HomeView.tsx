@@ -169,6 +169,23 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
           </div>
         </div>
 
+        <div className="home-notice">
+          {notices.length > 0 && (
+            <div className="notice notice-announce" role="region" aria-label="お知らせ">
+              <div className="notice-line">
+                <span className="notice-text">
+                  お知らせ{notices.some((notice) => notice.read !== true) && (
+                    <span className="notice-more-count">（未読{notices.filter((notice) => notice.read !== true).length}件）</span>
+                  )}
+                </span>
+                <button className="btn-link small notice-more" onClick={onOpenNotices}>一覧を開く</button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <ExamCalendar user={user} online={online} onLogin={() => onNavigate({ name: "login" })} />
+
       </div>
 
       <section className="resume" aria-label={session ? "続きから" : "はじめる"}>
@@ -195,21 +212,6 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
           </span>
         </button>
       </section>
-
-      {notices.length > 0 && (
-        <div className="notice notice-announce" role="region" aria-label="お知らせ">
-          <div className="notice-line">
-            <span className="notice-text">
-              お知らせ{notices.some((notice) => notice.read !== true) && (
-                <span className="notice-more-count">（未読{notices.filter((notice) => notice.read !== true).length}件）</span>
-              )}
-            </span>
-            <button className="btn-link small notice-more" onClick={onOpenNotices}>一覧を開く</button>
-          </div>
-        </div>
-      )}
-
-      <ExamCalendar user={user} online={online} onLogin={() => onNavigate({ name: "login" })} />
 
       <section className="home-subjects" aria-labelledby="subjects-head">
           <div className="rule-head">

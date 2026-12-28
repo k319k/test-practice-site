@@ -41,6 +41,7 @@ function loadGas(scriptProps: Record<string, string>, respond: (url: string) => 
       },
     },
     ScriptApp: { getIdentityToken: () => "id-token-xyz" },
+    Session: { getActiveUser: () => ({ getEmail: () => "student@cgedu.cabinet-cbc.ed.jp" }) },
     console,
   };
   vm.createContext(sandbox);
@@ -167,6 +168,19 @@ describe("GAS Code.gs（V8 に URL が無い環境）", () => {
     expect(fetches[1].options.headers?.Cookie).toBe("__Host-tps_session=abc123; __Host-tps_csrf=csrf456");
     expect(fetches[1].options.headers?.["X-CSRF"]).toBe("csrf456");
   });
+
+  it("BRIDGE_SECRET があるときは IDトークンの代わりに学校メールを共有秘密付きで送る", () => {
+    const { sandbox, fetches } = loadGas(
+      { APP_URL: "https://inkstudy.app/", BRIDGE_SECRET: "shared-secret-xyz" },
+      () => ({ code: 200, body: '{"ok":true}' }),
+    );
+    call(sandbox, "call", "/api/auth/school", { method: "POST", body: "{}", headers: {} });
+    expect(fetches[0].url).toBe("https://inkstudy.app/api/auth/gas");
+    expect(fetches[0].options.headers?.["X-GAS-Secret"]).toBe("shared-secret-xyz");
+    expect(fetches[0].options.headers?.Authorization).toBeUndefined();
+    expect(fetches[0].options.payload).toBe(JSON.stringify({ email: "student@cgedu.cabinet-cbc.ed.jp" }));
+    expect(fetches[0].options.headers?.["Content-Type"]).toBe("application/json");
+  });
 });
 
 describe("Apps Script マニフェスト", () => {
@@ -182,8 +196,8 @@ describe("Apps Script マニフェスト", () => {
     expect(manifest.oauthScopes).toContain("https://www.googleapis.com/auth/script.external_request");
   });
 
-  it("アクセスしているユーザーとして実行し、ドメイン内に限定する", () => {
+  it("スクリプト所有者として実行し、ドメイン内に限定する（利用者に同意画面を出さない）", () => {
     expect(manifest.runtimeVersion).toBe("V8");
-    expect(manifest.webapp).toEqual({ executeAs: "USER_ACCESSING", access: "DOMAIN" });
+    expect(manifest.webapp).toEqual({ executeAs: "USER_DEPLOYING", access: "DOMAIN" });
   });
 });

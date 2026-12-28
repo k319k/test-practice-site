@@ -93,6 +93,46 @@ export function ExamCalendar({
   const eventsByDate = new Map<string, number>();
   for (const event of events) eventsByDate.set(event.date, (eventsByDate.get(event.date) ?? 0) + 1);
 
+  // ホームでは週単位の表示を既定にする。月表示と追加フォームは details に畳む。
+  const selected = localDate(selectedDate);
+  const weekStart = new Date(selected);
+  weekStart.setDate(selected.getDate() - selected.getDay());
+  const weekDays = Array.from({ length: 7 }, (_, index) => {
+    const d = new Date(weekStart);
+    d.setDate(weekStart.getDate() + index);
+    const key = localDateKey(d);
+    return {
+      key,
+      month: d.getMonth() + 1,
+      day: d.getDate(),
+      weekday: ["日", "月", "火", "水", "木", "金", "土"][index],
+      count: eventsByDate.get(key) ?? 0,
+    };
+  });
+  const weekEvents = events
+    .filter((event) => event.date >= weekDays[0].key && event.date <= weekDays[6].key)
+    .sort((a, b) =>
+      a.date.localeCompare(b.date) ||
+      (a.visibility === b.visibility ? a.title.localeCompare(b.title, "ja") : a.visibility === "shared" ? -1 : 1),
+    );
+
+  function goToday() {
+    const now = new Date();
+    const key = localDateKey(now);
+    setMonth(new Date(now.getFullYear(), now.getMonth(), 1));
+    setSelectedDate(key);
+    setForm((current) => (editingId ? current : { ...current, date: key }));
+  }
+
+  function shiftWeek(amount: number) {
+    const next = new Date(localDate(selectedDate));
+    next.setDate(next.getDate() + amount * 7);
+    const key = localDateKey(next);
+    setSelectedDate(key);
+    setMonth(new Date(next.getFullYear(), next.getMonth(), 1));
+    setForm((current) => (editingId ? current : { ...current, date: key }));
+  }
+
   function shiftMonth(amount: number) {
     const next = new Date(month.getFullYear(), month.getMonth() + amount, 1);
     setMonth(next);
@@ -172,114 +212,143 @@ export function ExamCalendar({
       {!canUse ? (
         <div className="exam-login">
           <p className="small">ログインすると、共有試験日程と自分用の日程を確認できます。</p>
-          <button className="btn ghost" onClick={onLogin}>ログイン</button>
+          <button className="btn ghost small" onClick={onLogin}>ログイン</button>
         </div>
       ) : (
         <>
-          <div className="exam-countdown" aria-live="polite">
-            {nextExam ? (
-              <>
-                <span className="tiny muted">次の日程まで</span>
-                <strong className="exam-countdown-number num">
-                  {daysBetween(today, nextExam.date) === 0 ? "今日" : `あと${daysBetween(today, nextExam.date)}日`}
-                </strong>
-                <span className="small">{nextExam.title}（{nextExam.date}）</span>
-              </>
-            ) : (
-              <span className="small muted">{loading ? "日程を読み込み中…" : "これからの試験日程はありません。"}</span>
-            )}
-          </div>
+          {nextExam ? (
+            <p className="exam-next-line" aria-live="polite">
+              次の日程 <b className="num">{daysBetween(today, nextExam.date) === 0 ? "今日" : `あと${daysBetween(today, nextExam.date)}日`}</b>
+              <span>　{nextExam.title}（{nextExam.date.slice(5).replace("-", "/")}）</span>
+            </p>
+          ) : (
+            <p className="exam-next-line muted">{loading ? "日程を読み込み中…" : "これからの試験日程はありません。"}</p>
+          )}
 
-          <div className="exam-calendar-toolbar">
-            <button className="btn ghost small" aria-label="前の月" onClick={() => shiftMonth(-1)}>←</button>
-            <strong>{month.getFullYear()}年{month.getMonth() + 1}月</strong>
-            <button className="btn ghost small" aria-label="次の月" onClick={() => shiftMonth(1)}>→</button>
-            <button
-              className="btn-link small"
-              onClick={() => {
-                const now = new Date();
-                const key = localDateKey(now);
-                setMonth(new Date(now.getFullYear(), now.getMonth(), 1));
-                setSelectedDate(key);
-                setForm((current) => (editingId ? current : { ...current, date: key }));
-              }}
-            >
-              今日
-            </button>
+          <div className="exam-week-head">
+            <span className="exam-week-range">
+              {weekDays[0].month}/{weekDays[0].day}〜{weekDays[6].month}/{weekDays[6].day}
+            </span>
+            <span className="exam-week-nav">
+              <button type="button" aria-label="前の週" onClick={() => shiftWeek(-1)}>←</button>
+              <button type="button" onClick={goToday}>今週</button>
+              <button type="button" aria-label="次の週" onClick={() => shiftWeek(1)}>→</button>
+            </span>
           </div>
-          <div className="exam-calendar-grid" role="grid" aria-label="試験日カレンダー">
-            {["日", "月", "火", "水", "木", "金", "土"].map((weekday) => (
-              <span className="exam-calendar-weekday" role="columnheader" key={weekday}>{weekday}</span>
-            ))}
-            {cells.map((key, index) => key ? (
+          <div className="exam-week-strip" role="group" aria-label="試験日カレンダー（週表示）">
+            {weekDays.map((d) => (
               <button
                 type="button"
-                role="gridcell"
-                key={key}
-                className={`exam-calendar-day${key === today ? " today" : ""}${eventsByDate.has(key) ? " has-events" : ""}`}
-                aria-label={`${key}${eventsByDate.has(key) ? `、日程${eventsByDate.get(key)}件` : ""}`}
-                aria-pressed={key === selectedDate}
+                key={d.key}
+                className={`exam-week-day${d.key === today ? " today" : ""}${d.count > 0 ? " has-events" : ""}`}
+                aria-label={`${d.key}${d.count > 0 ? `、日程${d.count}件` : ""}`}
+                aria-pressed={d.key === selectedDate}
                 onClick={() => {
-                  setSelectedDate(key);
-                  if (!editingId) setForm((current) => ({ ...current, date: key }));
+                  setSelectedDate(d.key);
+                  if (!editingId) setForm((current) => ({ ...current, date: d.key }));
                 }}
               >
-                <span>{Number(key.slice(-2))}</span>
-                {eventsByDate.has(key) && <span className="exam-calendar-mark">{eventsByDate.get(key)}件</span>}
+                <span className="wd">{d.weekday}</span>
+                <span className="dn num">{d.day}</span>
+                <span className={`dot${d.count > 0 ? " on" : ""}`} aria-hidden />
               </button>
-            ) : (
-              <span className="exam-calendar-empty" key={`empty-${index}`} aria-hidden="true" />
             ))}
           </div>
 
-          <div className="exam-selected-day">
-            <h3>{selectedDate} の日程</h3>
-            {selectedEvents.length === 0 && <p className="small muted">{loading ? "日程を読み込み中…" : "この日の試験日程はありません。"}</p>}
-            {selectedEvents.map((event) => (
-              <article className="exam-event-row" key={event.id}>
-                <div>
-                  <span className={`badge ${event.visibility === "shared" ? "local" : ""}`}>
-                    {event.visibility === "shared" ? "学校共通" : "自分だけ"}
-                  </span>
-                  <strong>{event.title}</strong>
-                  {event.details && <p className="small muted">{event.details}</p>}
-                </div>
-                {event.visibility === "private" && (
-                  <span className="exam-event-actions">
-                    <button className="btn-link small" onClick={() => beginEdit(event)}>編集</button>
-                    <button className="btn-link small" onClick={() => void remove(event)} disabled={busy}>削除</button>
-                  </span>
-                )}
-              </article>
+          <div className="exam-week-list" aria-live="polite">
+            {weekEvents.length === 0 && (
+              <p className="tiny muted">{loading ? "日程を読み込み中…" : "この週の試験日程はありません。"}</p>
+            )}
+            {weekEvents.map((event) => (
+              <div className="exam-week-row" key={event.id}>
+                <span className="d">{Number(event.date.slice(5, 7))}/{Number(event.date.slice(8, 10))}</span>
+                {event.visibility === "shared" && <span className="b">共通</span>}
+                <span className="t">{event.title}</span>
+              </div>
             ))}
           </div>
 
-          <form className="exam-personal-form" onSubmit={(event) => void save(event)}>
-            <h3>{editingId ? "自分用日程を編集" : "自分用日程を追加"}</h3>
-            <p className="tiny muted">自分用の日程は本人だけに表示され、教員・管理者を含む他の人には公開されません。</p>
-            <div className="form-row">
-              <label className="grow">
-                <span className="label">日付</span>
-                <input id="exam-personal-date" className="input" type="date" required value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} />
-              </label>
-              <label className="grow">
-                <span className="label">試験名</span>
-                <input id="exam-personal-title" className="input" required maxLength={80} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="例：英語の定期試験" />
-              </label>
+          <details className="exam-details">
+            <summary>月表示・日程を追加</summary>
+            <div className="exam-calendar-toolbar">
+              <button className="btn ghost small" aria-label="前の月" onClick={() => shiftMonth(-1)}>←</button>
+              <strong>{month.getFullYear()}年{month.getMonth() + 1}月</strong>
+              <button className="btn ghost small" aria-label="次の月" onClick={() => shiftMonth(1)}>→</button>
             </div>
-            <label className="field" style={{ display: "block", marginTop: 10 }}>
-              <span className="label">メモ（任意）</span>
-              <input id="exam-personal-details" className="input" maxLength={500} value={form.details} onChange={(event) => setForm({ ...form, details: event.target.value })} placeholder="例：教科書 p.20〜35" />
-            </label>
-            {error && <div className="notice" style={{ marginTop: 10 }}>{error}</div>}
-            {message && <div className="notice" style={{ marginTop: 10 }}>{message}</div>}
-            {!online && <p className="tiny muted">オンライン接続後に日程を表示・変更できます。</p>}
-            <div className="exam-form-actions">
-              <button id="exam-personal-save" className="btn" type="submit" disabled={busy || !online}>{busy ? "保存中…" : editingId ? "更新する" : "自分用に登録"}</button>
-              {editingId && <button className="btn ghost" type="button" onClick={cancelEdit}>編集をやめる</button>}
-              {loading && <span className="tiny muted">読み込み中…</span>}
+            <div className="exam-calendar-grid" role="grid" aria-label="試験日カレンダー（月表示）">
+              {["日", "月", "火", "水", "木", "金", "土"].map((weekday) => (
+                <span className="exam-calendar-weekday" role="columnheader" key={weekday}>{weekday}</span>
+              ))}
+              {cells.map((key, index) => key ? (
+                <button
+                  type="button"
+                  role="gridcell"
+                  key={key}
+                  className={`exam-calendar-day${key === today ? " today" : ""}${eventsByDate.has(key) ? " has-events" : ""}`}
+                  aria-label={`${key}${eventsByDate.has(key) ? `、日程${eventsByDate.get(key)}件` : ""}`}
+                  aria-pressed={key === selectedDate}
+                  onClick={() => {
+                    setSelectedDate(key);
+                    if (!editingId) setForm((current) => ({ ...current, date: key }));
+                  }}
+                >
+                  <span>{Number(key.slice(-2))}</span>
+                  {eventsByDate.has(key) && <span className="exam-calendar-mark">{eventsByDate.get(key)}件</span>}
+                </button>
+              ) : (
+                <span className="exam-calendar-empty" key={`empty-${index}`} aria-hidden="true" />
+              ))}
             </div>
-          </form>
+
+            <div className="exam-selected-day">
+              <h3>{selectedDate} の日程</h3>
+              {selectedEvents.length === 0 && <p className="small muted">{loading ? "日程を読み込み中…" : "この日の試験日程はありません。"}</p>}
+              {selectedEvents.map((event) => (
+                <article className="exam-event-row" key={event.id}>
+                  <div>
+                    <span className={`badge ${event.visibility === "shared" ? "local" : ""}`}>
+                      {event.visibility === "shared" ? "学校共通" : "自分だけ"}
+                    </span>
+                    <strong>{event.title}</strong>
+                    {event.details && <p className="small muted">{event.details}</p>}
+                  </div>
+                  {event.visibility === "private" && (
+                    <span className="exam-event-actions">
+                      <button className="btn-link small" onClick={() => beginEdit(event)}>編集</button>
+                      <button className="btn-link small" onClick={() => void remove(event)} disabled={busy}>削除</button>
+                    </span>
+                  )}
+                </article>
+              ))}
+            </div>
+
+            <form className="exam-personal-form" onSubmit={(event) => void save(event)}>
+              <h3>{editingId ? "自分用日程を編集" : "自分用日程を追加"}</h3>
+              <p className="tiny muted">自分用の日程は本人だけに表示され、教員・管理者を含む他の人には公開されません。</p>
+              <div className="form-row">
+                <label className="grow">
+                  <span className="label">日付</span>
+                  <input id="exam-personal-date" className="input" type="date" required value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} />
+                </label>
+                <label className="grow">
+                  <span className="label">試験名</span>
+                  <input id="exam-personal-title" className="input" required maxLength={80} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="例：英語の定期試験" />
+                </label>
+              </div>
+              <label className="field" style={{ display: "block", marginTop: 10 }}>
+                <span className="label">メモ（任意）</span>
+                <input id="exam-personal-details" className="input" maxLength={500} value={form.details} onChange={(event) => setForm({ ...form, details: event.target.value })} placeholder="例：教科書 p.20〜35" />
+              </label>
+              {error && <div className="notice" style={{ marginTop: 10 }}>{error}</div>}
+              {message && <div className="notice" style={{ marginTop: 10 }}>{message}</div>}
+              {!online && <p className="tiny muted">オンライン接続後に日程を表示・変更できます。</p>}
+              <div className="exam-form-actions">
+                <button id="exam-personal-save" className="btn" type="submit" disabled={busy || !online}>{busy ? "保存中…" : editingId ? "更新する" : "自分用に登録"}</button>
+                {editingId && <button className="btn ghost" type="button" onClick={cancelEdit}>編集をやめる</button>}
+                {loading && <span className="tiny muted">読み込み中…</span>}
+              </div>
+            </form>
+          </details>
         </>
       )}
     </section>
