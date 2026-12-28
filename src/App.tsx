@@ -1273,7 +1273,7 @@ export function App() {
       {/* スマホだけの下タブ。参照には無いが、ヘッダーからタブを外したぶんの行き先をここに置く。
           学習中は出さない（判定帯の「次へ」と重なって押せなくなる） */}
       <nav className="tabbar" aria-label="主要メニュー" hidden={route.name === "quiz"}>
-        {links.filter((n) => n.id !== "teacher").map((n) => (
+        {links.map((n) => (
           <button
             key={n.id}
             className="tab"
@@ -1533,6 +1533,35 @@ export function App() {
               </div>
             )}
           </div>
+          {me && (
+            <div className="sheet-foot">
+              <div className="sheet-links">
+                {(me.role === "teacher" || me.role === "admin") && (
+                  <button
+                    type="button"
+                    className="sheet-link"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      navigate({ name: "teacher" });
+                    }}
+                  >
+                    <IconTeacher size={18} />
+                    <span>教員・管理者画面</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="sheet-link danger"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    void logout();
+                  }}
+                >
+                  <span>ログアウト</span>
+                </button>
+              </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 

@@ -430,13 +430,13 @@ export function SharedExamAdmin() {
   }
 
   return (
-    <section className="panel" id="exam-admin" style={{ marginTop: 18 }}>
+    <section className="panel" id="exam-admin">
       <div className="rule-head">
         <h3>共有試験日程</h3>
         <span className="tiny muted">生徒全員に公開</span>
       </div>
-      <p className="small muted" style={{ marginTop: 10 }}>学校共通の日程を登録します。生徒の自分用日程は本人だけが管理・閲覧できます。</p>
-      <form onSubmit={(event) => void save(event)}>
+      <p className="small muted teacher-panel-copy">学校共通の日程を登録します。生徒の自分用日程は本人だけが管理・閲覧できます。</p>
+      <form className="exam-shared-form" onSubmit={(event) => void save(event)}>
         <div className="form-row">
           <label className="grow">
             <span className="label">日付</span>
@@ -447,12 +447,12 @@ export function SharedExamAdmin() {
             <input className="input" required maxLength={80} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="例：1学期期末試験" />
           </label>
         </div>
-        <label className="field" style={{ display: "block", marginTop: 10 }}>
+        <label className="teacher-field">
           <span className="label">メモ（任意）</span>
           <input className="input" maxLength={500} value={form.details} onChange={(event) => setForm({ ...form, details: event.target.value })} />
         </label>
-        {error && <div className="notice" style={{ marginTop: 10 }}>{error}</div>}
-        {message && <div className="notice" style={{ marginTop: 10 }}>{message}</div>}
+        {error && <div className="notice teacher-notice">{error}</div>}
+        {message && <div className="notice teacher-notice">{message}</div>}
         <div className="exam-form-actions">
           <button className="btn" type="submit" disabled={busy}>{busy ? "保存中…" : editingId ? "更新する" : "共有日程を登録"}</button>
           {editingId && <button className="btn ghost" type="button" onClick={reset}>編集をやめる</button>}
@@ -468,13 +468,13 @@ export function SharedExamAdmin() {
               {event.details && <p className="small muted">{event.details}</p>}
             </div>
             <span className="exam-event-actions">
-              <button className="btn-link small" onClick={() => {
+              <button className="btn-link small" type="button" onClick={() => {
                 setEditingId(event.id);
                 setForm({ date: event.date, title: event.title, details: event.details });
                 setMessage(null);
                 setError(null);
               }}>編集</button>
-              <button className="btn-link small" onClick={() => void remove(event)} disabled={busy}>削除</button>
+              <button className="btn-link small" type="button" onClick={() => void remove(event)} disabled={busy}>削除</button>
             </span>
           </article>
         ))}
