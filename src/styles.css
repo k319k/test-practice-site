@@ -2605,3 +2605,63 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .page-back svg, .btn-link svg { flex: none; }
 .home-go svg { display: block; }
 .exam-week-nav button { display: inline-flex; align-items: center; justify-content: center; }
+
+/* ── 第67回（2026-12-28）気持ちいい動きを少し追加 ──
+   transform / opacity / 背景色だけ。短時間で、prefers-reduced-motion では止まる */
+@keyframes icon-bounce {
+  0%, 100% { transform: translateY(0) scale(1); }
+  40% { transform: translateY(-3px) scale(1.12); }
+  70% { transform: translateY(1px) scale(0.98); }
+}
+@keyframes check-pop {
+  0% { transform: scale(0.8); }
+  60% { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+@keyframes correct-pulse {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.015); }
+  100% { transform: scale(1); }
+}
+
+/* ホーム上段は左から順に少しずつ上がってくる */
+.home-page .home-top .stat { animation: fade-up 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.home-page .home-top .stat:nth-child(2) { animation-delay: 0.05s; }
+.home-page .home-top .home-activity { animation: fade-up 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.07s backwards; }
+.home-page .home-top .exam-calendar { animation: fade-up 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.11s backwards; }
+.home-page .resume { animation: fade-up 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.04s backwards; }
+
+/* 教科タイル・教材カード: 浮き上がって、漢字などの印がぴょこんと動く */
+.subject-tile, .book-subject-card {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, box-shadow 0.18s ease;
+}
+.subject-tile:hover:not(:disabled), .book-subject-card:hover:not(:disabled) {
+  box-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.35);
+}
+.subject-tile:hover:not(:disabled) .subject-mark,
+.book-subject-card:hover:not(:disabled) .subject-mark {
+  animation: icon-bounce 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* ボタンは少し弾む。押したときの沈みはそのまま */
+.btn { transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.12s ease, background-color 0.16s ease; }
+.btn:hover:not(:disabled) { transform: translateY(-2px); }
+
+/* トグル・チェック・ラジオ: つまみと印が弾む */
+.toggle-row { transition: border-color 0.16s ease, background 0.16s ease, transform 0.14s ease; }
+.toggle-row:active:not(:disabled) { transform: scale(0.995); }
+.toggle-row .switch .knob { transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.16s ease; }
+.check-box { transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.check-row[aria-checked="true"] .check-box { animation: check-pop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.radio-card[aria-checked="true"] .radio-dot { animation: check-pop 0.26s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+/* 正解したときの選択肢がふわっと弾む */
+.choice.correct { animation: correct-pulse 0.36s ease-out; }
+
+/* 下タブ: 選んだタブのアイコンがぴょこんと動く */
+.tab[aria-current="page"] > svg { animation: icon-pop 0.24s ease-out; }
+
+/* 進捗バー・試験カレンダーの行: 状態が変わったことが色の変化で伝わる */
+.pcell { transition: background-color 0.25s ease, opacity 0.2s ease; }
+.exam-vrow { transition: background-color 0.16s ease; }
+.exam-vrow.selected { animation: fade-in 0.2s ease-out; }
