@@ -263,43 +263,45 @@ export function DevicesView({ user, account, onAccountChange, onUserPatch, onDel
             </div>
             <span className="tiny muted">本名・学籍番号と分かるもの、不適切な語は使えません。教員が変更・非表示にすることがあります。</span>
           </label>
-          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 14 }}>
-            <input
-              type="checkbox"
-              id="rank-optin"
-              checked={user.rankOptIn}
-              disabled={accBusy || user.status !== "active"}
-              onChange={(e) => void patchMe({ rankOptIn: e.target.checked }, e.target.checked ? "個人ランキングに参加します" : "個人ランキングへの参加をやめました")}
-            />
-            <span>
-              個人ランキングに参加する（初期はオフ）
-              <br />
+          <button
+            type="button"
+            className="toggle-row"
+            role="switch"
+            aria-checked={user.rankOptIn}
+            id="rank-optin"
+            disabled={accBusy || user.status !== "active"}
+            onClick={() => void patchMe({ rankOptIn: !user.rankOptIn }, !user.rankOptIn ? "個人ランキングに参加します" : "個人ランキングへの参加をやめました")}
+          >
+            <span className="toggle-text">
+              <span className="toggle-title">個人ランキングに参加する（初期はオフ）</span>
               <span className="tiny muted">
                 {user.status !== "active"
                   ? "仮アカウントは参加できません。学校のChromebookで「自分です」を選ぶと使えます。"
                   : "ニックネームで上位10名と自分の順位が表示されます。クラス対抗には、参加しなくても数えられます。"}
               </span>
             </span>
-          </label>
+            <span className="switch" aria-hidden="true"><span className="knob" /></span>
+          </button>
           {account && (
             <>
-              <label style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 14 }}>
-                <input
-                  type="checkbox"
-                  id="research-consent"
-                  checked={account.researchConsent}
-                  disabled={accBusy || user.status !== "active"}
-                  onChange={(e) => void patchMe({ researchConsent: e.target.checked }, e.target.checked ? "研究への協力に同意しました" : "同意を撤回しました")}
-                />
-                <span>
-                  学習記録を、個人が分からない形にして教育研究に使うことに同意する（任意）
-                  <br />
+              <button
+                type="button"
+                className="toggle-row"
+                role="switch"
+                aria-checked={account.researchConsent}
+                id="research-consent"
+                disabled={accBusy || user.status !== "active"}
+                onClick={() => void patchMe({ researchConsent: !account.researchConsent }, !account.researchConsent ? "研究への協力に同意しました" : "同意を撤回しました")}
+              >
+                <span className="toggle-text">
+                  <span className="toggle-title">学習記録を、個人が分からない形にして教育研究に使うことに同意する（任意）</span>
                   <span className="tiny muted">
                     いつでも撤回できます。すでに書き出し・公表したものは取り消せません。未成年の場合は保護者の同意が必要です。
                     {account.consentAt ? `（${account.researchConsent ? "同意" : "不同意"}：${account.consentAt.slice(0, 10)}）` : ""}
                   </span>
                 </span>
-              </label>
+                <span className="switch" aria-hidden="true"><span className="knob" /></span>
+              </button>
               <div style={{ marginTop: 14 }}>
                 <button className="btn-link small" aria-expanded={showTerms} onClick={() => setShowTerms((v) => !v)}>
                   {showTerms ? "利用規約を閉じる" : "利用規約・データの扱いを確認する"}

@@ -70,22 +70,47 @@ export function ConsentView({ account, userName, requireTerms, askResearch, onAc
       <div className="panel terms-body" style={{ marginTop: 18 }}>{requireTerms ? TERMS_BODY : RESEARCH_BODY}</div>
       {err && <div className="notice" style={{ marginTop: 14 }}>{err}</div>}
       {requireTerms && (
-        <label style={{ display: "flex", gap: 10, alignItems: "flex-start", marginTop: 18 }}>
-          <input type="checkbox" id="consent-terms" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
+        <button
+          type="button"
+          className="check-row"
+          role="checkbox"
+          aria-checked={terms}
+          id="consent-terms"
+          onClick={() => setTerms((v) => !v)}
+        >
+          <span className="check-box" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="16" height="16"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </span>
           <span><b>利用規約とデータの扱いを読み、同意します</b>（必須）</span>
-        </label>
+        </button>
       )}
       {askResearch && (
-        <fieldset style={{ display: "grid", gap: 10, margin: "18px 0 0", padding: 14, border: "1px solid var(--rule)", borderRadius: "var(--radius)" }}>
-          <legend className="small" style={{ padding: "0 6px", fontWeight: 700 }}>研究への協力（どちらかを選択）</legend>
-          <label style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-            <input type="radio" name="research-consent-choice" value="yes" checked={research === true} onChange={() => setResearch(true)} />
-            <span>教育研究への協力に同意する</span>
-          </label>
-          <label style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-            <input type="radio" name="research-consent-choice" value="no" checked={research === false} onChange={() => setResearch(false)} />
-            <span>同意しない</span>
-          </label>
+        <fieldset className="choice-fieldset">
+          <legend className="small">研究への協力（どちらかを選択）</legend>
+          <div className="choice-cards" role="radiogroup" aria-label="研究への協力">
+            <button
+              type="button"
+              className="radio-card"
+              role="radio"
+              aria-checked={research === true}
+              data-value="yes"
+              onClick={() => setResearch(true)}
+            >
+              <span className="radio-dot" aria-hidden="true" />
+              <span>教育研究への協力に同意する</span>
+            </button>
+            <button
+              type="button"
+              className="radio-card"
+              role="radio"
+              aria-checked={research === false}
+              data-value="no"
+              onClick={() => setResearch(false)}
+            >
+              <span className="radio-dot" aria-hidden="true" />
+              <span>同意しない</span>
+            </button>
+          </div>
         </fieldset>
       )}
       <div style={{ display: "flex", gap: 10, marginTop: 20, flexWrap: "wrap" }}>

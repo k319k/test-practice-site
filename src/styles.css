@@ -2475,3 +2475,70 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 @media (max-width: 560px) {
   .teacher-page .staff-db-nav { margin-left: -16px; margin-right: -16px; padding-left: 16px; padding-right: 16px; }
 }
+
+
+/* ── 第63回（2026-12-28）同意・設定のリッチなトグル／チェック ── */
+.toggle-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  width: 100%; margin-top: 14px; padding: 14px 16px;
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--card-face); color: var(--ink);
+  text-align: left; cursor: pointer; user-select: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.toggle-row:hover:not(:disabled) { border-color: var(--rule-strong); background: var(--tile-hover); }
+.toggle-row[aria-checked="true"] { border-color: var(--blue); background: var(--blue-pale); }
+.toggle-row:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.toggle-row:disabled { opacity: 0.55; cursor: not-allowed; }
+.toggle-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.toggle-title { font-weight: 700; font-size: 15px; line-height: 1.5; }
+.toggle-row .switch { width: 60px; height: 34px; }
+.toggle-row .switch .knob { width: 26px; height: 26px; top: 2.5px; left: 2.5px; }
+.toggle-row[aria-checked="true"] .switch { background: var(--blue); border-color: var(--blue); }
+.toggle-row[aria-checked="true"] .switch .knob { transform: translateX(26px); background: #fff; }
+
+.check-row {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; min-height: 56px; margin-top: 18px; padding: 12px 16px;
+  border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--card-face); color: var(--ink);
+  text-align: left; font-size: 15px; cursor: pointer; user-select: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.check-row:hover { border-color: var(--rule-strong); background: var(--tile-hover); }
+.check-row[aria-checked="true"] { border-color: var(--blue); background: var(--blue-pale); }
+.check-row:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.check-box {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 8px;
+  border: 2px solid var(--rule-strong); background: var(--card);
+  color: transparent; transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.check-row[aria-checked="true"] .check-box { background: var(--blue); border-color: var(--blue); color: #fff; }
+
+.choice-fieldset {
+  margin: 18px 0 0; padding: 14px 16px 16px;
+  border: 1px solid var(--rule); border-radius: var(--radius); background: var(--card-face);
+}
+.choice-fieldset > legend { padding: 0 6px; font-weight: 700; color: var(--ink-soft); }
+.choice-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 6px; }
+@media (max-width: 520px) { .choice-cards { grid-template-columns: 1fr; } }
+.radio-card {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 56px; padding: 12px 14px;
+  border: 1.5px solid var(--rule-strong); border-radius: var(--radius);
+  background: var(--card); color: var(--ink);
+  text-align: left; font-size: 14px; font-weight: 700; cursor: pointer; user-select: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.radio-card:hover { border-color: var(--blue); background: var(--tile-hover); }
+.radio-card[aria-checked="true"] { border-color: var(--blue); background: var(--blue-pale); color: var(--blue-ink); }
+.radio-card:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.radio-dot {
+  flex: none; position: relative; width: 24px; height: 24px; border-radius: 999px;
+  border: 2px solid var(--rule-strong); background: var(--card);
+}
+.radio-card[aria-checked="true"] .radio-dot { border-color: var(--blue); }
+.radio-card[aria-checked="true"] .radio-dot::after {
+  content: ""; position: absolute; inset: 4px; border-radius: 999px; background: var(--blue);
+}
