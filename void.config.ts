@@ -41,6 +41,9 @@ export default defineConfig({
     ],
     vars: {
       ENVIRONMENT: "production",
+      EMAIL_FROM: "noreply@inkstudy.app",
+      GOOGLE_CLIENT_ID: "787757423280-eoa2pa1kpro0r51u3lgmamsgt82kdiqc.apps.googleusercontent.com",
+      SCHOOL_DOMAIN: "cgedu.cabinet-cbc.ed.jp",
     },
   },
 });
