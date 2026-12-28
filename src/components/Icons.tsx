@@ -146,3 +146,14 @@ export function IconArrowRight({ size = 18, className = "" }: P) {
     </svg>
   );
 }
+
+/** 教員・管理画面。人型アイコンはアカウント表示と重なるため、卒業帽にする */
+export function IconTeacher({ size = 22, className = "" }: P) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M22 10 12 5 2 10l10 5 10-5Z" />
+      <path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5" />
+      <path d="M22 10v6" />
+    </svg>
+  );
+}

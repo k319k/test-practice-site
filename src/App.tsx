@@ -34,7 +34,7 @@ import { ConsentView } from "./views/ConsentView";
 import { MyTestsView, type MySaveResult, type MyTestDraft } from "./views/MyTestsView";
 import { loadMyTests, MyTest, saveMyTests, toBook } from "./lib/myTests";
 import { RankingView } from "./views/RankingView";
-import { IconChart, IconDevices, IconHome, IconMenu, IconSettings, IconStar, IconTrophy, IconUser, IconX } from "./components/Icons";
+import { IconChart, IconDevices, IconHome, IconMenu, IconSettings, IconStar, IconTeacher, IconTrophy, IconUser, IconX } from "./components/Icons";
 import { parsePath, routePath, routeTitle, type Route } from "./lib/routes";
 import { displayName } from "./lib/display";
 export type { Route, RouteName } from "./lib/routes";
@@ -864,7 +864,7 @@ export function App() {
       { id: "ranking" as const, label: "ランキング", icon: <IconTrophy size={18} /> },
       { id: "devices" as const, label: "端末", icon: <IconDevices size={18} /> },
       ...(me?.role === "teacher" || me?.role === "admin"
-        ? [{ id: "teacher" as const, label: "教員", icon: <IconUser size={18} /> }]
+        ? [{ id: "teacher" as const, label: "教員", icon: <IconTeacher size={18} /> }]
         : []),
     ],
     [me],

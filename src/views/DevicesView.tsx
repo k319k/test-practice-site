@@ -39,6 +39,7 @@ export function DevicesView({ user, account, onAccountChange, onUserPatch, onDel
   const [email, setEmail] = useState("");
   const [email2, setEmail2] = useState("");
   const [mailBusy, setMailBusy] = useState(false);
+  const [mailNotice, setMailNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   // 仮アカウントの確認（10.3 / A6）
   const [claims, setClaims] = useState<Claim[] | null>(null);
@@ -68,21 +69,27 @@ export function DevicesView({ user, account, onAccountChange, onUserPatch, onDel
   async function registerEmail() {
     setErr(null);
     setMsg(null);
+    setMailNotice(null);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setErr("メールアドレスの形が正しくありません。");
+      setMailNotice({ kind: "err", text: "メールアドレスの形が正しくありません。" });
       return;
     }
     if (email !== email2) {
-      setErr("メールアドレスが一致しません。");
+      setMailNotice({ kind: "err", text: "メールアドレスが一致しません。" });
       return;
     }
     setMailBusy(true);
     try {
       await api.linkRegister(email, email2);
+      setMailNotice({
+        kind: "ok",
+        text: "個人メールを登録しました。Chromebookからコードは送信していません。自宅の端末でこのメールからログインすると、確認コードが届きます。",
+      });
       setMsg("個人メールを登録しました。Chromebookからコードは送信していません。自宅の端末でこのメールからログインすると、確認コードが届きます。");
       setEmail("");
       setEmail2("");
     } catch (e) {
+      setMailNotice({ kind: "err", text: (e as Error).message });
       setErr((e as Error).message);
     } finally {
       setMailBusy(false);
@@ -350,6 +357,19 @@ export function DevicesView({ user, account, onAccountChange, onUserPatch, onDel
           <button id="link-email" className="btn" style={{ marginTop: 12 }} onClick={() => void registerEmail()} disabled={mailBusy}>
             {mailBusy ? "登録中…" : "個人メールを登録する"}
           </button>
+          {mailNotice && (
+            <div
+              className="notice"
+              role="status"
+              style={{
+                marginTop: 12,
+                borderColor: mailNotice.kind === "err" ? "var(--shu)" : undefined,
+                background: mailNotice.kind === "err" ? "var(--shu-soft)" : "var(--matcha-soft, #eef5f0)",
+              }}
+            >
+              {mailNotice.text}
+            </div>
+          )}
         </div>
       )}
 

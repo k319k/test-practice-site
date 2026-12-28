@@ -2665,3 +2665,16 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .pcell { transition: background-color 0.25s ease, opacity 0.2s ease; }
 .exam-vrow { transition: background-color 0.16s ease; }
 .exam-vrow.selected { animation: fade-in 0.2s ease-out; }
+
+
+/* ── 第68回（2026-12-28）スマホのホーム: 開始ボタンを下タブの少し上に固定 ── */
+@media (max-width: 1023px) {
+  .home-page { padding-bottom: 108px; }
+  .home-page .resume {
+    position: fixed; left: 0; right: 0; z-index: 25;
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+    margin: 0; padding: 10px 12px 8px;
+    background: linear-gradient(to top, var(--paper) 72%, transparent);
+  }
+  .home-page .resume .home-start { max-width: 600px; margin: 0 auto; }
+}
