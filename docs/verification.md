@@ -1768,3 +1768,25 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 
 - `npm test -- tests/gas-code.test.ts` 9件 PASS。
 - 未検証: 学校アカウントの GAS にマニフェストを反映した後の実ログイン。GAS プロジェクトで `appsscript.json` を貼り替え、新しいバージョンとして再デプロイし、開いたユーザーが承認ダイアログで許可する必要がある（Worker のデプロイは不要）。
+
+## 57回目: GAS ログイン後の「学校アカウントの検証が未設定です」（Worker 変数の消失）（2026-12-28）
+
+### 1. 原因
+
+- GAS のマニフェストに `openid` を追加した後、ログインで「学校アカウントの検証が未設定です」（`/api/auth/school` の 503 `not_configured`）が出た。
+- Cloudflare ダッシュボードの本番 Worker 設定を確認すると、ランタイム変数が `ENVIRONMENT=production` のみで、`GOOGLE_CLIENT_ID`・`SCHOOL_DOMAIN`・`EMAIL_FROM` が消えていた。シークレット `RESEND_API_KEY`・`RESEARCH_PID_KEY` と D1 バインディング `DB` は残っていた。
+- 原因はデプロイ設定 `void.config.ts` の `vars` に `ENVIRONMENT` しか書いていなかったこと。再デプロイで平文変数が設定ファイルの内容に置き換わった。
+- 同時に `/api/auth/email/start` も 503 `mail_unavailable` になっていた（`EMAIL_FROM` 消失によるもの）。
+
+### 2. 修正
+
+- `void.config.ts` の `vars` に `EMAIL_FROM=noreply@inkstudy.app`・`GOOGLE_CLIENT_ID`・`SCHOOL_DOMAIN=cgedu.cabinet-cbc.ed.jp` を追加してコミット（`3d1d5e4`）。
+- Cloudflare ダッシュボードの Workers → test-practice-site → 設定 → ランタイム変数とシークレットから同じ3つを「変数を追加してデプロイ」で復旧した。
+
+### 3. 検証
+
+- 復旧後の本番実測:
+  - `POST /api/auth/school`（ダミー Bearer）→ `401 invalid_token`（`GOOGLE_CLIENT_ID` が読み込まれ、トークン検証まで進んだ）。
+  - `POST /api/auth/email/start` → `429 rate_limited`（`EMAIL_FROM` が読み込まれ、送信処理まで進んだ。直前の検証リクエストでレート制限に当たったため）。
+- ダッシュボード上でランタイム変数に `EMAIL_FROM`・`GOOGLE_CLIENT_ID`・`SCHOOL_DOMAIN` が表示されることを確認。
+- 未検証: 学校アカウントの GAS からの実ログイン（次は `aud`・`hd`・名簿照合の判定）。
