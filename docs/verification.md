@@ -1790,3 +1790,26 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
   - `POST /api/auth/email/start` → `429 rate_limited`（`EMAIL_FROM` が読み込まれ、送信処理まで進んだ。直前の検証リクエストでレート制限に当たったため）。
 - ダッシュボード上でランタイム変数に `EMAIL_FROM`・`GOOGLE_CLIENT_ID`・`SCHOOL_DOMAIN` が表示されることを確認。
 - 未検証: 学校アカウントの GAS からの実ログイン（次は `aud`・`hd`・名簿照合の判定）。
+
+## 58回目: aud 不一致の調査と本番 Worker の正しいデプロイ経路（2026-12-28）
+
+### 1. 原因
+
+- 学校 GAS のログインで「aud が一致しません」が出た。`ScriptApp.getIdentityToken()` が発行する IDトークンの `aud` は、GAS プロジェクト固有の OAuth クライアント ID で、Worker に設定していた別の OAuth クライアント ID（`787757423280-...`）とは一致しない。
+- あわせて本番 Worker のデプロイ経路を調べた。GitHub Actions の Deploy ステップは `CLOUDFLARE_API_TOKEN` が空で失敗しており、ローカルの `void deploy` は `void.config.ts` の D1 が旧アカウントの ID のままだったため、バージョンアップロードが 400（10181）で止まっていた。
+- `void` は `env.ts` に宣言したキーを平文の Worker 変数にできない。ダッシュボードで平文変数として入れても、`void deploy` のたびに設定ファイルの `ENVIRONMENT` だけに置き換わり消える。
+
+### 2. 修正
+
+- `worker/index.ts`: `aud` 不一致時のエラー文に、受け取った `aud` を含めるようにした（`3777c20`）。
+- `void.config.ts`: `cloudflare.account_id` を本番アカウント `9367431e8f1545569dd82f6d09766750`、D1 を `ttpractice-db` / `a5a95f68-0be5-4ef6-b83d-1c3f4b0f5c94` に修正。平文変数の追加は取りやめ、`ENVIRONMENT` のみに戻した。
+- Cloudflare API で `EMAIL_FROM`・`GOOGLE_CLIENT_ID`・`SCHOOL_DOMAIN` を Worker のシークレット（`secret_text`）として登録した。シークレットは `void deploy` 後も保持されることを実測で確認した。
+- 新しく作った Cloudflare API トークン（Workers Scripts Edit、対象アカウント Masanaosoftbank）を Vault の `CLOUDFLARE_API_TOKEN` に保存した。旧トークンは失効していた。
+
+### 3. 検証
+
+- `CLOUDFLARE_ACCOUNT_ID=936743... CLOUDFLARE_API_TOKEN=<vault> npm run deploy` が成功し、`https://test-practice-site.masanaosoftbank.workers.dev` に反映された（ログ: `/var/tmp/opencode/deploy58.log`）。
+- デプロイ後の Worker settings API: `DB=a5a95f68-...`、平文 `ENVIRONMENT=production`、シークレット `EMAIL_FROM`・`GOOGLE_CLIENT_ID`・`SCHOOL_DOMAIN`・`RESEND_API_KEY`・`RESEARCH_PID_KEY` を確認。
+- 本番実測: `POST /api/auth/school`（ダミー Bearer）→ `401 invalid_token`、`POST /api/auth/email/start` → `429 rate_limited`（送信処理まで到達）。
+- 未検証: 学校 GAS からの実ログインと、受け取った `aud` の値。次のログインでエラー文に出る `受け取った aud` を `GOOGLE_CLIENT_ID` に設定する必要がある。
+- 未対応: GitHub Actions の `CLOUDFLARE_API_TOKEN` シークレットは空のままで、push 時の自動デプロイは失敗する。GitHub のリポジトリ設定でシークレットを登録する必要がある。

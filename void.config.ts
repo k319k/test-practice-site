@@ -26,6 +26,7 @@ export default defineConfig({
   },
   cloudflare: {
     name: "test-practice-site",
+    account_id: "9367431e8f1545569dd82f6d09766750",
     // 既存 Worker はダッシュボードで workers.dev 公開・プレビュー有効のまま作られている。
     // Void は「今の公開設定」を設定に書かないと安全に引き継げないと判断して止まるので、
     // 実測値（routes なし / workers_dev 有効 / preview_urls 有効）を明示する
@@ -35,15 +36,12 @@ export default defineConfig({
     d1_databases: [
       {
         binding: "DB",
-        database_name: "test-practice-site",
-        database_id: "5d5b54e4-be57-4b83-8a65-3b03f01903ac",
+        database_name: "ttpractice-db",
+        database_id: "a5a95f68-0be5-4ef6-b83d-1c3f4b0f5c94",
       },
     ],
     vars: {
       ENVIRONMENT: "production",
-      EMAIL_FROM: "noreply@inkstudy.app",
-      GOOGLE_CLIENT_ID: "787757423280-eoa2pa1kpro0r51u3lgmamsgt82kdiqc.apps.googleusercontent.com",
-      SCHOOL_DOMAIN: "cgedu.cabinet-cbc.ed.jp",
     },
   },
 });
