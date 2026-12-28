@@ -75,11 +75,11 @@ export function LoginView({ onSuccess, onGuest }: Props) {
       <section className="panel" style={{ marginTop: 12 }} aria-labelledby="chromebook-first">
         <h2 id="chromebook-first">Chromebookを先に使う（おすすめ）</h2>
         <p className="small muted" style={{ marginTop: 8 }}>
-          学校のChromebookでは、学校アカウントで自動ログインします。学習後に個人端末でも記録を使いたい場合は、設定画面で個人メールアドレスを任意登録してください。メール登録をしなくてもChromebookで利用できます。
+          学校のChromebookでは、学校アカウントで自動ログインします。学習後に個人端末でも記録を使いたい場合は、「端末」画面から個人メールアドレスの登録画面を開いて任意登録してください。メール登録をしなくてもChromebookで利用できます。
         </p>
         <ol className="small" style={{ margin: "10px 0 0", paddingLeft: 22 }}>
           <li>学校のChromebookでサイトを開く</li>
-          <li>自動ログイン後、設定から個人メールを登録（任意）</li>
+          <li>自動ログイン後、「端末」画面から個人メールを登録（任意）</li>
           <li>個人端末では、そのメールに届くコードでログイン</li>
         </ol>
       </section>

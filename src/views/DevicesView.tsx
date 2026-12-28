@@ -18,6 +18,7 @@ interface Props {
   onResetLearning: () => void;
   onLogout: () => void;
   onLogin: () => void;
+  onOpenEmailRegister: () => void;
 }
 
 interface Claim {
@@ -28,18 +29,12 @@ interface Claim {
   emailMasked: string;
 }
 
-export function DevicesView({ user, account, onAccountChange, onUserPatch, onDeleted, data, online, onClearLocal, onExportBackup, onImportBackup, onResetLearning, onLogout, onLogin }: Props) {
+export function DevicesView({ user, account, onAccountChange, onUserPatch, onDeleted, data, online, onClearLocal, onExportBackup, onImportBackup, onResetLearning, onLogout, onLogin, onOpenEmailRegister }: Props) {
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const backupInput = useRef<HTMLInputElement | null>(null);
-
-  // 個人メールの登録（10.2 / A5）
-  const [email, setEmail] = useState("");
-  const [email2, setEmail2] = useState("");
-  const [mailBusy, setMailBusy] = useState(false);
-  const [mailNotice, setMailNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   // 仮アカウントの確認（10.3 / A6）
   const [claims, setClaims] = useState<Claim[] | null>(null);
@@ -63,36 +58,6 @@ export function DevicesView({ user, account, onAccountChange, onUserPatch, onDel
       setDevices((ds) => ds.filter((d) => d.id !== id));
     } catch (e) {
       setErr((e as Error).message);
-    }
-  }
-
-  async function registerEmail() {
-    setErr(null);
-    setMsg(null);
-    setMailNotice(null);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setMailNotice({ kind: "err", text: "メールアドレスの形が正しくありません。" });
-      return;
-    }
-    if (email !== email2) {
-      setMailNotice({ kind: "err", text: "メールアドレスが一致しません。" });
-      return;
-    }
-    setMailBusy(true);
-    try {
-      await api.linkRegister(email, email2);
-      setMailNotice({
-        kind: "ok",
-        text: "個人メールを登録しました。Chromebookからコードは送信していません。自宅の端末でこのメールからログインすると、確認コードが届きます。",
-      });
-      setMsg("個人メールを登録しました。Chromebookからコードは送信していません。自宅の端末でこのメールからログインすると、確認コードが届きます。");
-      setEmail("");
-      setEmail2("");
-    } catch (e) {
-      setMailNotice({ kind: "err", text: (e as Error).message });
-      setErr((e as Error).message);
-    } finally {
-      setMailBusy(false);
     }
   }
 
@@ -342,34 +307,11 @@ export function DevicesView({ user, account, onAccountChange, onUserPatch, onDel
             <span className="tiny muted">個人メールの登録</span>
           </div>
           <p className="small muted" style={{ marginTop: 10 }}>
-            自宅の端末では、ここで登録した個人メールに届く6桁のコードでログインします。学校でメールを受け取る必要はありません。
+            自宅の端末では、登録した個人メールに届く6桁のコードでログインします。登録は専用の画面で行います。
           </p>
-          <div className="form-row" style={{ marginTop: 12 }}>
-            <label className="grow">
-              <span className="label">個人メール</span>
-              <input className="input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
-            </label>
-            <label className="grow">
-              <span className="label">個人メール（確認）</span>
-              <input className="input" type="email" value={email2} onChange={(e) => setEmail2(e.target.value)} />
-            </label>
-          </div>
-          <button id="link-email" className="btn" style={{ marginTop: 12 }} onClick={() => void registerEmail()} disabled={mailBusy}>
-            {mailBusy ? "登録中…" : "個人メールを登録する"}
+          <button className="btn" style={{ marginTop: 12 }} onClick={onOpenEmailRegister}>
+            個人メールの登録画面へ
           </button>
-          {mailNotice && (
-            <div
-              className="notice"
-              role="status"
-              style={{
-                marginTop: 12,
-                borderColor: mailNotice.kind === "err" ? "var(--shu)" : undefined,
-                background: mailNotice.kind === "err" ? "var(--shu-soft)" : "var(--matcha-soft, #eef5f0)",
-              }}
-            >
-              {mailNotice.text}
-            </div>
-          )}
         </div>
       )}
 

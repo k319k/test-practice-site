@@ -9,6 +9,7 @@ export type RouteName =
   | "result"
   | "progress"
   | "devices"
+  | "email"
   | "login"
   | "teacher"
   | "ranking"
@@ -26,6 +27,7 @@ const PATHS: Record<RouteName, string> = {
   result: "/result",
   progress: "/progress",
   devices: "/devices",
+  email: "/email",
   login: "/login",
   teacher: "/teacher",
   ranking: "/ranking",
@@ -39,6 +41,7 @@ const TITLES: Record<RouteName, string | null> = {
   result: "結果",
   progress: "記録",
   devices: "この端末の記録",
+  email: "個人メールの登録",
   login: "ログイン",
   teacher: "教員",
   ranking: "ランキング",
@@ -66,6 +69,8 @@ export function parsePath(pathname: string, search = ""): Route {
       return { name: "progress" };
     case "/devices":
       return { name: "devices" };
+    case "/email":
+      return { name: "email" };
     case "/login":
       return { name: "login" };
     case "/teacher":

@@ -28,6 +28,7 @@ import { QuizView } from "./views/QuizView";
 import { ResultView } from "./views/ResultView";
 import { ProgressView } from "./views/ProgressView";
 import { DevicesView } from "./views/DevicesView";
+import { PersonalEmailView } from "./views/PersonalEmailView";
 import { LoginView } from "./views/LoginView";
 import { TeacherView } from "./views/TeacherView";
 import { ConsentView } from "./views/ConsentView";
@@ -1175,6 +1176,15 @@ export function App() {
             onImportBackup={importData}
             onResetLearning={resetLearning}
             onLogout={() => void logout()}
+            onLogin={() => navigate({ name: "login" })}
+            onOpenEmailRegister={() => navigate({ name: "email" })}
+          />
+        )}
+
+        {route.name === "email" && (
+          <PersonalEmailView
+            user={me}
+            onBack={() => navigate({ name: "devices" })}
             onLogin={() => navigate({ name: "login" })}
           />
         )}
