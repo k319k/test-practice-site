@@ -220,43 +220,65 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
   }
 
   return (
-    <div className="page">
+    <div className="page teacher-page">
       <div className="kicker">教員・管理者</div>
       <h1>クラスの状況</h1>
-      <p className="lede">個人の記録の閲覧は監査ログに残ります。ランキングや評価には使いません。</p>
+      <p className="lede">個人の記録の閲覧は監査ログに残ります。ランキングや評価には使いません。下のメニューから各項目へ移動できます。</p>
       <nav className="staff-db-nav" aria-label="教員向け管理メニュー">
-        <button className="btn ghost small" onClick={() => document.getElementById("question-admin")?.scrollIntoView({ behavior: "smooth" })}>問題データ</button>
-        <button className="btn ghost small" onClick={() => document.getElementById("exam-admin")?.scrollIntoView({ behavior: "smooth" })}>共有試験日程</button>
-        <button className="btn ghost small" onClick={() => document.getElementById("notice-admin")?.scrollIntoView({ behavior: "smooth" })}>お知らせ</button>
+        {[
+          { id: "class-overview", label: "クラスの状況" },
+          { id: "daily-activity", label: "日別の学習状況" },
+          { id: "question-admin", label: "問題データ" },
+          { id: "exam-admin", label: "共有試験日程" },
+          { id: "weak-items", label: "よく間違える項目" },
+          { id: "book-import", label: "教材を取り込む" },
+          { id: "audit-log", label: "閲覧の記録" },
+          { id: "notice-admin", label: "お知らせ" },
+          ...(role === "admin" ? [{ id: "research-export", label: "研究用データ" }] : []),
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => document.getElementById(item.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+          >
+            {item.label}
+          </button>
+        ))}
       </nav>
       {live && rows.length === 0 && <div className="notice" style={{ marginTop: 16 }}>集計できるクラスがまだありません（仮アカウントは数えません）。</div>}
 
-      <div className="panel" style={{ marginTop: 22 }}>
-        <table className="wrong-table">
-          <thead>
-            <tr>
-              <th>クラス</th>
-              <th>人数</th>
-              <th>今週 学習した人</th>
-              <th>今週 使っていない人</th>
-              <th>今週の解答数</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={`${r.grade}-${r.klass}`}>
-                <td style={{ fontWeight: 600 }}>{r.klass}</td>
-                <td className="num">{r.students}</td>
-                <td className="num">{r.activeWeek}</td>
-                <td className="num">{r.inactiveWeek}</td>
-                <td className="num">{r.answersWeek}</td>
+      <div className="panel" id="class-overview" style={{ marginTop: 22 }}>
+        <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
+          <h3>クラス別の学習状況</h3>
+          <span className="tiny muted">今週</span>
+        </div>
+        <div className="table-scroll">
+          <table className="wrong-table">
+            <thead>
+              <tr>
+                <th>クラス</th>
+                <th>人数</th>
+                <th>今週 学習した人</th>
+                <th>今週 使っていない人</th>
+                <th>今週の解答数</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={`${r.grade}-${r.klass}`}>
+                  <td style={{ fontWeight: 600 }}>{r.klass}</td>
+                  <td className="num">{r.students}</td>
+                  <td className="num">{r.activeWeek}</td>
+                  <td className="num">{r.inactiveWeek}</td>
+                  <td className="num">{r.answersWeek}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      <div className="panel" style={{ marginTop: 18 }}>
+      <div className="panel" id="daily-activity" style={{ marginTop: 18 }}>
         <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
           <h3>日別の学習状況</h3>
           <span className="tiny muted">個人記録の閲覧は監査ログに残ります</span>
@@ -302,7 +324,7 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
             {dailyResult.students.length === 0 ? (
               <p className="small muted">該当する在籍中の生徒はいません。</p>
             ) : (
-              <div style={{ overflowX: "auto" }}>
+              <div className="table-scroll">
                 <table className="wrong-table">
                   <thead>
                     <tr>
@@ -355,7 +377,7 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
 
       <SharedExamAdmin />
 
-      <div className="panel" style={{ marginTop: 18 }} id="book-import">
+      <div className="panel" style={{ marginTop: 18 }} id="weak-items">
         <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
           <h3>よく間違える項目</h3>
           <span className="tiny muted">初回の誤答が多い順・5回以上出題されたもの（個人は含みません）</span>
@@ -385,7 +407,7 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
         })}
       </div>
 
-      <div className="panel" style={{ marginTop: 18 }}>
+      <div className="panel" style={{ marginTop: 18 }} id="book-import">
         <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
           <h3>教材を取り込む</h3>
           <span className="tiny muted">確認してから保存</span>
@@ -444,7 +466,7 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
         {summary && <ResultBlock summary={summary} committed={committed} />}
       </div>
 
-      <div className="panel" style={{ marginTop: 18 }}>
+      <div className="panel" style={{ marginTop: 18 }} id="audit-log">
         <div className="rule-head" style={{ borderBottomWidth: 1, borderColor: "var(--rule)" }}>
           <h3>閲覧の記録（監査ログ）</h3>
           <span className="tiny muted">直近100件</span>
@@ -455,6 +477,7 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
         {auditErr && <div className="notice" style={{ marginTop: 10 }}>{auditErr}</div>}
         {audit.length === 0 && !auditErr && <p className="small muted" style={{ marginTop: 10 }}>記録はまだありません。</p>}
         {audit.length > 0 && (
+          <div className="table-scroll">
           <table className="wrong-table" style={{ marginTop: 10 }}>
             <thead>
               <tr>
@@ -475,6 +498,7 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
 

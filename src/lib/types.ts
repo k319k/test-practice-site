@@ -204,7 +204,7 @@ export interface StudySettings {
   qSize: number;
   /** 答えの大きさ 0〜4 */
   aSize: number;
-  /** 手書きの置き方。overlay=カードの下、left/right=広い画面で横に並べる */
+  /** 手書きの置き方。overlay=真ん中（カードの下）、left/right=広い画面で左右に並べる */
   canvasPosition: "auto" | "overlay" | "left" | "right";
 }
 

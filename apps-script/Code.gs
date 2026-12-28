@@ -103,28 +103,23 @@ function call(path, request) {
   };
 }
 
+var DEFAULT_APP_URL = "https://inkstudy.app/";
+
 function getAppUrl() {
   var configuredUrl = PropertiesService.getScriptProperties().getProperty("APP_URL");
-  if (!configuredUrl) {
-    throw new Error("スクリプトプロパティ APP_URL にサイトのHTTPS URLを設定してください");
-  }
   // Apps Script の V8 には Web API の URL が無いため、文字列で検証する。
   // コピペで付いた引用符・空白（全角・改行・ゼロ幅）・大文字の HTTPS・
-  // スキーム省略（inkstudy.app）も受け入れる。
-  var text = String(configuredUrl)
+  // スキーム省略（inkstudy.app）も受け入れる。未設定・不正な値は本番URLを使う。
+  var text = String(configuredUrl || "")
     .replace(/[\u200B-\u200D\uFEFF]/g, "")
     .replace(/^[\s\u3000"']+|[\s\u3000"']+$/g, "");
-  if (!/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(text)) text = "https://" + text;
+  if (text && !/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(text)) text = "https://" + text;
   var match = text.match(
     /^https:\/\/(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*)(?::(\d{1,5}))?\/?$/i
   );
-  if (!match) {
-    throw new Error("スクリプトプロパティ APP_URL のURLが正しくありません（https://inkstudy.app のように設定してください）");
-  }
+  if (!match) return DEFAULT_APP_URL;
   var port = match[2];
-  if (port && (Number(port) < 1 || Number(port) > 65535)) {
-    throw new Error("スクリプトプロパティ APP_URL のURLが正しくありません（例: https://inkstudy.app）");
-  }
+  if (port && (Number(port) < 1 || Number(port) > 65535)) return DEFAULT_APP_URL;
   var origin = "https://" + match[1].toLowerCase() + (port ? ":" + port : "");
   return origin + "/";
 }

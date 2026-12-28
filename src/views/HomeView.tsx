@@ -88,6 +88,21 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
       {/* 参照のホームと同じ並び。案内 → 開始 → 統計2枚 → 教科タイル。
           見出しはヘッダーの「テスト等練習サイト」1つだけ（h1 を重ねない）。
           PC では案内と開始を全幅の帯にし、下を2列（左=統計と教科、右=28日と苦手）にする */}
+      {notices.length > 0 && (
+        <div className="home-notice">
+          <div className="notice notice-announce" role="region" aria-label="お知らせ">
+            <div className="notice-line">
+              <span className="notice-text">
+                お知らせ{notices.some((notice) => notice.read !== true) && (
+                  <span className="notice-more-count">（未読{notices.filter((notice) => notice.read !== true).length}件）</span>
+                )}
+              </span>
+              <button className="btn-link small notice-more" onClick={onOpenNotices}>一覧を開く</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {!online && (
         <div className="notice" style={{ marginTop: 0 }}>
           オフラインです。解答はこの端末に保存され、つながったときにまとめて送信します。
@@ -167,21 +182,6 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
               </div>
             </div>
           </div>
-        </div>
-
-        <div className="home-notice">
-          {notices.length > 0 && (
-            <div className="notice notice-announce" role="region" aria-label="お知らせ">
-              <div className="notice-line">
-                <span className="notice-text">
-                  お知らせ{notices.some((notice) => notice.read !== true) && (
-                    <span className="notice-more-count">（未読{notices.filter((notice) => notice.read !== true).length}件）</span>
-                  )}
-                </span>
-                <button className="btn-link small notice-more" onClick={onOpenNotices}>一覧を開く</button>
-              </div>
-            </div>
-          )}
         </div>
 
         <ExamCalendar user={user} online={online} onLogin={() => onNavigate({ name: "login" })} />

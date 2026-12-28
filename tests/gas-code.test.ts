@@ -66,13 +66,13 @@ describe("GAS Code.gs（V8 に URL が無い環境）", () => {
     const { sandbox: s5 } = loadGas({ APP_URL: "\u3000inkstudy.app\u200b " }, () => ({ code: 200, body: "" }));
     expect(call(s5, "getAppUrl")).toBe("https://inkstudy.app/");
     const { sandbox: s6 } = loadGas({ APP_URL: "https://inkstudy.app/some/path" }, () => ({ code: 200, body: "" }));
-    expect(() => call(s6, "getAppUrl")).toThrow(/https:\/\/inkstudy\.app/);
+    expect(call(s6, "getAppUrl")).toBe("https://inkstudy.app/");
   });
 
-  it("不正な APP_URL は理由のあるエラーで拒否する", () => {
-    for (const value of ["http://inkstudy.app/", "https://inkstudy.app/sub/", "https://inkstudy.app/?a=1", "https://inkstudy.app/#x", "https://u:p@inkstudy.app/", "not a url"]) {
-      const { sandbox } = loadGas({ APP_URL: value }, () => ({ code: 200, body: "" }));
-      expect(() => call(sandbox, "getAppUrl"), value).toThrow("APP_URL");
+  it("未設定・不正な APP_URL は本番URLにフォールバックする", () => {
+    for (const value of [undefined, "", "http://inkstudy.app/", "https://inkstudy.app/sub/", "https://inkstudy.app/?a=1", "https://inkstudy.app/#x", "https://u:p@inkstudy.app/", "not a url"]) {
+      const { sandbox } = loadGas(value === undefined ? {} : { APP_URL: value }, () => ({ code: 200, body: "" }));
+      expect(call(sandbox, "getAppUrl"), String(value)).toBe("https://inkstudy.app/");
     }
   });
 

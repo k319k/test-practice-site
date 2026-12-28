@@ -22,8 +22,17 @@ interface Props {
 }
 
 const SPEECH_RATES = [0.6, 0.8, 1.0];
-const Q_SIZES = [16, 18, 20, 24, 28];
-const A_SIZES = [20, 24, 30, 36, 48];
+const Q_SIZES = [18, 22, 26, 32, 40];
+const A_SIZES = [22, 28, 34, 42, 52];
+
+/** 文字サイズは画面幅に合わせて伸びる clamp。固定値にしない（PCでも読みやすく） */
+function responsiveFont(base: number, scale: number): string {
+  const min = Math.round(base * 0.85);
+  const vw = (base * 0.06).toFixed(2);
+  const add = Math.round(base * 0.48);
+  const max = Math.round(base * 1.6);
+  return `calc(clamp(${min}px, ${vw}vw + ${add}px, ${max}px) * ${scale})`;
+}
 
 /** 音声認識（Chrome/Edge は webkit 接頭辞）。無い環境では null */
 type RecognitionLike = {
@@ -388,6 +397,8 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
       });
 
   const promptParts = splitPrompt(problem.prompt);
+  const promptFont = responsiveFont(Q_SIZES[settings.qSize] ?? 26, settings.scale);
+  const answerFont = responsiveFont(A_SIZES[settings.aSize] ?? 34, settings.scale);
   // 数学は計算用の手書きメモを出せる（6.4）。置き方が「自動」のとき、広い画面では右に並べる
   const isMath = problem.seed !== undefined;
   const showScratch = isMath && settings.showCanvas;
@@ -438,10 +449,6 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
     <div className={`page quiz-shell ${phase.kind === "feedback" ? "has-feedback" : ""}`}>
       {/* 出題中に出すのは進捗・問題・答える場所の3つだけ（DESIGN.md §6） */}
       <div className="quiz-top">
-        <button className="quiz-back" onClick={onSuspend} aria-label="中断してホームへ戻る">
-          <span aria-hidden>←</span>
-          <span>中断</span>
-        </button>
         <div className="quiz-top-main">
           <div className="quiz-meta">
             <span className="quiz-dir">
@@ -498,7 +505,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
         <h2
           className="prompt"
           aria-live="polite"
-          style={{ fontSize: `calc(min(${Q_SIZES[settings.qSize] ?? 20}px, 7.5vw) * ${settings.scale})` }}
+          style={{ fontSize: promptFont }}
         >
           {problem.mode === "writing" ? (
             <>
@@ -514,7 +521,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
         {problem.mode === "writing" && (
           <div className={`answer-slot${revealed || phase.kind === "feedback" ? " is-open" : ""}`}>
             {revealed || phase.kind === "feedback" ? (
-              <div className="answer-reveal" style={{ fontSize: `calc(min(${A_SIZES[settings.aSize] ?? 30}px, 10vw) * ${settings.scale})` }}>
+              <div className="answer-reveal" style={{ fontSize: answerFont }}>
                 {problem.answer}
                 {problem.item.reading && problem.item.reading !== problem.answer ? `（${problem.item.reading}）` : ""}
                 {settings.speakButton && (
@@ -618,7 +625,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
             {problem.mode !== "writing" && (problem.mode !== "choice" || !phase.correct) && (
               <div className="verdict-row">
                 <span className="vlabel">正解</span>
-                <span className="ans" style={{ fontSize: `calc(min(${A_SIZES[settings.aSize] ?? 30}px, 10vw) * ${settings.scale})` }}>{problem.answer}</span>
+                <span className="ans" style={{ fontSize: answerFont }}>{problem.answer}</span>
                 {settings.speakButton && (
                   <button className="speak-btn" onClick={() => speak(problem.answer)} aria-label="答えを読み上げる">
                     <IconVolume size={18} />

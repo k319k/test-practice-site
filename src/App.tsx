@@ -1463,9 +1463,9 @@ export function App() {
                     {(
                       [
                         { id: "auto" as const, label: "自動" },
-                        { id: "overlay" as const, label: "カードの下" },
-                        { id: "left" as const, label: "左パネル" },
-                        { id: "right" as const, label: "右パネル" },
+                        { id: "left" as const, label: "左" },
+                        { id: "overlay" as const, label: "真ん中" },
+                        { id: "right" as const, label: "右" },
                       ]
                     ).map((c) => (
                       <button key={c.id} aria-pressed={data.settings.canvasPosition === c.id} onClick={() => updateSetting("canvasPosition", c.id)}>
@@ -1473,7 +1473,7 @@ export function App() {
                       </button>
                     ))}
                   </div>
-                  <span className="tiny muted">自動は、数学の計算メモを広い画面で右に並べます（漢字はカードの下）。左・右パネルは広い画面のときだけ横に並びます</span>
+                  <span className="tiny muted">自動は、数学の計算メモを広い画面で右に並べます（漢字は真ん中）。左・右は広い画面のときだけ横に並びます</span>
                 </div>
                 <div className="set-row col">
                   <span className="set-row-title">答えの文字サイズ</span>

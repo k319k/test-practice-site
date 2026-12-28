@@ -2384,3 +2384,94 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .home-page .subject-tile.tone-my, .home-page .book-subject-card.tone-my { background: var(--violet-pale); border-color: var(--violet-pale); }
 .home-page .subject-tile.tone-my .subject-mark, .home-page .subject-tile.tone-my .subject-label,
 .home-page .book-subject-card.tone-my .subject-mark, .home-page .book-subject-card.tone-my .subject-label { color: var(--violet-ink); }
+
+
+/* ── 第62回（2026-12-28）ホーム1列化・練習画面・サイドバー・教員画面 ── */
+/* お知らせを一番上へ。目標・連続学習・直近4週間・試験カレンダーは同じ1列に */
+.home-page > .home-notice { margin: 0 0 12px; }
+.home-page > .home-notice .notice-announce { margin: 0; }
+.home-page .home-top {
+  display: flex !important;
+  flex-direction: column !important;
+  flex-wrap: nowrap !important;
+  align-items: stretch !important;
+  gap: 12px !important;
+  width: 100%;
+  max-width: 600px;
+}
+.home-page .home-top > * {
+  flex: none !important;
+  width: 100% !important;
+  max-width: none !important;
+  order: 0 !important;
+}
+.home-page .home-top .home-stats {
+  display: grid !important;
+  grid-template-columns: 1fr !important;
+  grid-auto-rows: auto !important;
+  gap: 8px !important;
+  max-width: none !important;
+  margin: 0 !important;
+}
+.home-page .home-top .home-activity {
+  margin: 0 !important;
+  max-width: none !important;
+  align-self: stretch !important;
+}
+.home-page .home-top .exam-calendar { grid-area: auto !important; margin: 0 !important; }
+
+/* PC の練習画面: 文字を読みやすく。固定値ではなく画面幅で伸びる */
+@media (min-width: 900px) {
+  .quiz-shell .choice { font-size: 19px; min-height: 62px; }
+  .quiz-shell .choice .key { width: 30px; height: 30px; font-size: 13px; }
+  .quiz-shell .verdict-title { font-size: 17px; }
+  .quiz-shell .verdict .note { font-size: 14px; }
+  .quiz-shell .quiz-dir, .quiz-shell .quiz-count { font-size: 14px; }
+  .quiz-shell .typed-input { font-size: 22px; }
+  .quiz-shell .prompt-sentence { font-size: clamp(18px, 1.5vw, 22px); }
+  .quiz-shell .prompt-block { min-height: 200px; }
+}
+
+/* サイドバーの選択ボタンは動かさない。選んだ状態は色だけで示す */
+@media (min-width: 1024px) {
+  .sidenav-link,
+  .sidenav-link:hover,
+  .sidenav-link:active,
+  .sidenav-link[aria-current="page"] {
+    transform: none !important;
+    animation: none !important;
+    transition: background-color 0.12s ease, color 0.12s ease !important;
+  }
+  .sidenav-link .sidenav-ico,
+  .sidenav-link:hover .sidenav-ico,
+  .sidenav-link:active .sidenav-ico,
+  .sidenav-link[aria-current="page"] .sidenav-ico {
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* 教員・管理者画面: ページ内メニューを固定し、各節へ移動しやすく */
+.teacher-page .staff-db-nav {
+  position: sticky; top: 0; z-index: 18;
+  margin: 14px -8px 0; padding: 8px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+  flex-wrap: nowrap; overflow-x: auto;
+}
+.teacher-page .staff-db-nav button {
+  flex: none; min-height: 40px; padding: 0 14px;
+  border: 1px solid var(--rule); border-radius: 999px;
+  background: var(--card); color: var(--ink-soft);
+  font-size: 13px; font-weight: 700; white-space: nowrap;
+}
+.teacher-page .staff-db-nav button:hover { background: var(--paper-2); color: var(--ink); }
+.teacher-page [id] { scroll-margin-top: 72px; }
+.teacher-page .table-scroll { overflow-x: auto; }
+.teacher-page .table-scroll .wrong-table { min-width: 520px; }
+.teacher-page .panel .rule-head { margin-bottom: 4px; }
+.teacher-page .panel form > label.small { display: flex; flex-direction: column; gap: 4px; }
+@media (max-width: 560px) {
+  .teacher-page .staff-db-nav { margin-left: -16px; margin-right: -16px; padding-left: 16px; padding-right: 16px; }
+}
