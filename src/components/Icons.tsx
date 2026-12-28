@@ -128,3 +128,21 @@ export function IconMic({ size = 18, className = "" }: P) {
     </svg>
   );
 }
+
+export function IconArrowLeft({ size = 18, className = "" }: P) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M19 12H5" />
+      <path d="m12 19-7-7 7-7" />
+    </svg>
+  );
+}
+
+export function IconArrowRight({ size = 18, className = "" }: P) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M5 12h14" />
+      <path d="m12 5 7 7-7 7" />
+    </svg>
+  );
+}

@@ -1,3 +1,4 @@
+import { IconArrowLeft, IconArrowRight } from "../components/Icons";
 import { useMemo, useState } from "react";
 import { AppData, Book, Notice, Subject, UserInfo } from "../lib/types";
 import { bookCount, bookShortTitle, subjectLabel } from "../lib/books";
@@ -208,7 +209,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
             </span>
           </span>
           <span className="home-go" aria-hidden>
-            →
+            <IconArrowRight size={18} />
           </span>
         </button>
       </section>
@@ -256,7 +257,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
       <section className="book-shelf" aria-labelledby="shelf-head">
         {selectedSubject && (
           <button className="btn-link small shelf-back" onClick={() => setSelectedSubject(null)}>
-            ← 教科を選び直す
+            <IconArrowLeft size={14} /> 教科を選び直す
           </button>
         )}
         <div className="rule-head">

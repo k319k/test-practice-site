@@ -1,3 +1,4 @@
+import { DirLabel } from "../components/DirLabel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppData, StudySettings } from "../lib/types";
 import { IconMic, IconSettings, IconStar, IconVolume } from "../components/Icons";
@@ -453,7 +454,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
           <div className="quiz-meta">
             <span className="quiz-dir">
               {/* 320px では「読み → 書き」が「書／き」で折り返すため、矢印を省いた表記に切り替える */}
-              <span className="quiz-dir-full">{dirText}</span>
+              <span className="quiz-dir-full"><DirLabel text={dirText} /></span>
               <span className="quiz-dir-compact">{dirShort}</span>
               {problem.retry && <span className="chip retry">復習</span>}
             </span>

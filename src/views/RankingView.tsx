@@ -1,3 +1,4 @@
+import { IconArrowLeft } from "../components/Icons";
 import { useEffect, useState } from "react";
 import { AppData, DailyLog, UserInfo } from "../lib/types";
 import { api } from "../lib/api";
@@ -61,7 +62,7 @@ export function RankingView({ online, user, localDaily, onBack, onLogin }: Props
   return (
     <div className="page page-narrow ranking-page">
       <button className="page-back" onClick={onBack}>
-        <span aria-hidden>←</span> ホームへ
+        <IconArrowLeft size={16} /> ホームへ
       </button>
       <div className="kicker">ランキング</div>
       <h1>学習量ランキング</h1>

@@ -1,3 +1,5 @@
+import { IconArrowLeft } from "../components/Icons";
+import { DirLabel } from "../components/DirLabel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppData, Book, Direction } from "../lib/types";
 import { countWeak, getProgress, todayKey } from "../lib/store";
@@ -247,7 +249,7 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
       <div className="setup-layout">
         <div className="setup-main">
           <div className="setup-nav">
-            <button className="btn-link small" onClick={onBack}>← ホーム</button>
+            <button className="btn-link small" onClick={onBack}><IconArrowLeft size={14} /> ホーム</button>
             <button className="btn-link small" onClick={onOpenQuestionList}>問題リスト</button>
           </div>
           <div className="kicker" style={{ marginTop: 14 }}>セット設定</div>
@@ -441,8 +443,8 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
             <div className="field">
               <span className="label">出題の向き</span>
               <div className="seg" role="group" aria-label="出題の向き">
-                <button aria-pressed={dir === "fwd"} onClick={() => setDir("fwd")}>{dirLabel(book.subject, "fwd")}</button>
-                <button aria-pressed={dir === "rev"} onClick={() => setDir("rev")}>{dirLabel(book.subject, "rev")}</button>
+                <button aria-pressed={dir === "fwd"} onClick={() => setDir("fwd")}><DirLabel text={dirLabel(book.subject, "fwd")} /></button>
+                <button aria-pressed={dir === "rev"} onClick={() => setDir("rev")}><DirLabel text={dirLabel(book.subject, "rev")} /></button>
               </div>
             </div>
             )}
@@ -492,7 +494,7 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
               </div>
               <div>
                 <dt>向き</dt>
-                <dd>{dirLabel(book.subject, dir)}</dd>
+                <dd><DirLabel text={dirLabel(book.subject, dir)} /></dd>
               </div>
               <div>
                 <dt>解答</dt>

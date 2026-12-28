@@ -1,3 +1,4 @@
+import { IconArrowLeft, IconArrowRight } from "../components/Icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { api, ApiError } from "../lib/api";
@@ -223,9 +224,9 @@ export function ExamCalendar({
               {weekDays[0].month}/{weekDays[0].day}〜{weekDays[6].month}/{weekDays[6].day}
             </span>
             <span className="exam-week-nav">
-              <button type="button" aria-label="前の週" onClick={() => shiftWeek(-1)}>←</button>
+              <button type="button" aria-label="前の週" onClick={() => shiftWeek(-1)}><IconArrowLeft size={16} /></button>
               <button type="button" onClick={goToday}>今週</button>
-              <button type="button" aria-label="次の週" onClick={() => shiftWeek(1)}>→</button>
+              <button type="button" aria-label="次の週" onClick={() => shiftWeek(1)}><IconArrowRight size={16} /></button>
             </span>
           </div>
           <div className="exam-week-vlist" role="group" aria-label="試験日カレンダー（週表示）">
@@ -270,9 +271,9 @@ export function ExamCalendar({
           <details className="exam-details">
             <summary>月表示・日程を追加</summary>
             <div className="exam-calendar-toolbar">
-              <button className="btn ghost small" aria-label="前の月" onClick={() => shiftMonth(-1)}>←</button>
+              <button className="btn ghost small" aria-label="前の月" onClick={() => shiftMonth(-1)}><IconArrowLeft size={16} /></button>
               <strong>{month.getFullYear()}年{month.getMonth() + 1}月</strong>
-              <button className="btn ghost small" aria-label="次の月" onClick={() => shiftMonth(1)}>→</button>
+              <button className="btn ghost small" aria-label="次の月" onClick={() => shiftMonth(1)}><IconArrowRight size={16} /></button>
             </div>
             <div className="exam-calendar-grid" role="grid" aria-label="試験日カレンダー（月表示）">
               {["日", "月", "火", "水", "木", "金", "土"].map((weekday) => (

@@ -2596,3 +2596,12 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   }
   .home-page .home-top > .home-stats { display: grid !important; }
 }
+
+
+/* ── 第66回（2026-12-28）矢印は文字ではなくアイコン ── */
+.dir-label, .dir-label-part { display: inline-flex; align-items: center; gap: 4px; }
+.dir-arrow { flex: none; color: var(--ink-faint); }
+.btn-link.shelf-back, .setup-nav .btn-link, .page-back { display: inline-flex; align-items: center; gap: 4px; }
+.page-back svg, .btn-link svg { flex: none; }
+.home-go svg { display: block; }
+.exam-week-nav button { display: inline-flex; align-items: center; justify-content: center; }
