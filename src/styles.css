@@ -2542,3 +2542,36 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .radio-card[aria-checked="true"] .radio-dot::after {
   content: ""; position: absolute; inset: 4px; border-radius: 999px; background: var(--blue);
 }
+
+/* ── 第64回（2026-12-28）ホーム上段を横並びに ── */
+/* 狭い画面は縦積みのまま。900px以上は横並び、1200px以上は
+   今日の目標・連続学習・直近4週間・試験カレンダーの4列を1行に並べる */
+@media (min-width: 900px) {
+  .home-page .home-top {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 12px !important;
+    max-width: none;
+  }
+  .home-page .home-top > .home-stats {
+    grid-column: 1 / -1;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    grid-auto-rows: 1fr !important;
+    gap: 8px !important;
+  }
+  .home-page .home-top > .home-activity,
+  .home-page .home-top > .exam-calendar {
+    width: auto !important;
+    margin: 0 !important;
+  }
+}
+@media (min-width: 1200px) {
+  .home-page .home-top {
+    grid-template-columns:
+      minmax(150px, 0.85fr) minmax(150px, 0.85fr)
+      minmax(320px, 1.7fr) minmax(280px, 1.5fr);
+  }
+  .home-page .home-top > .home-stats { display: contents !important; }
+}
