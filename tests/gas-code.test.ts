@@ -61,6 +61,8 @@ describe("GAS Code.gs（V8 に URL が無い環境）", () => {
     expect(call(s2, "getAppUrl")).toBe("https://inkstudy.app/");
     const { sandbox: s3 } = loadGas({ APP_URL: "https://INKSTUDY.APP/" }, () => ({ code: 200, body: "" }));
     expect(call(s3, "getAppUrl")).toBe("https://inkstudy.app/");
+    const { sandbox: s4 } = loadGas({ APP_URL: ' "https://inkstudy.app/" ' }, () => ({ code: 200, body: "" }));
+    expect(call(s4, "getAppUrl")).toBe("https://inkstudy.app/");
   });
 
   it("不正な APP_URL は理由のあるエラーで拒否する", () => {

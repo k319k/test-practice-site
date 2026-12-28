@@ -302,21 +302,32 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
       if (!problem) return;
       const inInput = e.target instanceof HTMLInputElement;
       if (answered) {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          if (settings.keyboardSpeak) speak(problem.answer);
-          if (timerExpiredPending && quiz.timer) {
-            const nextCount = completedWork + 1;
-            setCompletedWork(nextCount);
-            const phase = nextCount % 4 === 0 ? "long-break" : "break";
-            setTimerPhase(phase);
-            const ms = (phase === "long-break" ? quiz.timer.longBreakMin : quiz.timer.breakMin) * 60_000;
-            timerEndRef.current = Date.now() + ms;
-            setTimerRemaining(ms);
-            setTimerExpiredPending(false);
-          }
-          onNext();
+        // 判定後は「次へ」をどのキーでも進める。修飾キー単体・Tab・ブラウザー
+        // ショートカット（Ctrl/Alt/Meta 併用）だけは邪魔しない。
+        const modifierOnly = ["Shift", "Control", "Alt", "Meta", "CapsLock", "Dead", "Unidentified"];
+        if (
+          e.key === "Tab" ||
+          modifierOnly.includes(e.key) ||
+          e.ctrlKey ||
+          e.metaKey ||
+          e.altKey ||
+          e.isComposing
+        ) {
+          return;
         }
+        e.preventDefault();
+        if (settings.keyboardSpeak) speak(problem.answer);
+        if (timerExpiredPending && quiz.timer) {
+          const nextCount = completedWork + 1;
+          setCompletedWork(nextCount);
+          const phase = nextCount % 4 === 0 ? "long-break" : "break";
+          setTimerPhase(phase);
+          const ms = (phase === "long-break" ? quiz.timer.longBreakMin : quiz.timer.breakMin) * 60_000;
+          timerEndRef.current = Date.now() + ms;
+          setTimerRemaining(ms);
+          setTimerExpiredPending(false);
+        }
+        onNext();
         return;
       }
       if (problem.mode === "writing" && !revealed && (e.key === "Enter" || e.key === " ")) {

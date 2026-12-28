@@ -109,13 +109,6 @@ export function ExamCalendar({
       count: eventsByDate.get(key) ?? 0,
     };
   });
-  const weekEvents = events
-    .filter((event) => event.date >= weekDays[0].key && event.date <= weekDays[6].key)
-    .sort((a, b) =>
-      a.date.localeCompare(b.date) ||
-      (a.visibility === b.visibility ? a.title.localeCompare(b.title, "ja") : a.visibility === "shared" ? -1 : 1),
-    );
-
   function goToday() {
     const now = new Date();
     const key = localDateKey(now);
@@ -235,37 +228,43 @@ export function ExamCalendar({
               <button type="button" aria-label="次の週" onClick={() => shiftWeek(1)}>→</button>
             </span>
           </div>
-          <div className="exam-week-strip" role="group" aria-label="試験日カレンダー（週表示）">
-            {weekDays.map((d) => (
-              <button
-                type="button"
-                key={d.key}
-                className={`exam-week-day${d.key === today ? " today" : ""}${d.count > 0 ? " has-events" : ""}`}
-                aria-label={`${d.key}${d.count > 0 ? `、日程${d.count}件` : ""}`}
-                aria-pressed={d.key === selectedDate}
-                onClick={() => {
-                  setSelectedDate(d.key);
-                  if (!editingId) setForm((current) => ({ ...current, date: d.key }));
-                }}
-              >
-                <span className="wd">{d.weekday}</span>
-                <span className="dn num">{d.day}</span>
-                <span className={`dot${d.count > 0 ? " on" : ""}`} aria-hidden />
-              </button>
-            ))}
-          </div>
-
-          <div className="exam-week-list" aria-live="polite">
-            {weekEvents.length === 0 && (
-              <p className="tiny muted">{loading ? "日程を読み込み中…" : "この週の試験日程はありません。"}</p>
-            )}
-            {weekEvents.map((event) => (
-              <div className="exam-week-row" key={event.id}>
-                <span className="d">{Number(event.date.slice(5, 7))}/{Number(event.date.slice(8, 10))}</span>
-                {event.visibility === "shared" && <span className="b">共通</span>}
-                <span className="t">{event.title}</span>
-              </div>
-            ))}
+          <div className="exam-week-vlist" role="group" aria-label="試験日カレンダー（週表示）">
+            {weekDays.map((d) => {
+              const dayEvents = events
+                .filter((event) => event.date === d.key)
+                .sort((a, b) =>
+                  a.visibility === b.visibility ? a.title.localeCompare(b.title, "ja") : a.visibility === "shared" ? -1 : 1,
+                );
+              return (
+                <div className={`exam-vrow${d.key === today ? " today" : ""}${d.key === selectedDate ? " selected" : ""}`} key={d.key}>
+                  <button
+                    type="button"
+                    className={`exam-vdate${d.count > 0 ? " has-events" : ""}`}
+                    aria-label={`${d.key}${d.count > 0 ? `、日程${d.count}件` : ""}`}
+                    aria-pressed={d.key === selectedDate}
+                    onClick={() => {
+                      setSelectedDate(d.key);
+                      if (!editingId) setForm((current) => ({ ...current, date: d.key }));
+                    }}
+                  >
+                    <span className="wd">{d.weekday}</span>
+                    <span className="dn num">{d.month}/{d.day}</span>
+                  </button>
+                  <span className="exam-vevents">
+                    {dayEvents.length === 0 ? (
+                      <span className="exam-vnone" aria-hidden>—</span>
+                    ) : (
+                      dayEvents.map((event) => (
+                        <span className="exam-vevent" key={event.id}>
+                          {event.visibility === "shared" && <span className="b">共通</span>}
+                          <span className="t">{event.title}</span>
+                        </span>
+                      ))
+                    )}
+                  </span>
+                </div>
+              );
+            })}
           </div>
 
           <details className="exam-details">

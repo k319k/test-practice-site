@@ -238,7 +238,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
               return (
                 <button
                   key={s.id}
-                  className="subject-tile"
+                  className={`subject-tile tone-${s.tone}`}
                   disabled={locked}
                   onClick={() => (s.id === "my" ? onNavigate({ name: "mytests" }) : target && onOpenBook(target.id))}
                 >
@@ -306,7 +306,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
                 : s.id === "my" ? "作成したテスト" : "教材がありません";
               return (
                 <button
-                  className="book-subject-card"
+                  className={`book-subject-card tone-${s.tone}`}
                   key={s.id}
                   disabled={disabled}
                   onClick={() => setSelectedSubject(s.id)}

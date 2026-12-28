@@ -109,16 +109,17 @@ function getAppUrl() {
     throw new Error("スクリプトプロパティ APP_URL にサイトのHTTPS URLを設定してください");
   }
   // Apps Script の V8 には Web API の URL が無いため、文字列で検証する。
-  var text = String(configuredUrl).trim();
+  // コピペで付いた前後の引用符・大文字の HTTPS も受け入れる。
+  var text = String(configuredUrl).trim().replace(/^["']|["']$/g, "").trim();
   var match = text.match(
-    /^https:\/\/(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*)(?::(\d{1,5}))?\/?$/
+    /^https:\/\/(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*)(?::(\d{1,5}))?\/?$/i
   );
   if (!match) {
-    throw new Error("スクリプトプロパティ APP_URL のURLが正しくありません");
+    throw new Error("スクリプトプロパティ APP_URL のURLが正しくありません（例: https://inkstudy.app）");
   }
   var port = match[2];
   if (port && (Number(port) < 1 || Number(port) > 65535)) {
-    throw new Error("スクリプトプロパティ APP_URL のURLが正しくありません");
+    throw new Error("スクリプトプロパティ APP_URL のURLが正しくありません（例: https://inkstudy.app）");
   }
   var origin = "https://" + match[1].toLowerCase() + (port ? ":" + port : "");
   return origin + "/";
