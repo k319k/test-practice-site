@@ -168,3 +168,22 @@ describe("GAS Code.gs（V8 に URL が無い環境）", () => {
     expect(fetches[1].options.headers?.["X-CSRF"]).toBe("csrf456");
   });
 });
+
+describe("Apps Script マニフェスト", () => {
+  const manifest = JSON.parse(readFileSync(resolve(process.cwd(), "apps-script/appsscript.json"), "utf8")) as {
+    runtimeVersion?: string;
+    webapp?: { executeAs?: string; access?: string };
+    oauthScopes?: string[];
+  };
+
+  it("IDトークン取得に必要な openid と email、外部通信のスコープを明示する", () => {
+    expect(manifest.oauthScopes).toContain("openid");
+    expect(manifest.oauthScopes).toContain("https://www.googleapis.com/auth/userinfo.email");
+    expect(manifest.oauthScopes).toContain("https://www.googleapis.com/auth/script.external_request");
+  });
+
+  it("アクセスしているユーザーとして実行し、ドメイン内に限定する", () => {
+    expect(manifest.runtimeVersion).toBe("V8");
+    expect(manifest.webapp).toEqual({ executeAs: "USER_ACCESSING", access: "DOMAIN" });
+  });
+});

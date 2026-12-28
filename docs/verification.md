@@ -1749,3 +1749,22 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - `npm test` 18ファイル207件 PASS、`npm run typecheck` 0エラー。
 - 本物の GAS（k319 アカウントの検証用プロジェクト、`APP_URL=https://inkstudy.app/`）に修正版 `Code.gs` と `Index.html` を push して開き、タイトル「テスト等練習サイト」、ホーム画面（漢字・英単語・数学の教科タイル、試験カレンダー、今日の目標）が表示され、`Minified React error #299` が出ないことを確認した。
 - 学校アカウントでのログイン・画面確認は未検証。友達の GAS プロジェクトには `apps-script/Code.gs` の差し替えと再デプロイが必要（Worker のデプロイは不要）。
+
+## 56回目: GAS で学校アカウントの IDトークンが取れない原因（openid スコープ）（2026-12-28）
+
+### 1. 原因
+
+- 学校アカウントの GAS で画面は開いたが、ログイン時に「学校アカウントのIDトークンを取得できませんでした」と表示された。`apps-script/Code.gs` の `call()` で `ScriptApp.getIdentityToken()` が空を返したときの例外。
+- Google の公式リファレンスで `ScriptApp.getIdentityToken()` は「`openid` スコープが付与されているときだけ IDトークンを返す。このスコープは既定では含まれず、マニフェストファイルに明示的に追加する必要がある」と確認した。
+- リポジトリに `appsscript.json` が無く、GAS プロジェクトの既定スコープのままだったため `openid` が付与されていなかった。
+
+### 2. 修正
+
+- `apps-script/appsscript.json` を追加。`oauthScopes` に `openid`・`https://www.googleapis.com/auth/userinfo.email`・`https://www.googleapis.com/auth/script.external_request` を明示し、`webapp` は `executeAs: USER_ACCESSING`、`access: DOMAIN`、`runtimeVersion: V8` とした。
+- `tests/gas-code.test.ts` にマニフェストの必須スコープと webapp 設定を確認するテストを2件追加。
+- `docs/implementation-gas.md` の GAS プロジェクト準備手順に、マニフェストの貼り付けと再デプロイ・承認の手順を追記。
+
+### 3. 検証
+
+- `npm test -- tests/gas-code.test.ts` 9件 PASS。
+- 未検証: 学校アカウントの GAS にマニフェストを反映した後の実ログイン。GAS プロジェクトで `appsscript.json` を貼り替え、新しいバージョンとして再デプロイし、開いたユーザーが承認ダイアログで許可する必要がある（Worker のデプロイは不要）。

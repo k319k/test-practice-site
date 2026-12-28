@@ -28,9 +28,10 @@ Cloudflare Web Analytics の beacon など、APP_URL と違う配信元の資産
 1. Apps Script で新しいプロジェクトを作成します。
 2. このリポジトリの `apps-script/Code.gs` をスクリプトファイルとして、`apps-script/Index.html` を HTML ファイルとして追加します。HTML ファイル名は `Index` にします。
 3. **プロジェクトの設定 → スクリプト プロパティ**に `APP_URL` を追加し、CloudflareサイトのルートHTTPS URL（例：`https://inkstudy.app`）を設定します。パス・クエリ・フラグメントは指定しません。
-4. Apps Script の `UrlFetchApp` と `ScriptApp.getIdentityToken()` に必要な承認を行います。Google Workspaceの学校アカウントに限定して利用してください。
-5. ウェブアプリとしてデプロイします。実行ユーザーは「アクセスしているユーザー」、アクセスできるユーザーは学校の運用ポリシーに合う範囲に限定します。
-6. Chromebook では通常のCloudflare URLではなく、デプロイしたGASウェブアプリURLを開きます。
+4. プロジェクトの設定で「`appsscript.json` マニフェスト ファイルをエディタで表示する」を有効にし、`apps-script/appsscript.json` の内容を貼り付けます。`ScriptApp.getIdentityToken()` は `openid` スコープが無いと `null` を返すため、`oauthScopes` に `openid`・`userinfo.email`・`script.external_request` を明示します（`openid` は既定では付きません）。`webapp` は実行ユーザー「アクセスしているユーザー」、アクセス範囲「ドメイン内」です。
+5. Apps Script の `UrlFetchApp` と `ScriptApp.getIdentityToken()` に必要な承認を行います。Google Workspaceの学校アカウントに限定して利用してください。マニフェスト変更後は新しいバージョンとして再デプロイし、開いたユーザーが承認ダイアログで許可します。
+6. ウェブアプリとしてデプロイします。実行ユーザーは「アクセスしているユーザー」、アクセスできるユーザーは学校の運用ポリシーに合う範囲に限定します。
+7. Chromebook では通常のCloudflare URLではなく、デプロイしたGASウェブアプリURLを開きます。
 
 GASの公開範囲は学校のGoogle Workspace管理者のポリシーに従ってください。広く公開したり、信頼できないサイトを `APP_URL` に設定したりしないでください。GASを実行するユーザーごとにAPIセッションCookieが保存されるため、デプロイ時の実行ユーザー設定を変えないでください。
 
