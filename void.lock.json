@@ -2,6 +2,7 @@
   "version": 1,
   "source": {
     "name": "test-practice-site",
+    "account_id": "9367431e8f1545569dd82f6d09766750",
     "routes": [],
     "workers_dev": true,
     "preview_urls": true,

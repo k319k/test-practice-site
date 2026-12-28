@@ -95,6 +95,8 @@ export function App() {
   const books = useMemo<Book[]>(() => [...serverBooks, ...myTests.map(toBook)], [serverBooks, myTests]);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [noticePopupOpen, setNoticePopupOpen] = useState(false);
+  // ログインは画面遷移せず、いまの画面の上にダイアログを出す（/login の直リンクだけはルートで開く）
+  const [loginOpen, setLoginOpen] = useState(() => route.name === "login");
   const [bootstrapReady, setBootstrapReady] = useState(false);
   const [account, setAccount] = useState<AccountInfo | null>(null);
   // オフライン表示は「端末の回線」と「通信そのものが届かなかったか」の2つで決める。
@@ -111,7 +113,7 @@ export function App() {
   // 5問ごとの送信の合図（setState で flush の effect を回す）
   const [flushSignal, setFlushSignal] = useState(0);
   const answeredSinceFlush = useRef(0);
-  const [result, setResult] = useState<{ records: QuizState["records"]; bookTitle: string; size: number; bookId: string; itemIds?: string[]; choiceCount?: number } | null>(null);
+  const [result, setResult] = useState<{ records: QuizState["records"]; bookTitle: string; size: number; bookId: string; itemIds?: string[]; choiceCount?: number; endless?: boolean } | null>(null);
   // 画面テーマ。自動（端末の設定）／ダーク／ライトの3択。既定は自動。端末に保存し、切替は即反映
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   useEffect(() => {
@@ -386,6 +388,7 @@ export function App() {
       timer?: { workMin: number; breakMin: number; longBreakMin: number },
       deadlinePlan?: { deadline: string; remainingDays: number; quota: number },
       choiceCount?: number,
+      endless?: boolean,
     ) => {
       const book = books.find((b) => b.id === bookId);
       if (!book) return;
@@ -410,7 +413,7 @@ export function App() {
         },
         state: toEngineState(getProgress(data, book.id, String(it.no), dir), String(it.no)),
       }));
-      const session = new SetSession({ size, candidates, nowMs: now, typedEnabled, subject: book.subject, dir, hand: book.hand });
+      const session = new SetSession({ size, candidates, nowMs: now, typedEnabled, subject: book.subject, dir, hand: book.hand, endless });
       mutate((d) => {
         d.lastBookId = book.id;
         d.settings.dir = dir;
@@ -441,6 +444,7 @@ export function App() {
         dir,
         typedEnabled,
         choiceCount: resolvedChoiceCount,
+        endless: !!endless,
         itemIds: allowed ? [...allowed] : undefined,
         session,
         current: session.next(),
@@ -467,7 +471,7 @@ export function App() {
       item: { id: String(it.no), prompt: it.prompt, answer: it.answer, distractors: it.distractors, choices: it.choices, explanation: it.explanation, sentence: it.sentence, reading: it.reading ?? it.prompt, gen: it.gen },
       state: toEngineState(getProgress(data, book.id, String(it.no), s.dir), String(it.no)),
     }));
-    const session = new SetSession({ size: s.size, candidates, nowMs: Date.now(), typedEnabled: s.typedEnabled, subject: book.subject, dir: s.dir, hand: book.hand });
+    const session = new SetSession({ size: s.size, candidates, nowMs: Date.now(), typedEnabled: s.typedEnabled, subject: book.subject, dir: s.dir, hand: book.hand, endless: s.endless });
     session.restore({
       servedIds: s.servedIds,
       retries: s.retries,
@@ -489,6 +493,7 @@ export function App() {
       dir: s.dir,
       typedEnabled: s.typedEnabled,
       choiceCount: resolvedChoiceCount,
+      endless: s.endless,
       itemIds: s.itemIds,
       session,
       current,
@@ -611,7 +616,7 @@ export function App() {
   useEffect(() => {
     if (route.name !== "quiz" || !quiz) return;
     if (quiz.current === null && quiz.records.length > 0) {
-      setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id, itemIds: quiz.itemIds, choiceCount: quiz.choiceCount });
+      setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id, itemIds: quiz.itemIds, choiceCount: quiz.choiceCount, endless: quiz.endless });
       go({ name: "result" }, true);
       mutate((d) => (d.activeSession = null), true);
       answeredSinceFlush.current = 0;
@@ -641,6 +646,7 @@ export function App() {
               dir: quiz.dir,
               typedEnabled: quiz.typedEnabled,
               choiceCount: quiz.choiceCount,
+              endless: quiz.endless,
               timer: quiz.timer,
               savedAt: Date.now(),
               servedIds: snap.servedIds,
@@ -689,8 +695,18 @@ export function App() {
     go({ name: "home" }, true);
   }, [showToast, go]);
 
+  const closeLogin = useCallback(() => {
+    setLoginOpen(false);
+    if (route.name === "login") go({ name: "home" }, true);
+  }, [route.name, go]);
+
   const navigate = useCallback(
     (r: Route) => {
+      // ログインはページを移らず、その場でダイアログを開く
+      if (r.name === "login") {
+        setLoginOpen(true);
+        return;
+      }
       if (route.name === "quiz" && r.name !== "quiz") {
         if (!window.confirm("学習中です。中断して移動しますか？（ここまでの解答は保存されます）")) return;
         suspend();
@@ -963,58 +979,6 @@ export function App() {
 
   return (
     <div className={`app${route.name === "quiz" ? " app-quiz" : ""}${sidenavCollapsed ? " sidenav-collapsed" : ""}`}>
-      {/* ヘッダーは1段。タイトル・行き先・アカウント・設定を同じ行に置き、
-          2段目のタブ行を作らない（縦の余白を本文に返す）。スマホは下タブが行き先を持つ */}
-      <header className="topbar">
-        <div className="topbar-head">
-          <h1 className="app-title">テスト等練習サイト</h1>
-          <nav className="desknav" aria-label="主要メニュー">
-            {links.map((n) => (
-              <button
-                key={n.id}
-                className="desknav-link"
-                aria-current={route.name === n.id ? "page" : undefined}
-                onClick={() => navigate({ name: n.id })}
-              >
-                <span className="desknav-ico" aria-hidden>{n.icon}</span>
-                <span>{n.label}</span>
-              </button>
-            ))}
-          </nav>
-          <div className="topbar-end">
-            {data.queue.length > 0 && (
-              <span className="sync-pending" role="status" title="端末に保存済みです。つながると自動で送ります">
-                同期待ち {data.queue.length}件（自動保存済み）
-              </span>
-            )}
-            {me ? (
-              <button
-                className="topbar-user"
-                title="アカウントと端末"
-                onClick={() => navigate({ name: "devices" })}
-              >
-                {displayName(me)}
-                <span className="topbar-user-suffix"> さん</span>
-              </button>
-            ) : (
-              <button className="topbar-login" onClick={() => navigate({ name: "login" })}>
-                <IconUser size={18} />
-                <span>ログイン</span>
-              </button>
-            )}
-            <button
-              className="icon-btn"
-              aria-label="設定"
-              aria-current={settingsOpen ? "page" : undefined}
-              title="設定"
-              onClick={() => setSettingsOpen(true)}
-            >
-              <IconSettings />
-            </button>
-          </div>
-        </div>
-      </header>
-
       {/* PC（1024px 以上）はヘッダーを左のバーへ移す。タイトル・行き先・アカウント・設定を
           すべてバーの中に置き、ヘッダーはその幅では隠す（styles.css）。
           スマホの下タブ・タブレットのヘッダーと同じ配列を描く */}
@@ -1142,7 +1106,7 @@ export function App() {
               if (window.confirm("中断してホームへ戻りますか？（続きから再開できます）")) suspend();
             }}
             onFinish={() => {
-              setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id, itemIds: quiz.itemIds, choiceCount: quiz.choiceCount });
+              setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id, itemIds: quiz.itemIds, choiceCount: quiz.choiceCount, endless: quiz.endless });
               go({ name: "result" }, true);
               mutate((d) => (d.activeSession = null), true);
             }}
@@ -1160,7 +1124,7 @@ export function App() {
               const size = result.size;
               const book = books.find((b) => b.id === result.bookId);
               setQuiz(null);
-              if (book) startSet(book.id, size, data.settings.dir, data.settings.typedEnabled, result.itemIds, undefined, undefined, result.choiceCount);
+              if (book) startSet(book.id, size, data.settings.dir, data.settings.typedEnabled, result.itemIds, undefined, undefined, result.choiceCount, result.endless);
             }}
             onWeak={() => {
               setQuiz(null);
@@ -1231,15 +1195,15 @@ export function App() {
       </main>
 
       <Dialog
-        open={route.name === "login"}
+        open={loginOpen}
         onOpenChange={(open) => {
-          if (!open && route.name === "login") go({ name: "home" });
+          if (!open) closeLogin();
         }}
       >
         <DialogContent className="sheet-panel login-dialog" overlayClassName="sheet-backdrop" showCloseButton={false} aria-label="ログイン・登録">
           <div className="sheet-head">
             <DialogTitle className="text-base leading-[1.65] font-bold">ログイン・登録</DialogTitle>
-            <button className="icon-btn" aria-label="閉じる" onClick={() => go({ name: "home" })}>
+            <button className="icon-btn" aria-label="閉じる" onClick={closeLogin}>
               <IconX />
             </button>
           </div>
@@ -1248,9 +1212,9 @@ export function App() {
               onSuccess={(u) => {
                 setUser(u);
                 void boot();
-                go({ name: "home" }, true);
+                closeLogin();
               }}
-              onGuest={() => go({ name: "home" }, true)}
+              onGuest={closeLogin}
             />
           </div>
         </DialogContent>
@@ -1310,6 +1274,12 @@ export function App() {
             <span>{n.label}</span>
           </button>
         ))}
+        {!me && (
+          <button className="tab" onClick={() => setLoginOpen(true)}>
+            <IconUser size={18} />
+            <span>ログイン</span>
+          </button>
+        )}
         <button className="tab" aria-current={settingsOpen ? "page" : undefined} onClick={() => setSettingsOpen(true)}>
           <IconSettings />
           <span>設定</span>

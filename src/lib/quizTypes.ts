@@ -26,6 +26,8 @@ export interface QuizState {
   typedEnabled: boolean;
   /** 選択式の選択肢の数 */
   choiceCount: number;
+  /** 無限モード */
+  endless?: boolean;
   session: SetSession;
   current: ServedProblem | null;
   startedAt: number;

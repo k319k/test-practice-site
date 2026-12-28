@@ -98,49 +98,8 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
       {/* 体験中かどうかは開始ボタンの下の一文に畳む。バナーを重ねると
           トップの情報量が増えるため、別の帯は置かない */}
 
-      <section className="resume" aria-label={session ? "続きから" : "はじめる"}>
-        <button
-          className="btn block big home-start"
-          onClick={() => (session ? onResume() : lastBook && onOpenBook(lastBook.id))}
-          disabled={booting || (!session && !lastBook)}
-        >
-          <span className="home-start-text">
-            <span className="home-start-title">{session ? "続きから始める" : "続けて学習する"}</span>
-            <span className="home-start-sub">
-              {booting
-                ? "読み込み中…"
-                : session && lastBook
-                  ? `${bookShortTitle(lastBook)}　${answered}/${session.size}問まで進んでいます`
-                  : lastBook
-                    ? `${subjectLabel(lastBook.subject)}　${bookShortTitle(lastBook)}${user ? "" : "　・体験中"}`
-                    : "教材を読み込んでください"}
-              {!booting && !session && lastBook && !user && <span className="home-start-sample">（サンプル問題）</span>}
-            </span>
-          </span>
-          <span className="home-go" aria-hidden>
-            →
-          </span>
-        </button>
-      </section>
-
-      {notices.length > 0 && (
-        <div className="notice notice-announce" role="region" aria-label="お知らせ">
-          <div className="notice-line">
-            <span className="notice-text">
-              お知らせ{notices.some((notice) => notice.read !== true) && (
-                <span className="notice-more-count">（未読{notices.filter((notice) => notice.read !== true).length}件）</span>
-              )}
-            </span>
-            <button className="btn-link small notice-more" onClick={onOpenNotices}>一覧を開く</button>
-          </div>
-        </div>
-      )}
-
-      <ExamCalendar user={user} online={online} onLogin={() => onNavigate({ name: "login" })} />
-
-      {/* PC は「統計2枚＋学習の記録」を横に並べ、その下に教科と教材を全幅で置く。
-          2カラムのまま教科を左に詰めると、右半分と教科の下に大きな空白ができる */}
-      <div className="home-overview home-cols">
+      {/* 今日の目標・連続学習・直近4週間を「続きから始める」の上に置く */}
+      <div className="home-top">
         <div className="stat-pair home-stats">
           <div className="stat">
             <div className="k">今日の目標</div>
@@ -210,7 +169,49 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
           </div>
         </div>
 
-        <section className="home-subjects" aria-labelledby="subjects-head">
+      </div>
+
+      <section className="resume" aria-label={session ? "続きから" : "はじめる"}>
+        <button
+          className="btn block big home-start"
+          onClick={() => (session ? onResume() : lastBook && onOpenBook(lastBook.id))}
+          disabled={booting || (!session && !lastBook)}
+        >
+          <span className="home-start-text">
+            <span className="home-start-title">{session ? "続きから始める" : "続けて学習する"}</span>
+            <span className="home-start-sub">
+              {booting
+                ? "読み込み中…"
+                : session && lastBook
+                  ? `${bookShortTitle(lastBook)}　${session.endless ? `${answered}問まで進んでいます` : `${answered}/${session.size}問まで進んでいます`}`
+                  : lastBook
+                    ? `${subjectLabel(lastBook.subject)}　${bookShortTitle(lastBook)}${user ? "" : "　・体験中"}`
+                    : "教材を読み込んでください"}
+              {!booting && !session && lastBook && !user && <span className="home-start-sample">（サンプル問題）</span>}
+            </span>
+          </span>
+          <span className="home-go" aria-hidden>
+            →
+          </span>
+        </button>
+      </section>
+
+      {notices.length > 0 && (
+        <div className="notice notice-announce" role="region" aria-label="お知らせ">
+          <div className="notice-line">
+            <span className="notice-text">
+              お知らせ{notices.some((notice) => notice.read !== true) && (
+                <span className="notice-more-count">（未読{notices.filter((notice) => notice.read !== true).length}件）</span>
+              )}
+            </span>
+            <button className="btn-link small notice-more" onClick={onOpenNotices}>一覧を開く</button>
+          </div>
+        </div>
+      )}
+
+      <ExamCalendar user={user} online={online} onLogin={() => onNavigate({ name: "login" })} />
+
+      <section className="home-subjects" aria-labelledby="subjects-head">
           <div className="rule-head">
             <h2 id="subjects-head">教科から選ぶ</h2>
             <span className="tiny muted">タップで前回の続きから</span>
@@ -235,7 +236,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
               return (
                 <button
                   key={s.id}
-                  className={`subject-tile tone-${s.tone}`}
+                  className="subject-tile"
                   disabled={locked}
                   onClick={() => (s.id === "my" ? onNavigate({ name: "mytests" }) : target && onOpenBook(target.id))}
                 >
@@ -246,8 +247,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
               );
             })}
           </div>
-        </section>
-      </div>
+      </section>
 
       {/* 教材一覧は全幅に置く。右の細い列に積むと、PC では右だけが長く伸びて
           左が途中で終わる（実測で確認）。横に並べれば一覧性も上がる */}
@@ -304,7 +304,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
                 : s.id === "my" ? "作成したテスト" : "教材がありません";
               return (
                 <button
-                  className={`book-subject-card tone-${s.tone}`}
+                  className="book-subject-card"
                   key={s.id}
                   disabled={disabled}
                   onClick={() => setSelectedSubject(s.id)}

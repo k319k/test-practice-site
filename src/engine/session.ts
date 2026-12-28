@@ -60,6 +60,8 @@ export interface AnswerOutcome {
  */
 export class SetSession {
   readonly size: number;
+  /** 無限モード：決めた問数で終わらせず、終了するまで出し続ける */
+  readonly endless: boolean;
   private candidates: Map<string, Candidate>;
   private allItems: Item[];
   private order: string[] = [];
@@ -90,9 +92,12 @@ export class SetSession {
     rng?: () => number;
     /** 自作テスト：手書きで答えて自己採点する（6.5） */
     hand?: boolean;
+    /** 無限モード：決めた問数で終わらせない */
+    endless?: boolean;
   }) {
     this.hand = opts.hand ?? false;
     this.size = opts.size;
+    this.endless = opts.endless ?? false;
     this.candidates = new Map(opts.candidates.map((c) => [c.item.id, c]));
     this.allItems = opts.candidates.map((c) => c.item);
     this.nowMs = opts.nowMs;
@@ -133,7 +138,7 @@ export class SetSession {
     const initialServed = this.served.filter((s) => !s.retry).length;
     const canExtend = this.extended < 2;
 
-    if (initialServed >= this.size) {
+    if (!this.endless && initialServed >= this.size) {
       // 初回枠は消化済み。再出題が残っていれば延長して出す
       if (dueIdx < 0 && this.retries.length > 0 && canExtend) {
         const r = this.retries.shift()!;
@@ -318,6 +323,7 @@ export class SetSession {
   }
 
   get progress(): { current: number; total: number } {
+    if (this.endless) return { current: this.served.length, total: this.served.length + 1 };
     const total = this.size + this.extended + this.pendingRetries;
     return { current: Math.min(this.served.length, total), total };
   }

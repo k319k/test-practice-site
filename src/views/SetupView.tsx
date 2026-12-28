@@ -19,6 +19,7 @@ interface Props {
     timer?: { workMin: number; breakMin: number; longBreakMin: number },
     deadlinePlan?: { deadline: string; remainingDays: number; quota: number },
     choiceCount?: number,
+    endless?: boolean,
   ) => void;
   onBack: () => void;
 }
@@ -37,7 +38,9 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
   }, [book?.id, book?.choiceCount, book?.items.length]);
   const [mode, setMode] = useState<"all" | "weak" | "new">("all");
   const [deadline, setDeadline] = useState("");
-  const [timerEnabled, setTimerEnabled] = useState(false);
+  const [studyStyle, setStudyStyle] = useState<"set" | "timer" | "endless">("set");
+  const timerEnabled = studyStyle === "timer";
+  const endless = studyStyle === "endless";
 
   const groups = useMemo(() => {
     if (!book) return [];
@@ -270,11 +273,16 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
             <div className="field">
               <span className="label">学習のスタイル</span>
               <div className="seg" role="group" aria-label="学習のスタイル">
-                <button aria-pressed={!timerEnabled} onClick={() => setTimerEnabled(false)}>セット</button>
-                <button aria-pressed={timerEnabled} onClick={() => setTimerEnabled(true)}>タイマー学習</button>
+                <button aria-pressed={studyStyle === "set"} onClick={() => setStudyStyle("set")}>セット</button>
+                <button aria-pressed={studyStyle === "timer"} onClick={() => setStudyStyle("timer")}>タイマー学習</button>
+                <button aria-pressed={studyStyle === "endless"} onClick={() => setStudyStyle("endless")}>無限</button>
               </div>
               <p className="tiny muted field-note">
-                タイマー学習は {subjectTimer.workMin}分学習・{subjectTimer.breakMin}分休憩です。
+                {studyStyle === "timer"
+                  ? `タイマー学習は ${subjectTimer.workMin}分学習・${subjectTimer.breakMin}分休憩です。`
+                  : studyStyle === "endless"
+                    ? "終了するまで問題を出し続けます。"
+                    : "決めた問数で終わります。"}
               </p>
             </div>
 
@@ -476,7 +484,7 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
             <dl className="setup-summary">
               <div>
                 <dt>長さ</dt>
-                <dd className="num">{size}問</dd>
+                <dd className="num">{endless ? "無限" : timerEnabled ? "タイマー" : `${size}問`}</dd>
               </div>
               <div>
                 <dt>範囲</dt>
@@ -520,12 +528,15 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
                     : undefined,
                   deadlinePlan,
                   choiceCount,
+                  endless,
                 )}
               >
                 {canStart
-                  ? timerEnabled
-                    ? "タイマー学習をはじめる"
-                    : `${size}問をはじめる`
+                  ? endless
+                    ? "無限学習をはじめる"
+                    : timerEnabled
+                      ? "タイマー学習をはじめる"
+                      : `${size}問をはじめる`
                   : isMath
                     ? "単元を選んでください"
                     : "選んだ範囲に問題がありません"}

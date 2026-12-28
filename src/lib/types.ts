@@ -154,6 +154,8 @@ export interface StoredSession {
   typedEnabled: boolean;
   /** 選択式の選択肢の数（中断復帰にも引き継ぐ） */
   choiceCount?: number;
+  /** 無限モード（終了するまで出し続ける） */
+  endless?: boolean;
   timer?: { workMin: number; breakMin: number; longBreakMin: number };
   savedAt: number;
   servedIds: string[];

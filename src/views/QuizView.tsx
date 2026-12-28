@@ -364,14 +364,17 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
   const progress = quiz.session.progress;
   // 連打（1.2秒未満）は記録しない（5.7）ので、進捗の分母からも外す
   const counted = quiz.records.filter((r) => !r.tooFast).length;
-  const total = Math.max(progress.total, counted + 1);
-  const cells = Array.from({ length: total }, (_, i) => {
-    const rec = quiz.records[i];
-    if (!rec) return i === counted ? "now" : "";
-    if (rec.tooFast) return "dim"; // 記録しないが、押したことは薄く示す
-    if (rec.retry) return rec.correct ? "done" : "retry";
-    return rec.correct ? "done" : "miss";
-  });
+  const endless = !!quiz.endless;
+  const total = endless ? counted + 1 : Math.max(progress.total, counted + 1);
+  const cells = endless
+    ? []
+    : Array.from({ length: total }, (_, i) => {
+        const rec = quiz.records[i];
+        if (!rec) return i === counted ? "now" : "";
+        if (rec.tooFast) return "dim"; // 記録しないが、押したことは薄く示す
+        if (rec.retry) return rec.correct ? "done" : "retry";
+        return rec.correct ? "done" : "miss";
+      });
 
   const promptParts = splitPrompt(problem.prompt);
   // 数学は計算用の手書きメモを出せる（6.4）。置き方が「自動」のとき、広い画面では右に並べる
@@ -380,7 +383,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
   const wide = typeof window !== "undefined" && window.matchMedia?.("(min-width: 900px)").matches;
   const position = settings.canvasPosition === "auto" ? (isMath && wide ? "right" : "overlay") : settings.canvasPosition;
   const sideClass = (problem.mode === "writing" || showScratch) && position !== "overlay" ? ` side-${position}` : "";
-  const isLast = quiz.session.servedCount >= total && quiz.session.pendingRetries === 0;
+  const isLast = !endless && quiz.session.servedCount >= total && quiz.session.pendingRetries === 0;
   const dirText = problem.label ?? dirLabel(subject, quiz.dir);
   const dirShort = dirText === "問題 → 答え" ? "一問一答" : dirText.replace(/\s*→\s*/g, "");
   const nextAction = () => {
@@ -436,7 +439,9 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
               <span className="quiz-dir-compact">{dirShort}</span>
               {problem.retry && <span className="chip retry">復習</span>}
             </span>
-            <span className="quiz-count num">{Math.min(counted + 1, total)}/{total}</span>
+            <span className="quiz-count num">
+              {endless ? `${counted + 1}問` : `${Math.min(counted + 1, total)}/${total}`}
+            </span>
             {quiz.timer && (
               <span className="chip num" aria-label="タイマー学習の残り時間">
                 {String(Math.floor(Math.ceil(timerRemaining / 1000) / 60)).padStart(2, "0")}:
@@ -454,12 +459,23 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
               <span>要復習</span>
             </button>
           </div>
-          <div className="progress-bar" aria-label={`${counted + 1}問目 / ${total}問`}>
-            {cells.map((c, i) => (
-              <span key={i} className={`pcell ${c}`} />
-            ))}
-          </div>
+          {endless ? (
+            <div className="progress-bar is-endless" aria-label={`${counted + 1}問目`}>
+              <span className="pcell now" />
+            </div>
+          ) : (
+            <div className="progress-bar" aria-label={`${counted + 1}問目 / ${total}問`}>
+              {cells.map((c, i) => (
+                <span key={i} className={`pcell ${c}`} />
+              ))}
+            </div>
+          )}
         </div>
+        {endless && (
+          <button className="btn-link small quiz-finish" onClick={onFinish}>
+            終了
+          </button>
+        )}
         {/* PC は出題中に左バーを隠すので、設定（読み上げ・表示）への入口をここに残す */}
         <button className="icon-btn quiz-settings" aria-label="設定" title="設定" onClick={onOpenSettings}>
           <IconSettings size={20} />
