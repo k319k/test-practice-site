@@ -1959,3 +1959,7 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - 端末画面: `/var/tmp/opencode/dev-login-check.mjs` で320/390/1280pxの横溢れ0、ボタンすべて16px・高さ48〜50px、`.dev-avatar` 12pxを実測。追加で「いまの状態」カードを DESIGN.md の型に合わせ、カード角丸24px（大カード）、見出し16px、数字24px、注記12px、内側の面16pxにしたことを `/var/tmp/opencode/dev-audit.mjs` の computed style で確認（ライト390px・ダーク1440px）。
 - セット設定: `/var/tmp/opencode/setup-shots.mjs` で390/1440pxのスクショ取得、横溢れ0、3手順の表示を確認。
 - 未検証: iOS Safari・Android実機での見た目。GAS 版の学校アカウント実デプロイは未実施（`build:gas` の生成物は通常デプロイに同梱）。
+
+### 追補（2026-12-29）「いまの状態」カードの影
+
+- 他のカード（`.dev-card`・`.panel`・`.stat`・`.setup-card`）には影が無く、`box-shadow: var(--shadow)` は `.dev-hero` だけに付いていたため削除した（DESIGN.md §3 の表にはカードの影の記載があるが、実装の他のカードは縁1pxのみ）。
