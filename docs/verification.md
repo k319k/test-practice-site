@@ -1935,3 +1935,5 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - ローカルブラウザ実測（`/var/tmp/opencode/verify71.mjs`）: 1440px で `/`・`/progress`・`/ranking`・`/devices`・`/my`・`/email`・`/teacher`・設定・出題のすべてがページ幅 1056px（`main` 1120px − 左右パディング）。1280px は全ページ 976px、1024px は全ページ 720px、768 / 390 / 320px は全ページ画面幅いっぱい。320〜1440px の全ページで横スクロール溢れ0・JSページエラー0。
 - 1600px のホームもページ幅 1056px で他の画面と一致。
 - 教員画面の 1280×900 で全パネル表示・`#import-csv-file` 可視・横溢れ0を確認。
+- commit `6338bbc` を `main` に push し、`npm run deploy` で本番 Worker をデプロイ（ログ: `/var/tmp/opencode/deploy71.log`）。
+- 本番実測（`/var/tmp/opencode/prod71.mjs`）: `/api/health` 200、本番 HTML は今回のビルドと同じ `assets/styles-DZEx8VCJ.css` を参照。1440×900 のゲスト画面で `/`・`/progress`・`/ranking`・`/devices` がいずれもページ幅 1056px・左端312px・横溢れ0、JSページエラー0。
