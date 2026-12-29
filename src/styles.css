@@ -2689,12 +2689,12 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .dev-hero {
   padding: 16px;
   border: 1px solid var(--rule);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-lg);
   background: var(--card);
   box-shadow: var(--shadow);
 }
 .dev-hero-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.dev-hero-label { font-size: 14px; font-weight: 700; color: var(--ink-soft); letter-spacing: 0.01em; }
+.dev-hero-label { font-size: 16px; font-weight: 700; color: var(--ink); letter-spacing: 0.01em; }
 .dev-status { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; font-size: 12px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
 
 .dev-identity { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
@@ -2706,18 +2706,18 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 }
 .dev-identity-text { min-width: 0; }
 .dev-name { font-size: 16px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
-.dev-sub { margin-top: 2px; font-size: 13px; color: var(--ink-faint); line-height: 1.4; }
+.dev-sub { margin-top: 2px; font-size: 12px; color: var(--ink-faint); line-height: 1.4; }
 
 .dev-stats {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  margin-top: 14px; border: 1px solid var(--rule); border-radius: var(--radius);
+  margin-top: 14px; border: 1px solid var(--rule); border-radius: var(--radius-card);
   background: var(--card-2); overflow: hidden;
 }
 .dev-stat { min-width: 0; padding: 10px 12px; }
 .dev-stat + .dev-stat { border-left: 1px solid var(--rule); }
 .dev-stat-label { display: block; font-size: 12px; color: var(--ink-faint); line-height: 1.35; }
-.dev-stat-value { display: block; margin-top: 2px; font-size: 22px; font-weight: 700; line-height: 1.25; color: var(--ink); overflow-wrap: anywhere; }
-.dev-stat-value small { margin-left: 3px; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.dev-stat-value { display: block; margin-top: 2px; font-size: 24px; font-weight: 700; line-height: 1.25; color: var(--ink); overflow-wrap: anywhere; }
+.dev-stat-value small { margin-left: 3px; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
 
 .dev-hero-actions { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 14px; }
 .dev-hero-actions .btn { width: 100%; min-height: 48px; padding: 10px 14px; gap: 7px; }
