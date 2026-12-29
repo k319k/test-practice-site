@@ -1901,3 +1901,22 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - commit `eb431a3` を `main` に push し、`npm run deploy` で本番 Worker（`https://test-practice-site.masanaosoftbank.workers.dev`）をデプロイ（ログ: `/var/tmp/opencode/deploy69.log`）。
 - 本番実測: `/api/health` 200。本番 HTML が今回のビルドと同じ `assets/styles-WBD_gl2M.css`・`assets/index-ClyfKqv2.css`・`assets/pages-client-Du4B_8xG.js` を参照。本番のゲスト `/devices`（390×844 / 320×640）は 200・h1「この端末の記録」・横溢れ0・JSエラー0。
 - 未検証: 本番環境でのログイン後 `/teacher`（teacher/admin）の実測。メール送信を伴う本番ログインは行わず、ローカル実測で確認した。
+
+## 第70回（2026-12-29）PWA 対応（ホーム画面への追加・オフライン起動）
+
+### 1. 実施したこと
+
+- `public/manifest.webmanifest` を追加した。アプリ名「テスト等練習サイト」、短い名前「テスト練習」、`start_url`・`scope` は `/`、`display: standalone`、テーマ色と背景色は `#020617`、192/512 の通常アイコンとマスク対応アイコン、記録（`/progress`）と端末（`/devices`）のショートカットを持つ。
+- `public/icons/` にアイコンを追加した（`icon-192.png` / `icon-512.png` / `icon-maskable-192.png` / `icon-maskable-512.png` / `apple-touch-icon.png` 180px / `favicon-64.png`）。青のグラデーション地に白の「練」。
+- `public/sw.js` を追加した。画面（HTML）はネットワーク優先で、オフライン時はキャッシュした画面、無ければ `/` の画面を返す。`/assets/` のハッシュ付きアセットはキャッシュ優先、`/theme.js`・マニフェスト・アイコンはネットワーク優先（オフライン時はキャッシュ）。`/api/` は一切キャッシュしない。インストール時に `/` の HTML と `pages-client` が参照する全ルート用アセットを先読みする。
+- `src/AppPage.tsx` で本番ビルド時だけ `/sw.js` を登録する（開発サーバーでは HMR を邪魔しないよう登録しない）。`src/lib/pageHead.ts` に `manifest`・テーマ色・favicon・`apple-touch-icon`・`mobile-web-app-capable`・`apple-mobile-web-app-capable` などのメタを追加した。
+- `tests/pwa.test.ts` を追加した（マニフェスト項目、アイコンの実在と PNG 寸法、Service Worker の構成、head と登録処理）。
+
+### 2. 検証
+
+- `npm run typecheck` 0エラー、`npm test` 19ファイル214件 PASS（PWA テスト4件を追加）、`npm run build` 成功。
+- commit `7a134ac` を `main` に push し、`npm run deploy` で本番 Worker をデプロイ（ログ: `/var/tmp/opencode/deploy70.log`）。
+- 本番の配信: `/manifest.webmanifest` は 200・`application/manifest+json`、`/sw.js` は 200・`text/javascript`、4つのマニフェストアイコンはすべて 200・`image/png`。HTML の head に manifest・apple-touch-icon・テーマ色・モバイル用メタが入ることを確認（`/var/tmp/opencode/pwa-verify.mjs`）。
+- 本番の Chromium（Playwright、通常プロファイル）で CDP の `Page.getAppManifest` はエラー0、`Page.getInstallabilityErrors` は0件。Service Worker はルートスコープで有効・ページを制御し、キャッシュは `tps-static-2026-12-29-1` 25件（画面シェル・pages-client・全ルートの JS チャンク・CSS・アイコン・マニフェスト）と `tps-pages-2026-12-29-1` 1件（`/`）。
+- オフライン実測（本番、390×844、`context.setOffline(true)`）: `/` はホーム画面（オフライン案内付き）を表示、`/devices` はオンラインで一度も開いていなくても `/` の保存画面から「この端末の記録」を表示して横溢れ0、`/progress` も「自分の記録」を表示。JS のページエラー0（`/var/tmp/opencode/pwa-verify.mjs`、`/var/tmp/opencode/pwa-verify2.mjs`）。
+- 未検証: iOS Safari 実機・Android 実機でのホーム画面追加とスタンドアロン起動の見た目。GAS 版（`gas-app`）は iframe 内で動くため PWA 登録の対象外（`src/main.tsx` は変更していない）。
