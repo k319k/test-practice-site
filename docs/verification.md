@@ -1920,3 +1920,18 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - 本番の Chromium（Playwright、通常プロファイル）で CDP の `Page.getAppManifest` はエラー0、`Page.getInstallabilityErrors` は0件。Service Worker はルートスコープで有効・ページを制御し、キャッシュは `tps-static-2026-12-29-1` 25件（画面シェル・pages-client・全ルートの JS チャンク・CSS・アイコン・マニフェスト）と `tps-pages-2026-12-29-1` 1件（`/`）。
 - オフライン実測（本番、390×844、`context.setOffline(true)`）: `/` はホーム画面（オフライン案内付き）を表示、`/devices` はオンラインで一度も開いていなくても `/` の保存画面から「この端末の記録」を表示して横溢れ0、`/progress` も「自分の記録」を表示。JS のページエラー0（`/var/tmp/opencode/pwa-verify.mjs`、`/var/tmp/opencode/pwa-verify2.mjs`）。
 - 未検証: iOS Safari 実機・Android 実機でのホーム画面追加とスタンドアロン起動の見た目。GAS 版（`gas-app`）は iframe 内で動くため PWA 登録の対象外（`src/main.tsx` は変更していない）。
+
+## 第71回（2026-12-29）ページ幅の統一
+
+### 1. 実施したこと
+
+- すべての画面の本文の列を `main` の最大幅 1120px に揃えた。ホームだけ画面幅に応じて 1240 / 1360 / 1520px に広げる例外（`main:has(.home-page)`）を廃止し、`.page-narrow`（760px）・`.setup-page`（1000px）・`.devices-page`（720px）・`.quiz-shell`（720px）の個別上限を削除した。`page-narrow` はクラス名として残し、幅は共通にした。
+- 出題中も左バーは隠すが、グリッドの列は残して本文の位置と幅を他の画面と同じに揃えた。
+- `DESIGN.md` の「画面幅（実装値）」を統一後の仕様（全画面 1120px）に更新した。
+
+### 2. 検証
+
+- `npm run typecheck` 0エラー、`npm test` 19ファイル214件 PASS、`npm run build` 成功。
+- ローカルブラウザ実測（`/var/tmp/opencode/verify71.mjs`）: 1440px で `/`・`/progress`・`/ranking`・`/devices`・`/my`・`/email`・`/teacher`・設定・出題のすべてがページ幅 1056px（`main` 1120px − 左右パディング）。1280px は全ページ 976px、1024px は全ページ 720px、768 / 390 / 320px は全ページ画面幅いっぱい。320〜1440px の全ページで横スクロール溢れ0・JSページエラー0。
+- 1600px のホームもページ幅 1056px で他の画面と一致。
+- 教員画面の 1280×900 で全パネル表示・`#import-csv-file` 可視・横溢れ0を確認。
