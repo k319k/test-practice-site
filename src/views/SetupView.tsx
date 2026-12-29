@@ -257,8 +257,17 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
           <p className="lede">
             {isMath ? `${book.items.length}種類の計算。数値は毎回変わります。` : `${book.items.length}項目から、未習・苦手・忘れかけを優先。`}
           </p>
+          <p className="setup-guide">
+            上から順に選ぶだけ。最初のままでよければ、そのまま「はじめる」で始められます。
+          </p>
 
           {/* PC の縦768px級では2列に流して「はじめる」を画面内に収める（監査6回目・中） */}
+          <section className="setup-step" aria-labelledby="setup-h-1">
+            <div className="setup-step-head">
+              <span className="setup-step-no num" aria-hidden="true">1</span>
+              <h2 id="setup-h-1">出題の量</h2>
+              <span className="setup-step-hint">何問・どんなペースで解くか</span>
+            </div>
           <div className="setup-fields">
             <div className="field">
               <span className="label">セットの長さ</span>
@@ -297,15 +306,28 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
                 value={deadline}
                 onChange={(e) => setDeadline(e.target.value)}
               />
-              {deadlineRemaining !== null && (
+              {deadlineRemaining !== null ? (
                 <p className="tiny muted field-note">
                   {deadlineRemaining <= 2
                     ? "残り2日以内は新しい項目を出さず、苦手の復習を優先します。"
                     : `本日の新規枠: ${newDailyQuota}問（残り${deadlineRemaining}日）`}
                 </p>
+              ) : (
+                <p className="tiny muted field-note">
+                  期限を入れると、残り日数から1日の目安を計算します。
+                </p>
               )}
             </div>
+          </div>
+          </section>
 
+          <section className="setup-step" aria-labelledby="setup-h-2">
+            <div className="setup-step-head">
+              <span className="setup-step-no num" aria-hidden="true">2</span>
+              <h2 id="setup-h-2">出題の範囲</h2>
+              <span className="setup-step-hint">{isMath ? "単元を選ぶ（複数可）" : "全体・苦手・番号・区切り"}</span>
+            </div>
+          <div className="setup-fields">
             {isMath ? (
               <div className="field">
                 <span className="label">単元</span>
@@ -438,7 +460,16 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
             </div>
 
             )}
+          </div>
+          </section>
 
+          <section className="setup-step" aria-labelledby="setup-h-3">
+            <div className="setup-step-head">
+              <span className="setup-step-no num" aria-hidden="true">3</span>
+              <h2 id="setup-h-3">答え方</h2>
+              <span className="setup-step-hint">向き・解答のしかた・選択肢の数</span>
+            </div>
+          <div className="setup-fields">
             {!isMath && (
             <div className="field">
               <span className="label">出題の向き</span>
@@ -476,12 +507,13 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
             </div>
             )}
           </div>
+          </section>
         </div>
 
         {/* PC では右に「この設定と、この教材のようす」。押す前に何問・どの向きかが読める */}
         <aside className="setup-aside" aria-label="この設定ではじめる">
           <div className="setup-card">
-            <span className="label">この設定で</span>
+            <span className="label">この設定ではじめる</span>
             <p className="setup-card-title">{book.title}</p>
             <dl className="setup-summary">
               <div>

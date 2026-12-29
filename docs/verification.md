@@ -1926,7 +1926,7 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 ### 1. 実施したこと
 
 - すべての画面の本文の列を `main` の最大幅 1120px に揃えた。ホームだけ画面幅に応じて 1240 / 1360 / 1520px に広げる例外（`main:has(.home-page)`）を廃止し、`.page-narrow`（760px）・`.setup-page`（1000px）・`.devices-page`（720px）・`.quiz-shell`（720px）の個別上限を削除した。`page-narrow` はクラス名として残し、幅は共通にした。
-- 出題中も左バーは隠すが、グリッドの列は残して本文の位置と幅を他の画面と同じに揃えた。
+- 出題中も左バーは隠す。本文は画面の中央に置き、幅は他の画面と同じ最大1120px（バーの分を差し引いた列幅）に揃えた（第72回で中央寄せに修正）。
 - `DESIGN.md` の「画面幅（実装値）」を統一後の仕様（全画面 1120px）に更新した。
 
 ### 2. 検証
@@ -1937,3 +1937,25 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - 教員画面の 1280×900 で全パネル表示・`#import-csv-file` 可視・横溢れ0を確認。
 - commit `6338bbc` を `main` に push し、`npm run deploy` で本番 Worker をデプロイ（ログ: `/var/tmp/opencode/deploy71.log`）。
 - 本番実測（`/var/tmp/opencode/prod71.mjs`）: `/api/health` 200、本番 HTML は今回のビルドと同じ `assets/styles-DZEx8VCJ.css` を参照。1440×900 のゲスト画面で `/`・`/progress`・`/ranking`・`/devices` がいずれもページ幅 1056px・左端312px・横溢れ0、JSページエラー0。
+
+## 第72回（2026-12-29）結果画面・ホーム見出し・設定シート・サイドバー・端末画面・セット設定
+
+### 1. 実施したこと
+
+- 結果画面: 点数カード（`.result-hero`）を先頭に置き、操作ボタンをその直下へ。誤答は `.wrong-list`/`.wrong-item` のカード表示（PC 2列／スマホ1列、内部スクロール廃止）にし、10件/ページのページャー（前へ・ページ番号・次へ・`n/mページ`）を上下に表示。`src/views/ResultView.tsx` と `src/styles.css`。
+- 練習画面: 左バーを隠した出題中は本文を画面中央に寄せ、戻る×ボタンを `.quiz-top` に追加（確認ダイアログ→ホーム）。`src/views/QuizView.tsx`・`src/styles.css`・`DESIGN.md`。
+- ホーム上段3カード（今日の目標・直近4週間・試験カレンダー）の見出しを16px/700に統一。
+- 設定シート: 下端の操作帯 `.sheet-foot` が角丸を上書きしていたため、`.sheet-panel` に `overflow: hidden` を付けて下の角も丸く切り抜いた。
+- サイドバー: 見出しの「メニュー」文字と `.sidenav-label` を取り除いた。
+- 端末画面（`/devices`）: 「いまの状態」カード周辺を `DESIGN.md` に合わせ、`.dev-avatar` の999px丸を `var(--radius)`（12px）、`.dev-row-icon`・`.dev-revoke`・`.teacher-back`・`.teacher-menu-icon` の10px角丸を `var(--radius)` に。`.dev-hero-actions .btn`・`.dev-save-btn`・`.dev-delete-btn`・`.dev-claim-btn` のボタン文字を16pxに、`.dev-name` を16px、`.dev-hero-label` を14pxに揃えた。
+- セット設定（練習前の画面）: 縦に並ぶ項目を「1 出題の量」「2 出題の範囲」「3 答え方」の3手順に分け、各手順に番号・見出し・短い説明を付けた。冒頭に「上から順に選ぶだけ…」の案内を追加し、右のまとめカードの見出しを「この設定ではじめる」に変更（既存のテストセレクタ・文言は維持）。
+
+### 2. 検証
+
+- `npm run typecheck` 0エラー、`npm test` 19ファイル214件 PASS、`npm run build` 成功（`build:gas` で `public/gas-app` も生成）。
+- 結果画面: `/var/tmp/opencode/result-pager.mjs` で320/390/1440pxの10件/ページ・1/2↔2/2・前へ/次へ・横溢れ0を実測。
+- ホーム: `/var/tmp/opencode/font-sizes.mjs` で3見出しとも computed 16px/700、`/var/tmp/opencode/home-shots.mjs` でスクショ・横溢れ0。
+- 設定シート: `/var/tmp/opencode/settings-shots.mjs` で390px・1440pxともパネル下端の角丸を確認。
+- 端末画面: `/var/tmp/opencode/dev-login-check.mjs` で320/390/1280pxの横溢れ0、ボタンすべて16px・高さ48〜50px、`.dev-avatar` 12pxを実測。
+- セット設定: `/var/tmp/opencode/setup-shots.mjs` で390/1440pxのスクショ取得、横溢れ0、3手順の表示を確認。
+- 未検証: iOS Safari・Android実機での見た目。GAS 版の学校アカウント実デプロイは未実施（`build:gas` の生成物は通常デプロイに同梱）。

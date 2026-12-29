@@ -1,7 +1,7 @@
 import { DirLabel } from "../components/DirLabel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppData, StudySettings } from "../lib/types";
-import { IconMic, IconSettings, IconStar, IconVolume } from "../components/Icons";
+import { IconMic, IconSettings, IconStar, IconVolume, IconX } from "../components/Icons";
 import { QuizState } from "../lib/quizTypes";
 import { buildProblemChoices } from "../engine/session";
 import { bookChoiceCount } from "../lib/choiceCount";
@@ -498,6 +498,9 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
         {/* PC は出題中に左バーを隠すので、設定（読み上げ・表示）への入口をここに残す */}
         <button className="icon-btn quiz-settings" aria-label="設定" title="設定" onClick={onOpenSettings}>
           <IconSettings size={20} />
+        </button>
+        <button className="icon-btn quiz-close" aria-label="ホームへ戻る" title="ホームへ戻る" onClick={onSuspend}>
+          <IconX size={20} />
         </button>
       </div>
 

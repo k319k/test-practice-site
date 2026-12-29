@@ -999,7 +999,6 @@ export function App() {
             </button>
             <span className="sidenav-title">テスト等練習サイト</span>
           </div>
-          <span className="sidenav-label">メニュー</span>
           <nav className="sidenav-nav" aria-label="主要メニュー">
             {links.map((n) => (
               <button

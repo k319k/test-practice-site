@@ -1,5 +1,20 @@
+import { useState } from "react";
 import { QuizRecord } from "../lib/quizTypes";
 import { Button } from "../components/ui/button";
+
+const WRONG_PAGE_SIZE = 10;
+
+function pageList(total: number, current: number): Array<number | "ellipsis"> {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const out: Array<number | "ellipsis"> = [1];
+  const from = Math.max(2, current - 1);
+  const to = Math.min(total - 1, current + 1);
+  if (from > 2) out.push("ellipsis");
+  for (let n = from; n <= to; n++) out.push(n);
+  if (to < total - 1) out.push("ellipsis");
+  out.push(total);
+  return out;
+}
 
 interface Props {
   result: { records: QuizRecord[]; bookTitle: string; size: number; itemIds?: string[] };
@@ -19,13 +34,47 @@ export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
   const timed = initial.filter((r) => r.mode !== "writing" && r.ms >= 1200);
   const avgMs = timed.length > 0 ? Math.round(timed.reduce((s, r) => s + r.ms, 0) / timed.length) : 0;
   const discarded = result.records.filter((r) => r.tooFast || (r.mode !== "writing" && r.ms < 1200)).length;
+  const [wrongPage, setWrongPage] = useState(1);
+  const wrongPageCount = Math.max(1, Math.ceil(wrongs.length / WRONG_PAGE_SIZE));
+  const currentWrongPage = Math.min(wrongPage, wrongPageCount);
+  const pageWrongs = wrongs.slice((currentWrongPage - 1) * WRONG_PAGE_SIZE, currentWrongPage * WRONG_PAGE_SIZE);
+  const goWrongPage = (next: number) => {
+    const clamped = Math.min(wrongPageCount, Math.max(1, next));
+    setWrongPage(clamped);
+    document.querySelector(".result-wrong")?.scrollIntoView({ block: "start", behavior: "auto" });
+  };
+  const pager = wrongPageCount > 1 ? (
+    <nav className="pager" aria-label="間違えた問題のページ">
+      <button type="button" className="pager-btn" onClick={() => goWrongPage(currentWrongPage - 1)} disabled={currentWrongPage <= 1} aria-label="前のページ">前へ</button>
+      <span className="pager-pages">
+        {pageList(wrongPageCount, currentWrongPage).map((p, i) =>
+          p === "ellipsis" ? (
+            <span key={`gap-${i}`} className="pager-gap" aria-hidden="true">…</span>
+          ) : (
+            <button
+              type="button"
+              key={p}
+              className={`pager-num${p === currentWrongPage ? " is-current" : ""}`}
+              aria-current={p === currentWrongPage ? "page" : undefined}
+              aria-label={`${p}ページ目`}
+              onClick={() => goWrongPage(p)}
+            >
+              {p}
+            </button>
+          ),
+        )}
+      </span>
+      <button type="button" className="pager-btn" onClick={() => goWrongPage(currentWrongPage + 1)} disabled={currentWrongPage >= wrongPageCount} aria-label="次のページ">次へ</button>
+      <span className="pager-info tiny muted">{currentWrongPage}/{wrongPageCount}ページ</span>
+    </nav>
+  ) : null;
 
   return (
     <div className="page page-narrow result-page">
       <div className="kicker">結果</div>
       <h1>{result.bookTitle}</h1>
 
-      {initial.length === 0 && (
+      {initial.length === 0 && !reviewed.length && discarded === 0 && (
         <div className="empty" style={{ marginTop: 18 }}>
           <p style={{ margin: 0 }}>記録に残った問題がありません。</p>
           <p className="small" style={{ marginTop: 6, marginBottom: 0 }}>
@@ -34,67 +83,31 @@ export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
         </div>
       )}
 
-      <div className="score-hero" style={{ display: initial.length === 0 ? "none" : undefined }}>
-        <div>
-          <div className="big num">{firstCorrect}</div>
-          <div className="tiny muted">初回正答</div>
-        </div>
-        <div className="den num">/ {initial.length}</div>
-        <div className="msg">
-          <b style={{ fontSize: 20 }}>{rate}%</b>
-          <br />
-          <span className="small">
-            {timed.length > 0 ? `平均 ${(avgMs / 1000).toFixed(1)} 秒 / 問` : "時間の記録なし"}
-          </span>
-        </div>
-      </div>
-
-      {discarded > 0 && (
-        <p className="small" style={{ marginTop: 10, color: "var(--ink-faint)" }}>
-          {discarded}問は1.2秒未満のため、記録に含めていません。
-        </p>
-      )}
-
-      {reviewed.length > 0 && (
-        <p className="small" style={{ marginTop: 14, color: "var(--green-ink)" }}>
-          復習で {reviewed.length} 問 正解しました（初回の成績には含めません）。
-        </p>
-      )}
-
-      <div style={{ marginTop: 26 }}>
-        <div className="rule-head" style={{ marginBottom: 4 }}>
-          <h2>間違えた問題</h2>
-          <span className="tiny muted">{wrongs.length}問</span>
-        </div>
-        {wrongs.length === 0 && initial.length > 0 ? (
-          <div className="empty" style={{ marginTop: 14 }}>
-            全問正解です。次のセットに進みましょう。
+      <div className={`result-hero${initial.length === 0 ? " is-empty" : ""}`}>
+        <div className="score-hero" style={{ display: initial.length === 0 ? "none" : undefined }}>
+          <div className="score-main">
+            <span className="big num">{firstCorrect}</span>
+            <span className="den num">/ {initial.length}</span>
           </div>
-        ) : wrongs.length === 0 ? (
-          <div className="empty" style={{ marginTop: 14 }}>
-            判定できる問題がありませんでした。
+          <div className="score-facts">
+            <span className="score-rate"><b className="num">{rate}%</b> 初回正答率</span>
+            <span className="score-time">
+              {timed.length > 0 ? `平均 ${(avgMs / 1000).toFixed(1)} 秒 / 問` : "時間の記録なし"}
+            </span>
           </div>
-        ) : (
-          <div className="wrong-scroll" role="region" aria-label="間違えた問題の一覧">
-            <table className="wrong-table">
-              <thead>
-                <tr>
-                  <th style={{ width: 64 }}>No.</th>
-                  <th>問題</th>
-                  <th style={{ width: 120 }}>正解</th>
-                </tr>
-              </thead>
-              <tbody>
-                {wrongs.map((r) => (
-                  <tr key={r.itemId}>
-                    <td className="num muted">{r.no}</td>
-                    <td className="q">{r.prompt}</td>
-                    <td className="a">{r.answer}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        </div>
+        {discarded > 0 && (
+          <p className="result-note">
+            {discarded}問は1.2秒未満のため、記録に含めていません。
+          </p>
+        )}
+        {reviewed.length > 0 && (
+          <p className="result-note is-green">
+            復習で {reviewed.length} 問 正解しました（初回の成績には含めません）。
+          </p>
+        )}
+        {initial.length === 0 && (reviewed.length > 0 || discarded > 0) && (
+          <p className="result-note">記録に残った問題がありません。</p>
         )}
       </div>
 
@@ -104,10 +117,42 @@ export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
         <Button variant="ghost" className="result-action" onClick={onHome}>ホーム</Button>
       </div>
       {initial.length > 0 && (
-        <p className="tiny muted" style={{ marginTop: 14 }}>
+        <p className="tiny muted result-action-note">
           間違えた問題は、次のセットでも優先して出題されます。
         </p>
       )}
+
+      <section className="result-wrong">
+        <div className="rule-head">
+          <h2>間違えた問題</h2>
+          <span className="tiny muted">{wrongs.length}問</span>
+        </div>
+        {wrongs.length === 0 && initial.length > 0 ? (
+          <div className="empty">
+            全問正解です。次のセットに進みましょう。
+          </div>
+        ) : wrongs.length === 0 ? (
+          <div className="empty">
+            判定できる問題がありませんでした。
+          </div>
+        ) : (
+          <>
+            {pager}
+            <ul className="wrong-list" aria-label="間違えた問題の一覧">
+              {pageWrongs.map((r) => (
+                <li key={r.itemId} className="wrong-item">
+                  <span className="wrong-no num">{r.no}</span>
+                  <div className="wrong-body">
+                    <div className="wrong-q">{r.prompt}</div>
+                    <div className="wrong-a"><span className="wrong-a-label">正解</span>{r.answer}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {pager}
+          </>
+        )}
+      </section>
     </div>
   );
 }
