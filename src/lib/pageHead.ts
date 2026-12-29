@@ -13,12 +13,21 @@ export const pageHead = () => ({
     { name: "color-scheme", content: "dark light" },
     { name: "theme-color", content: "#020617" },
     { name: "description", content: "短時間でも続けられる、教科共通の学習サイト。漢字・英単語を1セット5〜20問で練習します。" },
+    // PWA（ホーム画面に追加して単体アプリのように開く）
+    { name: "mobile-web-app-capable", content: "yes" },
+    { name: "apple-mobile-web-app-capable", content: "yes" },
+    { name: "apple-mobile-web-app-status-bar-style", content: "black" },
+    { name: "apple-mobile-web-app-title", content: "テスト練習" },
   ],
   // Tailwind（index.css）→ アプリの自前CSS（styles.css）の順。
   // styles.css はレイヤーの外にあるので、どちらの順でも自前の指定が勝つ
   link: [
     { rel: "stylesheet", href: twUrl },
     { rel: "stylesheet", href: cssUrl },
+    { rel: "manifest", href: "/manifest.webmanifest" },
+    { rel: "icon", type: "image/png", sizes: "64x64", href: "/icons/favicon-64.png" },
+    { rel: "icon", type: "image/png", sizes: "192x192", href: "/icons/icon-192.png" },
+    { rel: "apple-touch-icon", sizes: "180x180", href: "/icons/apple-touch-icon.png" },
   ],
   script: [{ src: "/theme.js" }],
 });
