@@ -7,6 +7,7 @@ import { buildProblemChoices } from "../engine/session";
 import { bookChoiceCount } from "../lib/choiceCount";
 import { normalizeReading, normalizeWord, parseNumberLoose } from "../engine/scoring";
 import { dirLabel } from "../lib/quiz";
+import { speechTarget } from "../lib/speech";
 import { HandCanvas, HandCanvasHandle } from "../components/HandCanvas";
 
 interface Props {
@@ -75,21 +76,44 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
   const lang = problem?.item ? (quiz.book.subject === "english" ? "en-US" : "ja-JP") : "ja-JP";
 
   /** 読み上げ（外部ファイルなし・端末の音声合成） */
+  const speakTimer = useRef<number | null>(null);
   const speak = useCallback(
-    (text: string) => {
+    (text: string, speechLang: string) => {
       if (!text || typeof window === "undefined" || !("speechSynthesis" in window)) return;
       try {
-        window.speechSynthesis.cancel();
+        const synth = window.speechSynthesis;
+        synth.cancel();
+        if (speakTimer.current !== null) window.clearTimeout(speakTimer.current);
         const u = new SpeechSynthesisUtterance(text);
-        u.lang = lang;
+        u.lang = speechLang;
         u.rate = SPEECH_RATES[settings.rateIndex] ?? 1;
-        window.speechSynthesis.speak(u);
+        const voices = synth.getVoices?.() ?? [];
+        const target = speechLang.toLowerCase();
+        const voice =
+          voices.find((v) => v.lang.replace("_", "-").toLowerCase() === target) ??
+          voices.find((v) => v.lang.replace("_", "-").toLowerCase().startsWith(target.slice(0, 2)));
+        if (voice) u.voice = voice;
+        // Chrome は cancel() の直後に speak() すると無視されることがあるので少し待つ
+        speakTimer.current = window.setTimeout(() => {
+          speakTimer.current = null;
+          synth.speak(u);
+        }, 40);
       } catch {
         /* 音が出せない環境では無視 */
       }
     },
-    [lang, settings.rateIndex],
+    [settings.rateIndex],
   );
+  useEffect(() => () => {
+    if (speakTimer.current !== null) window.clearTimeout(speakTimer.current);
+  }, []);
+
+  /** 英単語は英語の見出し語を英語音声で、それ以外は答えを日本語音声で読む */
+  const speakAnswer = useCallback(() => {
+    if (!problem) return;
+    const target = speechTarget(quiz.book.subject, problem.item.prompt, problem.answer);
+    speak(target.text, target.lang);
+  }, [problem, quiz.book.subject, speak]);
 
   /** マイクで答える（音声認識。対応していない端末では案内だけ） */
   const toggleDictation = () => {
@@ -135,7 +159,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
   useEffect(() => {
     if (!settings.autoSpeak || !problem) return;
     if (phase.kind === "feedback" || (problem.mode === "writing" && revealed)) {
-      speak(problem.answer);
+      speakAnswer();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase.kind, revealed, problem?.item.id, settings.autoSpeak]);
@@ -326,7 +350,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
           return;
         }
         e.preventDefault();
-        if (settings.keyboardSpeak) speak(problem.answer);
+        if (settings.keyboardSpeak) speakAnswer();
         if (timerExpiredPending && quiz.timer) {
           const nextCount = completedWork + 1;
           setCompletedWork(nextCount);
@@ -529,7 +553,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
                 {problem.answer}
                 {problem.item.reading && problem.item.reading !== problem.answer ? `（${problem.item.reading}）` : ""}
                 {settings.speakButton && (
-                  <button className="speak-btn" onClick={() => speak(problem.answer)} aria-label="答えを読み上げる">
+                  <button className="speak-btn" onClick={speakAnswer} aria-label="答えを読み上げる">
                     <IconVolume size={18} />
                   </button>
                 )}
@@ -631,7 +655,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
                 <span className="vlabel">正解</span>
                 <span className="ans" style={{ fontSize: answerFont }}>{problem.answer}</span>
                 {settings.speakButton && (
-                  <button className="speak-btn" onClick={() => speak(problem.answer)} aria-label="答えを読み上げる">
+                  <button className="speak-btn" onClick={speakAnswer} aria-label="答えを読み上げる">
                     <IconVolume size={18} />
                   </button>
                 )}

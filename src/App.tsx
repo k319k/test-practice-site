@@ -14,7 +14,7 @@ import {
   todayKey,
 } from "./lib/store";
 import { api, ApiError, hasSession, isAppsScript, type ServerMyTest } from "./lib/api";
-import { loadBooks } from "./lib/books";
+import { booksNeedingFetch, loadBooks, mergeServerBooks } from "./lib/books";
 import { useChime, useInterval, useOnline } from "./lib/hooks";
 import { applyTheme, loadTheme, saveTheme, watchTheme, type ThemeMode } from "./lib/theme";
 import { SetSession } from "./engine/session";
@@ -232,17 +232,19 @@ export function App() {
       setAccount(res.account ?? null);
       setBootstrapReady(true);
       setNetDown(false);
-      // 取り込んだ教材（D1にだけある本）は、端末の静的データに無いので取りに行く（M1/M2）。
-      // ただし教材APIはログイン必須。未ログインで叩くと 401 が冊数ぶん並ぶだけなので、
-      // ログイン済みのときだけ取りに行く（監査で「匿名でも毎ロード10本の401」を指摘）。
+      // D1の教材が同梱版より新しい（先生が編集した）場合と、D1にだけある取り込み教材は
+      // サーバーから取り直す。教材APIはログイン必須なので、ログイン済みのときだけ取りに行く
+      // （監査で「匿名でも毎ロード10本の401」を指摘）。同梱版と同じ版の本は取得を省く。
       const known = await loadBooks();
-      const extras = res.user ? (res.books ?? []).filter((b) => !known.some((k) => k.id === b.id)) : [];
-      if (extras.length > 0) {
+      if (res.user) {
+        const ids = booksNeedingFetch(known, res.books ?? []);
         const fetched = await Promise.all(
-          extras.map((b) => api.book(b.id).then((r) => r.book).catch(() => null)),
+          ids.map((id) => api.book(id).then((r) => r.book).catch(() => null)),
         );
         const merge = fetched.filter((b): b is Book => b !== null);
-        if (merge.length > 0) setBooks((prev) => [...merge, ...prev.filter((p) => !merge.some((m) => m.id === p.id))]);
+        setBooks(merge.length > 0 ? mergeServerBooks(known, merge) : known);
+      } else {
+        setBooks(known);
       }
       // 設計書 8.5: 前回と違う利用者なら、前の人の端末内データは送らずに捨てる
       if (res.user) {

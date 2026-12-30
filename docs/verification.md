@@ -1963,3 +1963,18 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 ### 追補（2026-12-29）「いまの状態」カードの影
 
 - 他のカード（`.dev-card`・`.panel`・`.stat`・`.setup-card`）には影が無く、`box-shadow: var(--shadow)` は `.dev-hero` だけに付いていたため削除した（DESIGN.md §3 の表にはカードの影の記載があるが、実装の他のカードは縁1pxのみ）。
+
+## 第73回（2026-12-30）学校版の自動ログイン・問題データ反映・英単語読み上げ
+
+### 1. 実施したこと
+
+- GAS 自動ログイン（`apps-script/Code.gs`）: セッション Cookie の保存先を `UserProperties` から `ScriptProperties` に変え、アクセス中の学校メールの SHA-256 ごとにキーを分けた（`u:<hash>:cookie:...`）。旧バージョンが使っていた共有キーは読まない。更新時は `LockService` で排他する。
+- GAS 自動ログイン: `BRIDGE_SECRET` が無いときの IDトークン方式は、アクセス中のユーザーと実効ユーザーが同じ場合だけ許可するようにした。実行ユーザー「自分」のデプロイで秘密が未設定なら、所有者の IDトークンで全員をログインさせず、設定不足のエラーで止める。学校メールが取得できない場合もログインを中止する。
+- 問題データ（`src/lib/books.ts`, `src/App.tsx`）: 起動時、D1 の教材一覧と同梱教材の `version` を比べ、版が違う教材と D1 にだけある教材を `/api/books/:id` から取り直して同梱版と置き換えるようにした（従来は同梱に無い ID の教材しか取りに行かず、先生が編集した同梱教材が古いままだった）。
+- 英単語の読み上げ（`src/lib/speech.ts`, `src/views/QuizView.tsx`）: 英単語は出題の向きに関係なく英語の見出し語（`item.prompt`）を `en-US` で読むようにした。従来は答え（日本語訳）を `en-US` で読んでいた。端末の音声一覧から言語に合う声を選び、`cancel()` 直後の `speak()` が無視される Chromium 向けに 40ms 待ってから読む。
+- テスト追加: `tests/books.test.ts`（2件）、`tests/speech.test.ts`（2件）、`tests/gas-code.test.ts`（Cookie のユーザー分離・所有者トークン拒否・メール未取得時中止を含む12件）。
+
+### 2. 検証
+
+- `npm run typecheck` 0エラー、`npm test` 21ファイル220件 PASS、`npm run build` 成功（`build:gas` で `public/gas-app` も生成）。
+- 未検証: 学校 GAS の実デプロイ（実行ユーザー「自分」・`BRIDGE_SECRET` 設定）での複数アカウント実ログイン、Chromebook 実機での読み上げ音声、先生の編集後の実画面反映（単体テストとビルドまで確認）。

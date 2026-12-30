@@ -57,8 +57,13 @@ function call(path, request) {
     headers["X-CSRF"] = forwardedHeaders["X-CSRF"];
   }
 
-  var properties = PropertiesService.getUserProperties();
-  var cookie = getSessionCookie(properties);
+  // スクリプトプロパティは「実行ユーザー: 自分」だと全員で共有される。
+  // セッション Cookie は利用者の学校メール（SHA-256）ごとに分けて保存し、
+  // 別の人のログイン状態を引き継がないようにする。
+  var activeEmail = String(Session.getActiveUser().getEmail() || "").trim().toLowerCase();
+  var properties = PropertiesService.getScriptProperties();
+  var prefix = activeEmail ? userPropertyPrefix(activeEmail) : null;
+  var cookie = prefix ? getSessionCookie(properties, prefix) : "";
   if (cookie) headers.Cookie = cookie;
 
   if (path.split("?")[0] === "/api/auth/school") {
@@ -70,15 +75,21 @@ function call(path, request) {
     // 共有秘密付きで Worker の /api/auth/gas に渡す。
     var bridgeSecret = PropertiesService.getScriptProperties().getProperty("BRIDGE_SECRET");
     if (bridgeSecret) {
-      var email = Session.getActiveUser().getEmail();
-      if (!email) {
-        throw new Error("学校アカウントのメールアドレスを取得できませんでした");
+      if (!activeEmail) {
+        throw new Error("学校アカウントのメールアドレスを取得できませんでした。同じ学校ドメインのアカウントでログインしているか、デプロイ設定を確認してください");
       }
       target = appUrl + "api/auth/gas";
       headers["X-GAS-Secret"] = bridgeSecret;
       headers["Content-Type"] = "application/json";
-      body = JSON.stringify({ email: email });
+      body = JSON.stringify({ email: activeEmail });
     } else {
+      // IDトークンは「実効ユーザー」のものになる。実行ユーザーが自分（所有者）の
+      // デプロイでこれを使うと、全員が所有者のアカウントでログインしてしまう。
+      // 実効ユーザーとアクセス中のユーザーが同じときだけフォールバックを許す。
+      var effectiveEmail = String(Session.getEffectiveUser().getEmail() || "").trim().toLowerCase();
+      if (!activeEmail || activeEmail !== effectiveEmail) {
+        throw new Error("学校アカウント連携の設定が足りません。スクリプトプロパティに BRIDGE_SECRET を設定し、「実行ユーザー: 自分」のまま新しいバージョンでデプロイしてください");
+      }
       var identityToken = ScriptApp.getIdentityToken();
       if (!identityToken) {
         throw new Error("学校アカウントのIDトークンを取得できませんでした");
@@ -96,7 +107,11 @@ function call(path, request) {
   if (body !== null && body !== undefined) options.payload = body;
 
   var response = UrlFetchApp.fetch(target, options);
-  updateSessionCookies(properties, response);
+  if (prefix) {
+    withScriptLock(function () {
+      updateSessionCookies(properties, prefix, response);
+    });
+  }
   return {
     status: response.getResponseCode(),
     body: response.getContentText(),
@@ -190,17 +205,42 @@ function getAttribute(attributes, name) {
   return match ? match[2].replace(/&amp;/g, "&") : null;
 }
 
-function getSessionCookie(properties) {
+function userPropertyPrefix(email) {
+  var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(email).toLowerCase());
+  var hex = "";
+  digest.forEach(function (b) {
+    var v = (b & 0xff).toString(16);
+    hex += v.length < 2 ? "0" + v : v;
+  });
+  return "u:" + hex + ":";
+}
+
+function withScriptLock(fn) {
+  if (typeof LockService === "undefined" || !LockService.getScriptLock) return fn();
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(5000);
+    return fn();
+  } finally {
+    try {
+      lock.releaseLock();
+    } catch (e) {
+      /* 解放できなくてもスクリプト終了時に解放される */
+    }
+  }
+}
+
+function getSessionCookie(properties, prefix) {
   var names = ["__Host-tps_session", "__Host-tps_csrf", "tps_session", "tps_csrf"];
   var values = [];
   names.forEach(function (name) {
-    var value = properties.getProperty("cookie:" + name);
+    var value = properties.getProperty(prefix + "cookie:" + name);
     if (value) values.push(name + "=" + value);
   });
   return values.join("; ");
 }
 
-function updateSessionCookies(properties, response) {
+function updateSessionCookies(properties, prefix, response) {
   var responseHeaders = response.getAllHeaders();
   var setCookie = null;
   Object.keys(responseHeaders).forEach(function (name) {
@@ -217,12 +257,12 @@ function updateSessionCookies(properties, response) {
       var name = match[1];
       var maxAge = cookie.match(/(?:^|;)\s*Max-Age\s*=\s*(-?\d+)/i);
       if (maxAge && Number(maxAge[1]) === 0) {
-        properties.deleteProperty("cookie:" + name);
+        properties.deleteProperty(prefix + "cookie:" + name);
       } else {
-        properties.setProperty("cookie:" + name, match[2]);
+        properties.setProperty(prefix + "cookie:" + name, match[2]);
       }
       // A response switches between secure and local cookie names; do not retain the old variant.
-      properties.deleteProperty("cookie:" + (name.indexOf("__Host-") === 0 ? name.slice(7) : "__Host-" + name));
+      properties.deleteProperty(prefix + "cookie:" + (name.indexOf("__Host-") === 0 ? name.slice(7) : "__Host-" + name));
     });
   });
 }

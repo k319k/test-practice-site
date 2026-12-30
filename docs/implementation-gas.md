@@ -16,7 +16,7 @@ Chromebook のブラウザー
                  └─ Workerが認証・権限確認・D1アクセス
 ```
 
-[`../vite.gas.config.mts`](../vite.gas.config.mts) はアプリをGAS配信用の単一JavaScript・CSSバンドルとしてビルドし、`public/gas-app/` に出力します。`npm run build` と `npm run deploy` はこのビルドを実行するため、Cloudflareへデプロイする静的資産に `/gas-app/index.html` が含まれます。[`../apps-script/Code.gs`](../apps-script/Code.gs) はこのHTMLと同一オリジンのバンドル資産をGASサーバー側で取得し、HTMLへインライン化します。APIのパスは `/api/` に限定し、Workerの応答本文とHTTPステータスをブラウザーへ返します。IDトークンはブラウザーに返さず、`/api/auth/school` の `Authorization` ヘッダーにだけ付けます。Workerが発行したセッションCookieは `UserProperties` にユーザー単位で保持し、次の中継要求に使います。
+[`../vite.gas.config.mts`](../vite.gas.config.mts) はアプリをGAS配信用の単一JavaScript・CSSバンドルとしてビルドし、`public/gas-app/` に出力します。`npm run build` と `npm run deploy` はこのビルドを実行するため、Cloudflareへデプロイする静的資産に `/gas-app/index.html` が含まれます。[`../apps-script/Code.gs`](../apps-script/Code.gs) はこのHTMLと同一オリジンのバンドル資産をGASサーバー側で取得し、HTMLへインライン化します。APIのパスは `/api/` に限定し、Workerの応答本文とHTTPステータスをブラウザーへ返します。IDトークンはブラウザーに返さず、`/api/auth/school` の `Authorization` ヘッダーにだけ付けます。Workerが発行したセッションCookieは、実行ユーザーを「自分」にしたデプロイでも全員で共有されないよう、アクセス中の学校メールの SHA-256 ごとにキーを分けて `ScriptProperties` に保持し、次の中継要求に使います（旧バージョンの共有キーは使いません）。
 
 GAS上ではアプリ画面の切替にブラウザー履歴を書き換えません。これにより、`script.google.com` のウェブアプリURLを `/setup` などに誤って置き換えることを防ぎます。
 
@@ -32,10 +32,10 @@ Cloudflare Web Analytics の beacon など、APP_URL と違う配信元の資産
 4. **プロジェクトの設定 → スクリプト プロパティ**に `BRIDGE_SECRET` を追加し、Worker のシークレット `GAS_BRIDGE_SECRET` と同じ長いランダム文字列を設定します。これにより、利用者ごとの OAuth 同意画面（「Google で確認されていません」の警告）を出さずにログインできます。
 5. プロジェクトの設定で「`appsscript.json` マニフェスト ファイルをエディタで表示する」を有効にし、`apps-script/appsscript.json` の内容を貼り付けます。`oauthScopes` に `openid`・`userinfo.email`・`script.external_request` を明示します（`openid` は `BRIDGE_SECRET` 未設定時の IDトークン方式フォールバック用）。`webapp` は実行ユーザー「自分（スクリプト所有者）」、アクセス範囲「ドメイン内」です。所有者と利用者が同じ学校ドメインなので、利用者側の承認は不要です。
 6. Apps Script の `UrlFetchApp` と `Session.getActiveUser().getEmail()` に必要な承認を所有者が1回行います。マニフェスト変更後は新しいバージョンとして再デプロイします。
-7. ウェブアプリとしてデプロイします。実行ユーザーは「自分」、アクセスできるユーザーは「学校ドメイン内」に限定します。`BRIDGE_SECRET` が未設定の場合のみ、従来の IDトークン方式（実行ユーザー「アクセスしているユーザー」）で動作します。
+7. ウェブアプリとしてデプロイします。実行ユーザーは「自分」、アクセスできるユーザーは「学校ドメイン内」に限定します。`BRIDGE_SECRET` が未設定のときは、アクセス中のユーザーと実効ユーザーが同じ場合（実行ユーザー「アクセスしているユーザー」か、所有者本人）だけ IDトークン方式で動作します。実行ユーザーが「自分」のまま `BRIDGE_SECRET` が無い場合、全員が所有者の IDトークンでログインしてしまうため、自動ログインはエラーで止まります。
 8. Chromebook では通常のCloudflare URLではなく、デプロイしたGASウェブアプリURLを開きます。
 
-GASの公開範囲は学校のGoogle Workspace管理者のポリシーに従ってください。広く公開したり、信頼できないサイトを `APP_URL` に設定したりしないでください。GASを実行するユーザーごとにAPIセッションCookieが保存されるため、デプロイ時の実行ユーザー設定を変えないでください。
+GASの公開範囲は学校のGoogle Workspace管理者のポリシーに従ってください。広く公開したり、信頼できないサイトを `APP_URL` に設定したりしないでください。APIセッションCookieはアクセス中の学校メールごとに分けて保存されます。スクリプト所有者が同じ学校ドメインのアカウントである必要があります（別ドメインだと `Session.getActiveUser().getEmail()` が空になり、ログインできません）。
 
 ## Cloudflare 側で必要な設定
 
