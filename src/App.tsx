@@ -673,6 +673,8 @@ export function App() {
       setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id, itemIds: quiz.itemIds, choiceCount: quiz.choiceCount, endless: quiz.endless });
       go({ name: "result" }, true);
       mutate((d) => (d.activeSession = null), true);
+      // 完了したセットを学習中として残さない（結果画面から別画面へ移っても続きに復活させない）
+      setQuiz(null);
       answeredSinceFlush.current = 0;
       setFlushSignal((n) => n + 1);
       chime("clear");
@@ -932,7 +934,9 @@ export function App() {
   // （ボタン遷移は suspend() を通るが、popstate は直接 route を変えるため）
   useEffect(() => {
     if (route.name === "quiz" || route.name === "result" || !quiz) return;
-    saveActiveSession(quiz);
+    // 完了済み（current が null）のセットは保存しない。中断時だけ続きとして残す
+    if (quiz.current === null) mutate((d) => (d.activeSession = null), true);
+    else saveActiveSession(quiz);
     setQuiz(null);
     answeredSinceFlush.current = 0;
     setFlushSignal((n) => n + 1);
@@ -1227,6 +1231,7 @@ export function App() {
               setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id, itemIds: quiz.itemIds, choiceCount: quiz.choiceCount, endless: quiz.endless });
               go({ name: "result" }, true);
               mutate((d) => (d.activeSession = null), true);
+              setQuiz(null);
               // セット終了時に未送信の解答をすぐ送る
               setFlushSignal((n) => n + 1);
             }}

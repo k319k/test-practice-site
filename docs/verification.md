@@ -2103,3 +2103,18 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - 本番ビルド（preview 5181）: `pwa-offline.mjs` ALL PASS、`bytes.mjs` ALL PASS（最大 543,237B `/assets/AppPage-dRcfgA9G.js`、上限 1,048,576B）。
 - ログ: `/var/tmp/opencode/round2-browser-final.log`、`/var/tmp/opencode/e2e-round2.log`、`/var/tmp/opencode/*-round2.log`、`/var/tmp/opencode/repro-round2-before.log`。
 - 未検証: Chromebook 実機の読み上げ・手書き、iOS/Android 実機表示、学校 GAS 実デプロイ。
+
+## 第78回（2027-01-02）完了セットの復活と仮アカウントの個人メール登録を修正
+
+### 1. 再現した不具合と修正
+
+- 完了したセットが「続きから始める」として復活していた: 5問を解き終えて結果画面へ移っても `quiz` 状態を消していなかったため、結果画面からサイドバー等でホームへ移ると、離脱時保存の effect が完了済みセットを `activeSession` に書き込んでいた。ホームに「続きから始める」が再表示され、押すと「前回のセットは完了していました」と出るだけになる。完了時（自動遷移・`onFinish` の両方）に `setQuiz(null)` し、離脱時保存も `current === null` の完了セットは保存しないように修正（`App.tsx`）。修正前は `tests/_repro-finish-session.mjs` 系の再現で、結果→サイドバーホーム後に `activeSession` が `{size:5, records:5}` で復活することを確認。
+- 仮アカウントが Worker API 経由で個人メールを登録できてしまっていた: 画面（`PersonalEmailView.tsx`）は `status !== "active"` をブロックするが、`POST /api/auth/link/register` に同等のチェックが無く、仮アカウントのセッションで直接呼ぶと 200 `registered:true` を返し、`email_auth` を確認待ち（`pending`）へ上書きしていた。`claims` 一覧は `status='verified'` の仮アカウントだけを出すため、Chromebook 側の「自分です」からも消えて詰む。`/api/me` の `rankOptIn` と同じ方式で、`session.user.status !== "active"` は 403 `provisional` で拒否するよう修正（`worker/index.ts`）。
+
+### 2. 検証
+
+- 回帰テストを追加: `tests/round3-api.mjs`（仮登録→個人メール登録 403 `provisional`、確認状態が `verified` のまま保持されること。ローカル D1 の `email_auth` 行を一時退避・復元）、`tests/round3-browser.mjs`（5問完了→結果→サイドバーホーム／結果→ホームボタンの両経路で `activeSession` が残らず「続きから始める」が出ないこと）。両方 fresh seed で ALL PASS。ログは `/var/tmp/opencode/round3-api.log`、`/var/tmp/opencode/round3-browser.log`。修正前の仮アカウント登録は 200 `registered:true`（再現スクリプト `/var/tmp/opencode/repro-provisional-link.mjs`）、修正後は 403 `provisional`。
+- 単体・型・ビルド: `npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+- ローカル E2E（fresh seed 適宜）: `e2e.mjs` ALL PASS、`e2e-new.mjs` ALL PASS、`study-modes.mjs` ALL PASS、`user-pages.mjs` ALL PASS、`teacher-admin.mjs` ALL PASS、`regressions-browser.mjs` ALL PASS、`api.mjs` ALL PASSED、`api-guard.mjs` ALL PASS、`desktop.mjs` ALL PASS、`choices-browser.mjs` ALL PASSED、`number-range-browser.mjs` ALL PASSED、`paths.mjs` ALL PASS、`m3.mjs` ALL PASSED、`p2p3.mjs` ALL PASS、`round2-browser.mjs` ALL PASS。ログは `/var/tmp/opencode/*-round3.log`、`/var/tmp/opencode/round2-browser-round3.log`。
+- 本番ビルド（preview 5181）: `pwa-offline.mjs` ALL PASS、`bytes.mjs` ALL PASS（最大 543,302B `/assets/AppPage-Do4xxNuh.js`、上限 1,048,576B）。
+- 未検証: Chromebook 実機の読み上げ・手書き、iOS/Android 実機表示、学校 GAS 実デプロイ。

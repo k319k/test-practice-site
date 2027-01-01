@@ -1574,6 +1574,11 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
     if (!session) return fail("auth_required", "学校アカウントでログインしてください", 401);
     if (!csrfOk(req, session)) return fail("csrf", "CSRFトークンが一致しません", 403);
+    // 仮アカウントのまま個人メールを登録すると、確認待ちのメールで claims 一覧から消え、
+    // Chromebook 側の「自分です」も選べなくなる。画面と同じく仮アカウントは拒否する。
+    if (session.user.status !== "active") {
+      return fail("provisional", "仮アカウントでは個人メールを登録できません。学校のChromebookで「自分です」を選んでから登録してください", 403);
+    }
     if (!(await rateLimit(env, `link:${session.user.id}`, 5, 86400))) return fail("rate_limited", "登録の回数が上限です", 429);
     const body = (await req.json().catch(() => null)) as { email?: string; email2?: string } | null;
     const email = (body?.email ?? "").trim().toLowerCase();
