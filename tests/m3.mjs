@@ -1,6 +1,7 @@
 // 自作テストの共有（M3 / 設計書 6.5）の画面テスト。
 // 使い方: npm run dev を起動し、BASE=http://localhost:5180 CHROME=<chromeのパス> node tests/m3.mjs
 import { chromium } from "playwright";
+import { dismissNotices } from "./helpers.mjs";
 import { execSync } from "node:child_process";
 
 const resetLimits = () => { try { execSync('npx void db execute "delete from rate_limits"', { stdio: "ignore" }); } catch { /* 本番相手では実行しない */ } };
@@ -39,12 +40,14 @@ async function login(page, email) {
   await page.locator("#login-submit").click();
   await page.waitForTimeout(1200);
   await acceptConsent(page);
+  await dismissNotices(page);
 }
 resetLimits();
 
 // ── ゲスト：端末内だけ。共有テストは見えない ──
 const guest = await newPage();
 await guest.goto(BASE + "/my");
+  await dismissNotices(guest);
 await guest.waitForSelector(".page-narrow h1");
 check("ゲストには端末内保存と案内が出る", /この端末にだけ保存/.test(await guest.locator(".lede").innerText()));
 await guest.locator("#my-new").click();
@@ -57,6 +60,7 @@ await guest.waitForTimeout(400);
 const guestRow = guest.locator(".mastery-row", { hasText: "ゲストの小テスト" });
 check("ゲストの自作テストは端末内のみ表示", (await guestRow.count()) === 1 && /端末内のみ/.test(await guestRow.innerText()));
 await guest.reload();
+  await dismissNotices(guest);
 await guest.waitForSelector(".mastery-row");
 check("ゲストの自作テストは再読み込み後も残る", (await guest.locator(".mastery-row", { hasText: "ゲストの小テスト" }).count()) === 1);
 check("ゲストは共有テストAPIを呼べない", (await guest.evaluate(() => fetch("/api/my-tests").then((r) => r.status))) === 401);
@@ -65,6 +69,7 @@ check("ゲストは共有テストAPIを呼べない", (await guest.evaluate(() 
 const a = await newPage();
 await login(a, "demo.student@example.com");
 await a.goto(BASE + "/my");
+  await dismissNotices(a);
 await a.waitForSelector("#my-new");
 await a.locator("#my-new").click();
 await a.locator("#my-title").fill("クラス共有MI");
@@ -82,6 +87,7 @@ await a.screenshot({ path: `${shots}/m3-01-owner.png`, fullPage: true });
 const b = await newPage();
 await login(b, "demo.student2@example.com");
 await b.goto(BASE + "/my");
+  await dismissNotices(b);
 await b.waitForSelector(".page-narrow h1");
 await b.waitForTimeout(600);
 const bShared = b.locator(".mastery-row", { hasText: "クラス共有MI" });
@@ -105,12 +111,14 @@ check("共有テストの解答もサーバへ送信しない", qBefore >= 0 && 
 const o = await newPage();
 await login(o, "demo.other@example.com");
 await o.goto(BASE + "/my");
+  await dismissNotices(o);
 await o.waitForSelector(".page-narrow h1");
 await o.waitForTimeout(500);
 check("別クラスの生徒にはクラス共有が届かない", (await o.locator(".mastery-row", { hasText: "クラス共有MI" }).count()) === 0);
 
 // ── ゲストには共有テストが見えない ──
 await guest.reload();
+  await dismissNotices(guest);
 await guest.waitForSelector(".page-narrow h1");
 check("ゲストの画面に共有テストは出ない", !(await guest.locator("body").innerText()).includes("クラス共有MI"));
 
@@ -121,6 +129,7 @@ await a.locator("#my-save").click();
 await a.waitForTimeout(500);
 check("自分のテストは自分のみに戻せる", /自分のみ/.test(await a.locator(".mastery-row", { hasText: "クラス共有MI" }).innerText()));
 await b.goto(BASE + "/my");
+  await dismissNotices(b);
 await b.waitForSelector(".page-narrow h1");
 await b.waitForTimeout(500);
 check("共有をやめると同じクラスの生徒から消える", (await b.locator(".mastery-row", { hasText: "クラス共有MI" }).count()) === 0);

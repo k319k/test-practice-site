@@ -28,17 +28,21 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
   const maxN = Math.max(10, ...days.map((d) => d.n));
   const total14 = days.reduce((sum, d) => sum + d.n, 0);
 
-  // 苦手（err > 0）の上位
+  // 苦手（err > 0）の上位。同じ項目の fwd/rev は1行にまとめ、誤答数を合算する
   const weakAll = useMemo(() => {
     const rows: Array<{ book: Book; no: number; prompt: string; answer: string; err: number; level: number }> = [];
     for (const book of books) {
       for (const it of book.items) {
+        let err = 0;
+        let level = 0;
         for (const dir of ["fwd", "rev"] as const) {
           const p = getProgress(data, book.id, String(it.no), dir);
           if (p && p.err > 0) {
-            rows.push({ book, no: it.no, prompt: it.prompt, answer: it.answer, err: p.err, level: p.level });
+            err += p.err;
+            level = Math.max(level, p.level);
           }
         }
+        if (err > 0) rows.push({ book, no: it.no, prompt: it.prompt, answer: it.answer, err, level });
       }
     }
     return rows.sort((a, b) => b.err - a.err);
@@ -51,10 +55,16 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
       let seen = 0;
       let stable = 0;
       for (const it of book.items) {
-        const p = getProgress(data, book.id, String(it.no), "fwd");
-        if (p && p.asked > 0) {
+        let asked = false;
+        let stableItem = false;
+        for (const dir of ["fwd", "rev"] as const) {
+          const p = getProgress(data, book.id, String(it.no), dir);
+          if (p && p.asked > 0) asked = true;
+          if (p && p.level >= 3) stableItem = true;
+        }
+        if (asked) {
           seen++;
-          if (p.level >= 3) stable++;
+          if (stableItem) stable++;
         }
       }
       out.push({ book, seen, stable });

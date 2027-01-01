@@ -2,7 +2,7 @@ import { applyAnswer, clampAnswerMs, computeWeight, emptyState, timeSuspicious }
 import type { ItemState, QuestionMode } from "../src/engine/types";
 import { diffBook, makeDistractors, summarizeDiff, validateImportBook, type ExistingItem } from "./import";
 import { parseChoiceCount } from "../src/lib/choiceCount";
-import { canTouchClaim, classNumber, matchesRosterIdentity, normalizeGrade } from "./claims";
+import { canTouchClaim, classNumber, matchesRosterIdentity, normalizeGrade, sameSchoolNo } from "./claims";
 import { assertSafeTables, retentionPlan } from "./retention";
 import { decideRosterLink } from "./roster";
 import { deviceNameFromUA } from "./device";
@@ -408,7 +408,10 @@ function scopeTargetFor(scope: MyTestScope, user: SessionUser["user"]): { ok: tr
   if (scope === "self") return { ok: true, target: null };
   if (scope === "class") {
     if (!user.klass) return { ok: false, message: "クラスが登録されていないため、クラスには公開できません" };
-    return { ok: true, target: classNumber(user.klass, user.grade) ?? user.klass };
+    const cls = classNumber(user.klass, user.grade) ?? user.klass;
+    const grade = normalizeGrade(user.grade);
+    // 学年も含めて保存する（"1" だけだと他学年の同じ組番号と衝突する）
+    return { ok: true, target: grade ? `${grade}-${cls}` : cls };
   }
   if (!user.grade) return { ok: false, message: "学年が登録されていないため、学年には公開できません" };
   return { ok: true, target: normalizeGrade(user.grade) ?? user.grade };
@@ -423,8 +426,17 @@ function canViewMyTest(
   if (String(row.owner_id ?? "") === user.id) return true;
   if (row.scope === "class" && user.klass) {
     const mine = classNumber(user.klass, user.grade);
-    const target = classNumber(String(row.scope_target ?? ""), user.grade);
-    if (mine !== null && target !== null && mine === target) return true;
+    const targetRaw = String(row.scope_target ?? "");
+    const target = classNumber(targetRaw, user.grade);
+    if (mine === null || target === null || mine !== target) return false;
+    // 学年入りの scope_target（例 "3-1"）は classNumber 側で学年違いを弾く。
+    // 旧形式で組番号だけの行は、作成者の学年（owner_grade）と比較して他学年へ漏らさない。
+    const hasGrade = /^\d+\D+\d+$/.test(targetRaw);
+    if (!hasGrade) {
+      const ownerGrade = normalizeGrade((row as { owner_grade?: unknown }).owner_grade as string | null | undefined);
+      if (ownerGrade && normalizeGrade(user.grade) !== ownerGrade) return false;
+    }
+    return true;
   }
   if (row.scope === "grade" && user.grade && normalizeGrade(String(row.scope_target ?? "")) === normalizeGrade(user.grade)) return true;
   return false;
@@ -938,9 +950,9 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         WHERE NOT EXISTS (
           SELECT 1 FROM notices m WHERE m.body = n.body AND m.created_at > n.created_at
         )
-        ORDER BY (importance = 'important') DESC, created_at DESC LIMIT 8`,
+        ORDER BY (importance = 'important') DESC, created_at DESC LIMIT ?`,
     )
-      .bind(session?.user.id ?? null, session?.user.id ?? null)
+      .bind(session?.user.id ?? null, session?.user.id ?? null, session?.user.role === "teacher" || session?.user.role === "admin" ? 50 : 10)
       .all();
     let account: Record<string, unknown> | null = null;
     if (session) {
@@ -1098,7 +1110,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     // ── GET /api/my-tests 一覧（自分の分＋公開範囲内の共有分。作成者はニックネームのみ）──
     if (path === "/api/my-tests" && method === "GET") {
       const rows = await env.DB.prepare(
-        `SELECT b.id, b.title, b.emoji, b.hand, b.scope, b.scope_target, b.owner_id, b.item_count, b.created_at, b.updated_at, u.nickname AS author,
+        `SELECT b.id, b.title, b.emoji, b.hand, b.scope, b.scope_target, b.owner_id, b.item_count, b.created_at, b.updated_at, u.nickname AS author, u.grade AS owner_grade,
                 CASE WHEN b.owner_id = ? THEN 1 ELSE 0 END AS mine
            FROM books b JOIN users u ON u.id = b.owner_id
           WHERE b.kind = 'my' AND u.role <> 'guest'
@@ -1108,7 +1120,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         .bind(session.user.id, session.user.id)
         .all<Record<string, unknown>>();
       // 組・学年の表記ゆれ（"3-1" と "1" 等）は canViewMyTest と同じ正規化で判定する
-      const visible = rows.results.filter((row) => canViewMyTest(session.user, row)).slice(0, 100);
+      const visible = rows.results.filter((row) => canViewMyTest(session.user, row));
       return json({ tests: visible.map(myTestMetaOut) });
     }
 
@@ -1116,7 +1128,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     if (method === "GET") {
       const id = decodeURIComponent(path.slice("/api/my-tests/".length));
       const row = await env.DB.prepare(
-        `SELECT b.id, b.title, b.emoji, b.hand, b.scope, b.scope_target, b.owner_id, b.item_count, b.created_at, b.updated_at, u.nickname AS author,
+        `SELECT b.id, b.title, b.emoji, b.hand, b.scope, b.scope_target, b.owner_id, b.item_count, b.created_at, b.updated_at, u.nickname AS author, u.grade AS owner_grade,
                 CASE WHEN b.owner_id = ? THEN 1 ELSE 0 END AS mine
            FROM books b JOIN users u ON u.id = b.owner_id
           WHERE b.id = ? AND b.kind = 'my' AND u.role <> 'guest'`,
@@ -1594,12 +1606,21 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const me = { grade: session.user.grade, klass: session.user.klass, name: session.user.name ?? null };
     // 名簿と仮登録で組の持ち方（"3-1" / "1"）が違うことがあるので、学年・組の比較は
     // SQL ではなく canTouchClaim（claims.ts）に任せる。
-    const rows = await env.DB.prepare(
-      `SELECT u.id, u.grade, u.klass, u.name, e.email_enc
-         FROM users u JOIN email_auth e ON e.user_id = u.id
-        WHERE u.status='provisional' AND e.status='verified'
-        ORDER BY u.created_at DESC LIMIT 200`,
-    ).all<Record<string, unknown>>();
+    // 同学年の仮アカウントだけを先に絞る（全体で200件に切ると古い仮が一覧から消える）
+    const myGrade = normalizeGrade(session.user.grade);
+    const rows = myGrade
+      ? await env.DB.prepare(
+          `SELECT u.id, u.grade, u.klass, u.name, e.email_enc
+             FROM users u JOIN email_auth e ON e.user_id = u.id
+            WHERE u.status='provisional' AND e.status='verified' AND (u.grade=? OR u.grade=?)
+            ORDER BY u.created_at DESC`,
+        ).bind(myGrade, session.user.grade ?? myGrade).all<Record<string, unknown>>()
+      : await env.DB.prepare(
+          `SELECT u.id, u.grade, u.klass, u.name, e.email_enc
+             FROM users u JOIN email_auth e ON e.user_id = u.id
+            WHERE u.status='provisional' AND e.status='verified'
+            ORDER BY u.created_at DESC`,
+        ).all<Record<string, unknown>>();
     await env.DB.prepare("INSERT INTO audit_log (id, actor_id, action, target_id, created_at) VALUES (?,?,?,?,?)")
       .bind(uuid(), session.user.id, "claims_list", session.user.id, nowISO())
       .run();
@@ -1649,10 +1670,16 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(user_id,item_id,dir) DO UPDATE SET
              asked=asked+excluded.asked, correct=correct+excluded.correct,
-             err=MAX(err,excluded.err), last_wrong=MAX(COALESCE(last_wrong,0),COALESCE(excluded.last_wrong,0)),
-             last_asked=MAX(COALESCE(last_asked,0),COALESCE(excluded.last_asked,0)),
-             last_ok_day=COALESCE(excluded.last_ok_day,last_ok_day), ok_days=MAX(ok_days,excluded.ok_days),
-             ms_ema=COALESCE(excluded.ms_ema,ms_ema), streak=MAX(streak,excluded.streak), level=MAX(level,excluded.level)`,
+             err=MAX(err,excluded.err),
+             last_wrong=CASE WHEN COALESCE(excluded.client_at,0) >= COALESCE(client_at,0) THEN excluded.last_wrong ELSE last_wrong END,
+             last_asked=CASE WHEN COALESCE(excluded.client_at,0) >= COALESCE(client_at,0) THEN excluded.last_asked ELSE last_asked END,
+             last_ok_day=CASE WHEN COALESCE(excluded.client_at,0) >= COALESCE(client_at,0) THEN excluded.last_ok_day ELSE last_ok_day END,
+             ok_days=CASE WHEN COALESCE(excluded.client_at,0) >= COALESCE(client_at,0) THEN excluded.ok_days ELSE ok_days END,
+             ms_ema=CASE WHEN COALESCE(excluded.client_at,0) >= COALESCE(client_at,0) THEN excluded.ms_ema ELSE ms_ema END,
+             streak=CASE WHEN COALESCE(excluded.client_at,0) >= COALESCE(client_at,0) THEN excluded.streak ELSE streak END,
+             level=CASE WHEN COALESCE(excluded.client_at,0) >= COALESCE(client_at,0) THEN excluded.level ELSE level END,
+             err_seed=CASE WHEN COALESCE(excluded.client_at,0) >= COALESCE(client_at,0) THEN excluded.err_seed ELSE err_seed END,
+             client_at=MAX(COALESCE(client_at,0),COALESCE(excluded.client_at,0))`,
         )
           .bind(
             session.user.id,
@@ -1699,6 +1726,28 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
           .bind(session.user.id, d.date, d.book_id, d.cnt_self, d.cnt_choice, d.cnt_typed, d.cnt_ranked, d.study_sec)
           .run();
       }
+      // 仮アカウントが持つ自作テストは本人の所有へ移す
+      await env.DB.prepare("UPDATE books SET owner_id=? WHERE owner_id=? AND kind='my'").bind(session.user.id, id).run();
+      // 個人試験日程と既読も本人へ引き継ぐ
+      await env.DB.prepare("UPDATE exam_events SET owner_id=? WHERE owner_id=?").bind(session.user.id, id).run();
+      await env.DB.prepare("INSERT OR IGNORE INTO notice_reads (user_id, notice_id, read_at) SELECT ?, notice_id, read_at FROM notice_reads WHERE user_id=?").bind(session.user.id, id).run();
+      // 研究データ: 同意状態と仮名IDの記録を本人へ付け替える（孤児を残さない）
+      const claimUser = await env.DB.prepare("SELECT research_consent, consent_at FROM users WHERE id=?").bind(id).first<{ research_consent: number; consent_at: string | null }>();
+      if (Number(claimUser?.research_consent) === 1) {
+        await env.DB.prepare("UPDATE users SET research_consent=1, consent_at=COALESCE(consent_at, ?) WHERE id=?").bind(claimUser?.consent_at ?? nowISO(), session.user.id).run();
+      }
+      if (env.RESEARCH_PID_KEY) {
+        const oldPid = await pseudonymId(env.RESEARCH_PID_KEY, id);
+        const newPid = await pseudonymId(env.RESEARCH_PID_KEY, session.user.id);
+        const rd = await env.DB.prepare("SELECT set_id, phase, score, consent_at FROM research_data WHERE pid=?").bind(oldPid).all<{ set_id: string; phase: string; score: number; consent_at: string }>();
+        for (const row of rd.results) {
+          await env.DB.prepare(
+            `INSERT INTO research_data (pid,set_id,phase,score,consent_at) VALUES (?,?,?,?,?)
+             ON CONFLICT(pid,set_id,phase) DO UPDATE SET score=research_data.score+excluded.score`,
+          ).bind(newPid, row.set_id, row.phase, row.score, row.consent_at).run();
+        }
+        await env.DB.prepare("DELETE FROM research_data WHERE pid=?").bind(oldPid).run();
+      }
       // Chromebookで設定した未確認メールより、本人確認済みの仮アカウントのメールを引き継ぐ。
       await env.DB.prepare("DELETE FROM email_auth WHERE user_id=?").bind(session.user.id).run();
       await env.DB.prepare("UPDATE email_auth SET user_id=? WHERE id=?").bind(session.user.id, verifiedEmail.id).run();
@@ -1713,6 +1762,11 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       return json({ merged: true });
     }
     // 「違います」= 破棄。仮アカウントではログインできなくする
+    // 仮アカウントの自作テスト（と問題）を先に消す（users の外部キーで止まらないように）
+    await env.DB.prepare("DELETE FROM books WHERE owner_id=? AND kind='my'").bind(id).run();
+    if (env.RESEARCH_PID_KEY) {
+      await env.DB.prepare("DELETE FROM research_data WHERE pid=?").bind(await pseudonymId(env.RESEARCH_PID_KEY, id)).run();
+    }
     await env.DB.prepare("DELETE FROM email_auth WHERE user_id=?").bind(id).run();
     await env.DB.prepare("DELETE FROM item_state WHERE user_id=?").bind(id).run();
     await env.DB.prepare("DELETE FROM daily_log WHERE user_id=?").bind(id).run();
@@ -2104,6 +2158,9 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const v = validateImportBook(body);
     if (!v.ok) return fail("invalid", v.message, 400);
     const book = v.book;
+    // 自作テストは教材ではない。IDを指定して上書き・公開することはできない
+    const existingBook = await env.DB.prepare("SELECT version, kind FROM books WHERE id=?").bind(book.id).first<{ version: number; kind: string }>();
+    if (existingBook?.kind === "my") return fail("reserved", "自作テストは教材として取り込めません", 400);
 
     const existingRows = await env.DB.prepare(
       "SELECT id, no, prompt, answer, group_no, pos, example, gen, distractors, reading, sentence, choices, explanation FROM items WHERE book_id = ?",
@@ -2144,7 +2201,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     }));
 
     // 教材の版を上げる（8.4）
-    const exists = await env.DB.prepare("SELECT version FROM books WHERE id=?").bind(book.id).first<{ version: number }>();
+    const exists = existingBook;
     if (exists) {
       await env.DB.prepare("UPDATE books SET title=?, version=?, item_count=?, subject=?, kind=? WHERE id=?")
         .bind(book.title, Number(exists.version) + 1, prepared.length, book.subject, book.kind, book.id)
@@ -2217,10 +2274,9 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     // 4.5: 週間・月間。1問以上解いた人の1人あたり平均で比べる（人数差の影響を除く）
     const days = new URL(req.url).searchParams.get("period") === "month" ? 30 : 7;
     const since = `date('now','-${days} day')`;
-    const classes = await env.DB.prepare(
-      `SELECT u.klass AS klass,
-              COUNT(*) AS people,
-              SUM(p.total) AS total
+    // 学年と組を正規化してから集計する（"3-1" と "1" の表記ゆれ、別学年の同じ組番号を混ぜない）
+    const classRows = await env.DB.prepare(
+      `SELECT u.grade AS grade, u.klass AS klass, p.total AS total
          FROM (
            SELECT user_id, SUM(cnt_ranked) AS total,
                   SUM(cnt_self + cnt_choice + cnt_typed) AS answered
@@ -2228,32 +2284,47 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
          ) p
          JOIN users u ON u.id = p.user_id
         WHERE u.status='active' AND u.role='student' AND u.klass IS NOT NULL
-          AND p.answered > 0
-        GROUP BY u.klass`,
-    ).all<{ klass: string; people: number; total: number }>();
+          AND p.answered > 0`,
+    ).all<{ grade: string | null; klass: string; total: number }>();
+    const classAgg = new Map<string, { grade: string | null; cls: string; people: number; total: number }>();
+    for (const r of classRows.results) {
+      const grade = normalizeGrade(r.grade);
+      const cls = classNumber(r.klass, grade) ?? String(r.klass);
+      const key = `${grade}|${cls}`;
+      const cur = classAgg.get(key) ?? { grade: grade || null, cls, people: 0, total: 0 };
+      cur.people += 1;
+      cur.total += Number(r.total ?? 0);
+      classAgg.set(key, cur);
+    }
+    const classes = { results: [...classAgg.values()] };
     const personal = await env.DB.prepare(
       `SELECT COALESCE(u.nickname, '参加者') AS nickname, SUM(d.cnt_ranked) AS total, u.id AS uid
          FROM daily_log d JOIN users u ON u.id = d.user_id
-        WHERE u.rank_opt_in=1 AND u.status='active' AND d.date >= ${since}
+        WHERE u.rank_opt_in=1 AND u.status='active' AND u.role='student' AND d.date >= ${since}
         GROUP BY u.id ORDER BY total DESC LIMIT 10`,
     ).all<{ nickname: string; total: number; uid: string }>();
     const all = await env.DB.prepare(
       `SELECT u.id AS uid, SUM(d.cnt_ranked) AS total
          FROM daily_log d JOIN users u ON u.id = d.user_id
-        WHERE u.rank_opt_in=1 AND u.status='active' AND d.date >= ${since}
+        WHERE u.rank_opt_in=1 AND u.status='active' AND u.role='student' AND d.date >= ${since}
         GROUP BY u.id ORDER BY total DESC`,
     ).all<{ uid: string; total: number }>();
-    const mine = await env.DB.prepare(
-      `SELECT COALESCE(SUM(cnt_ranked),0) AS total FROM daily_log WHERE user_id=? AND date >= ${since}`,
-    )
-      .bind(session.user.id)
-      .first<{ total: number }>();
+    const mine = session.user.role === "student"
+      ? await env.DB.prepare(
+          `SELECT COALESCE(SUM(cnt_ranked),0) AS total FROM daily_log WHERE user_id=? AND date >= ${since}`,
+        )
+          .bind(session.user.id)
+          .first<{ total: number }>()
+      : { total: 0 };
     const myIdx = all.results.findIndex((r) => r.uid === session.user.id);
     return json({
       period: days === 30 ? "month" : "week",
       classRanking: classes.results
-        .filter((c) => Number(c.people) > 0)
-        .map((c) => ({ klass: c.klass, avg: Number(c.total) / Number(c.people), people: Number(c.people) }))
+        .filter((c) => c.people > 0)
+        .map((c) => {
+          const label = c.grade ? `${c.grade}-${c.cls}` : c.cls;
+          return { klass: label, avg: c.total / c.people, people: c.people };
+        })
         .sort((a, b) => b.avg - a.avg),
       personal: personal.results.map((p) => ({ nickname: p.nickname, count: Number(p.total) })),
       me: { rank: myIdx >= 0 ? myIdx + 1 : null, count: Number(mine?.total ?? 0) },
@@ -2373,20 +2444,16 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       return fail("invalid_filter", "日付・学年・組を正しく指定してください", 400);
     }
 
-    const studentFilter = schoolNo ? " AND u.school_no=?" : "";
     const studentsQuery = env.DB.prepare(
       `SELECT u.id, u.grade, u.klass, u.school_no,
               COALESCE(d.cnt_self,0) AS cnt_self, COALESCE(d.cnt_choice,0) AS cnt_choice,
               COALESCE(d.cnt_typed,0) AS cnt_typed, COALESCE(d.cnt_ranked,0) AS cnt_ranked,
               COALESCE(d.study_sec,0) AS study_sec
          FROM users u LEFT JOIN daily_log d ON d.user_id=u.id AND d.date=?
-        WHERE u.role='student' AND u.status='active' AND u.grade=? AND u.klass=?${studentFilter}
+        WHERE u.role='student' AND u.status='active' AND u.grade=? AND u.klass=?
         ORDER BY u.school_no`,
     );
-    const studentsResult = await (schoolNo
-      ? studentsQuery.bind(date, grade, klass, schoolNo)
-      : studentsQuery.bind(date, grade, klass)
-    ).all<{
+    const studentsResult = await studentsQuery.bind(date, grade, klass).all<{
       id: string;
       grade: string;
       klass: string;
@@ -2403,13 +2470,10 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
          FROM daily_book_log d
          JOIN users u ON u.id=d.user_id
          JOIN books b ON b.id=d.book_id
-        WHERE d.date=? AND u.role='student' AND u.status='active' AND u.grade=? AND u.klass=? AND b.kind<>'my'${studentFilter}
+        WHERE d.date=? AND u.role='student' AND u.status='active' AND u.grade=? AND u.klass=? AND b.kind<>'my'
         ORDER BY u.school_no, b.subject, b.title`,
     );
-    const booksResult = await (schoolNo
-      ? bookRows.bind(date, grade, klass, schoolNo)
-      : bookRows.bind(date, grade, klass)
-    ).all<{
+    const booksResult = await bookRows.bind(date, grade, klass).all<{
       user_id: string;
       book_id: string;
       subject: string;
@@ -2426,7 +2490,19 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       books.push(row);
       byStudent.set(row.user_id, books);
     }
-    const students = studentsResult.results.map((student) => {
+    // 番号は学年通し（109）と組内番号（9）を同一視して照合する（仮登録と同じ規則）
+    const matchedStudents = schoolNo
+      ? studentsResult.results.filter((st) => sameSchoolNo(st.school_no, schoolNo))
+      : studentsResult.results;
+    const matchedIds = new Set(matchedStudents.map((st) => st.id));
+    for (const row of booksResult.results) {
+      if (!matchedIds.has(row.user_id)) {
+        // 絞り込み対象外の生徒の内訳は返さない
+        const list = byStudent.get(row.user_id);
+        if (list) list.length = 0;
+      }
+    }
+    const students = matchedStudents.map((student) => {
       const books = byStudent.get(student.id) ?? [];
       const total = {
         answers: Number(student.cnt_self) + Number(student.cnt_choice) + Number(student.cnt_typed),

@@ -2012,3 +2012,46 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
   - C: 仮登録（3年1組・番号 D3・姓 デモ生徒3・メール `k319.k319.k319.k319+prod-c@gmail.com`）。同じクラスの B が共有したテストが届き、5問・4択で出題・判定できることを確認。
 - 後片付け: B をアカウント削除すると C から共有テストが消え、C も削除してどちらも `/api/progress` が 401 に戻ることを確認（本番に仮登録アカウントは残していない）。
 - 未検証: 本番の教員・生徒の本登録アカウントでのログイン（メールアドレスが手元に無いため）。仮登録アカウントは status=provisional のためランキング・クラス集計の対象外で、その画面はローカルのデモアカウントで検証済み。
+
+## 第75回（2027-01-02）全機能監査で見つかった不具合の修正と回帰テスト
+
+### 1. 見つけて直した不具合
+
+ワーカー（API）:
+
+- W1 クラス共有の自作テストが学年をまたいで見えていた: `scope_target` に学年を含め、旧形式（組番号のみ）は作成者の学年で判定するよう修正。
+- W2 クラスランキングが別学年の同じ組番号や `3-1`/`1` の表記ゆれを混ぜていた: 学年と組を正規化して集計。個人ランキングも `role='student'` に限定。
+- W3 未送信キューが51件以上だと `POST /api/sync` が400で永久に失敗していた: クライアントを50件ずつ分割送信にし、教材から消えた項目（`unknown_item`）だけキューから除外。
+- W4 自作テストを持つ仮アカウントの統合・破棄が外部キーで500になっていた: 自作テストを本人へ移管（破棄時は削除）し、関連データも整理。
+- W5/W6 統合で研究データが孤児になり、古い側の学習状態で上書きされ、試験日程・既読が消えていた: 研究データを新しい仮名IDへ移管、学習状態は `client_at` の新しい側を採用、試験日程・既読・同意状態を引き継ぐ。
+- W7 claims 一覧が全体200件で切られていた: 同学年で先に絞り、上限を撤去。
+- W8 日別学習状況が組内番号（例: 9）で学年通し番号（109）の生徒を引けなかった: `sameSchoolNo` で照合。
+- W9 自作テスト一覧が100件で切られていた: 上限を撤去。
+- W10 教員の教材取込が生徒の自作テストを上書きでき、`subject/kind: my` の孤立教材を作れた: `kind='my'` の上書き禁止と `my` の取込禁止。
+- `/api/bootstrap` のお知らせ上限を仕様どおり生徒10件・教員/管理者50件に修正。
+
+画面（フロントエンド）:
+
+- F1 数学の選択式で `answer`（例: `x = 3`）と選択肢（`3`）が不一致で、正解を選んでも誤答になっていた: `choiceAnswer` を導入して判定・正解表示に使用。
+- F2 判定表示中に中断→再開すると解答済みの問題が再出題されていた: 中断時の `served` 件数と `current` を調整。
+- F3 入力式で IME の変換確定 Enter が解答送信になっていた: `isComposing` / `keyCode===229` を無視。
+- F4 復習を挟んだ中断復帰で位置・残数がずれていた: `servedRetries` を保存・復元。
+- F5 タイマー学習の進捗が「1/1000」と表示されていた: タイマー時は「1問」と表示。
+- F6 作業タイマー満了と最終問題が重なると「結果を見る」が休憩画面へ進んでいた: 最終問題は結果画面へ。
+- F7 連打（1.2秒未満）のあと進捗セルの現在位置がずれていた: 記録対象だけでセルを描画。
+- F8 記録画面の苦手一覧が fwd/rev で同じ項目を重複表示し、誤答数も分かれていた: 項目単位でまとめて合算。
+- F9 定着率が rev（書き→読み）の学習を反映していなかった: fwd/rev 両方を参照。
+- F10 バックアップ読み込みが確認文の「上書き」と違いマージになっていた: 設定・星・進捗をバックアップ内容で置き換え。
+- セット終了時（`onFinish`）に未送信の解答をすぐ送るようにした。
+
+### 2. 検証
+
+- 再現・修正確認: `/var/tmp/opencode/repro-audit.mjs` 11項目 ALL PASS（W1〜W10）。
+- 新規回帰テスト:
+  - `tests/regressions.test.ts`: 数学の選択肢と `choiceAnswer` の一致、中断復帰の `servedRetries`（3件）。
+  - `tests/regressions-browser.mjs`: 数学の選択式正解判定、タイマー表示、連打時の進捗、判定中の中断復帰、IME Enter、苦手一覧の重複解消、定着率の rev 反映、バックアップ復元（16 PASS）。
+- 単体・型: `npm run typecheck` 0エラー、`npm test` 22ファイル223件 PASS。
+- ローカル（`npm run dev`、ローカル D1 を fresh seed）: `api.mjs` 101 PASS、`e2e.mjs` 45 PASS、`e2e-new.mjs` 54 PASS、`m3.mjs` 16 PASS、`p2p3.mjs` 7 PASS、`paths.mjs` 18 PASS、`desktop.mjs` 316 PASS、`choices-browser.mjs` 9 PASS、`choice-count-browser.mjs` 7 PASS、`number-range-browser.mjs` 16 PASS、`study-modes.mjs` 26 PASS、`teacher-admin.mjs` 20 PASS、`user-pages.mjs` 18 PASS、`api-guard.mjs` 28 PASS、`regressions-browser.mjs` 16 PASS。
+- 本番ビルド（`npm run build`、`vite preview` http://localhost:5181）: `pwa-offline.mjs` 17 PASS、`bytes.mjs` ALL PASS（最大 540,016B `/assets/AppPage-DdsWqpAR.js`、上限 1,048,576B）。
+- 画面テストの共通補助 `tests/helpers.mjs` を追加し、fresh seed でも未読お知らせポップアップに邪魔されないよう既存テストを補強。
+- ログ: `/var/tmp/opencode/reg-*.log`、`/var/tmp/opencode/repro-audit-after.log`、`/var/tmp/opencode/typecheck-reg.log`、`/var/tmp/opencode/vitest-reg.log`、`/var/tmp/opencode/build-reg.log`。

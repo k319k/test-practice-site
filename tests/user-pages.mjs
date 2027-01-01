@@ -2,6 +2,7 @@
 // ローカルのデモアカウントで動く。本番データには触れない。
 // 使い方: npm run dev を起動して BASE=http://localhost:5180 node tests/user-pages.mjs
 import { chromium } from "playwright";
+import { dismissNotices } from "./helpers.mjs";
 import { readFileSync } from "node:fs";
 
 const BASE = process.env.BASE ?? "http://localhost:5180";
@@ -20,6 +21,7 @@ page.on("console", (m) => { if (m.type() === "error" && !/40[014]|409/.test(m.te
 
 // ── ゲストのランキング: ログイン案内と切り替え ──
 await page.goto(BASE + "/ranking", { waitUntil: "networkidle" });
+  await dismissNotices(page);
 await page.waitForSelector(".ranking-panel");
 await page.waitForTimeout(500);
 const guestRanking = await page.locator(".ranking-panel").innerText();
@@ -54,6 +56,7 @@ check("ログインするとサイドバーに利用者が出る", (await page.l
 
 // ── ランキング（ログイン中） ──
 await page.goto(BASE + "/ranking", { waitUntil: "networkidle" });
+  await dismissNotices(page);
 await page.waitForSelector(".ranking-panel");
 await page.locator('[aria-labelledby="ranking-kind-label"] button', { hasText: "クラス対抗" }).click();
 await page.waitForTimeout(1200);
@@ -70,6 +73,7 @@ check("ランキングの「ホームへ」で戻れる", new URL(page.url()).pa
 
 // ── 記録画面 ──
 await page.goto(BASE + "/progress", { waitUntil: "networkidle" });
+  await dismissNotices(page);
 await page.waitForSelector(".bar-chart", { timeout: 8000 });
 check("記録画面に学習量のグラフが出る", await page.locator(".bar-chart").isVisible());
 const progressText = await page.locator("main").innerText();
@@ -78,6 +82,7 @@ check("記録画面に解答数・定着・苦手の見出しがある", progres
 
 // ── 端末: バックアップの保存と読み込み ──
 await page.goto(BASE + "/devices", { waitUntil: "networkidle" });
+  await dismissNotices(page);
 await page.waitForSelector("#dev-data-title");
 // 星を1つ付けてから保存し、消して読み込む
 await page.evaluate(() => {
@@ -86,6 +91,7 @@ await page.evaluate(() => {
   localStorage.setItem("tps:v1", JSON.stringify(raw));
 });
 await page.reload({ waitUntil: "networkidle" });
+  await dismissNotices(page);
 await page.waitForSelector("#dev-data-title");
 const [download] = await Promise.all([
   page.waitForEvent("download", { timeout: 10000 }),
@@ -104,6 +110,7 @@ await page.evaluate(() => {
   localStorage.setItem("tps:v1", JSON.stringify(raw));
 });
 await page.reload({ waitUntil: "networkidle" });
+  await dismissNotices(page);
 await page.waitForSelector("#dev-data-title");
 page.once("dialog", (d) => void d.accept());
 await page.locator('input[type="file"][accept*=".json"]').setInputFiles(backupPath);

@@ -1,12 +1,14 @@
 // 受け取るファイルの大きさを実測する。合計と最大が 1MB 未満かを確かめる。
 // 使い方: BASE=https://... node tests/bytes.mjs
 import { chromium } from "playwright";
+import { dismissNotices } from "./helpers.mjs";
 
 const BASE = process.env.BASE ?? "http://localhost:5180";
 const LIMIT = 1024 * 1024;
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, locale: "ja-JP" });
 await page.goto(BASE, { waitUntil: "networkidle" });
+await dismissNotices(page);
 
 // 1セット解いて、学習中の API 応答も測る（教材の取得・送信の応答を含める）
 await page.locator(".book-subject-card", { hasText: "漢字" }).first().click();

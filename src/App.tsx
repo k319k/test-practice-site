@@ -3,6 +3,7 @@ import { AccountInfo, AppData, AnswerEvent, Book, DailyLog, Direction, Notice, P
 import {
   adoptUser,
   bumpDaily,
+  DEFAULT_SETTINGS,
   enqueue,
   getProgress,
   loadData,
@@ -322,16 +323,42 @@ export function App() {
   const flushing = useRef(false);
   const flush = useCallback(async () => {
     if (flushing.current) return;
-    const events = data.queue;
-    if (events.length === 0 || !hasSession()) return;
+    const queued = data.queue;
+    if (queued.length === 0 || !hasSession()) return;
     flushing.current = true;
     try {
-      await api.sync(events);
-      const ids = new Set(events.map((e) => e.eventId));
-      mutate((d) => {
-        d.queue = d.queue.filter((e) => !ids.has(e.eventId));
-      }, true);
-      setNetDown(false);
+      // サーバは1回50件まで。未送信が50件を超えても分割して順に送る
+      let rest = [...queued];
+      while (rest.length > 0) {
+        const batch = rest.slice(0, 50);
+        try {
+          await api.sync(batch);
+          const ids = new Set(batch.map((e) => e.eventId));
+          rest = rest.filter((e) => !ids.has(e.eventId));
+          mutate((d) => {
+            d.queue = d.queue.filter((e) => !ids.has(e.eventId));
+          }, true);
+          setNetDown(false);
+        } catch (e) {
+          // 教材から消えた項目のイベントは永久に拒否される。キューから外して先へ進める
+          if (e instanceof ApiError && e.status === 400 && e.code === "unknown_item") {
+            const m = /教材にない項目です:\s*([^/]+)\/(.+)$/.exec(e.message);
+            if (m) {
+              const dropIds = new Set(
+                rest.filter((ev) => ev.bookId === m[1] && String(ev.itemId) === m[2]).map((ev) => ev.eventId),
+              );
+              if (dropIds.size > 0) {
+                rest = rest.filter((ev) => !dropIds.has(ev.eventId));
+                mutate((d) => {
+                  d.queue = d.queue.filter((ev) => !dropIds.has(ev.eventId));
+                }, true);
+                continue;
+              }
+            }
+          }
+          throw e;
+        }
+      }
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setUser(null);
       // fetch 自体が失敗した（回線断・タイムアウト）ときだけオフライン扱い。
@@ -349,7 +376,7 @@ export function App() {
   // 端末側のキューは消さず、応答が返らない前提でそのまま残す。
   const flushKeepalive = useCallback(() => {
     if (data.queue.length === 0 || !hasSession()) return;
-    void api.sync(data.queue, { keepalive: true }).catch(() => undefined);
+    void api.sync(data.queue.slice(0, 50), { keepalive: true }).catch(() => undefined);
   }, [data.queue]);
 
   useInterval(() => void flush(), 20_000);
@@ -480,7 +507,10 @@ export function App() {
       retries: s.retries,
       retryCount: s.retryCount,
       extended: s.extended,
-      initialServed: s.records.filter((r) => !r.retry && !r.tooFast).length,
+      initialServed: Array.isArray(s.servedRetries)
+        ? s.servedRetries.length
+        : s.records.filter((r) => !r.retry && !r.tooFast).length,
+      servedRetries: s.servedRetries,
       current: s.current,
     });
     const current = session.next();
@@ -639,6 +669,10 @@ export function App() {
         mutate((d) => (d.activeSession = null), true);
       } else {
         const snap = quiz.session.snapshot();
+        const servedCount = quiz.session.servedCount;
+        // 判定表示中（解答済み）なら、その問題を「続きの1問目」として出し直さない
+        const answeredCurrent = quiz.current !== null && servedCount === quiz.records.length;
+        const initialServed = answeredCurrent ? servedCount : Math.max(0, servedCount - 1);
         mutate(
           (d) =>
             (d.activeSession = {
@@ -653,8 +687,9 @@ export function App() {
               timer: quiz.timer,
               savedAt: Date.now(),
               servedIds: snap.servedIds,
+              servedRetries: snap.servedRetries.slice(0, initialServed),
               // 中断時に表示していた問題（4.2 / V11）
-              current: snap.current,
+              current: answeredCurrent ? null : snap.current,
               retries: snap.retries,
               retryCount: snap.retryCount,
               extended: snap.extended,
@@ -911,9 +946,10 @@ export function App() {
         };
         if (!window.confirm("バックアップを読み込みますか？（いまの設定と学習データに上書きされます）")) return;
         mutate((d) => {
-          if (parsed.settings) d.settings = { ...d.settings, ...parsed.settings };
-          if (parsed.stars) d.stars = { ...d.stars, ...parsed.stars };
-          if (parsed.progress) d.progress = { ...d.progress, ...parsed.progress };
+          // 確認文どおり、バックアップ時点の内容で置き換える（現在の余分な記録を残さない）
+          if (parsed.settings) d.settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
+          d.stars = parsed.stars ?? {};
+          d.progress = parsed.progress ?? {};
         }, true);
         showToast("バックアップを読み込みました");
       } catch {
@@ -1111,6 +1147,8 @@ export function App() {
               setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id, itemIds: quiz.itemIds, choiceCount: quiz.choiceCount, endless: quiz.endless });
               go({ name: "result" }, true);
               mutate((d) => (d.activeSession = null), true);
+              // セット終了時に未送信の解答をすぐ送る
+              setFlushSignal((n) => n + 1);
             }}
           />
         )}

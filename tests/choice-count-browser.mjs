@@ -1,6 +1,7 @@
 // 教材ごとの出題形式（4択・6択）の画面テスト。
 // 使い方: npm run dev を起動し、BASE=http://localhost:5180 CHROME=/usr/bin/chromium node tests/choice-count-browser.mjs
 import { chromium } from "playwright";
+import { dismissNotices } from "./helpers.mjs";
 import { execSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { parseChoiceCsv } from "../src/lib/csvBook.ts";
@@ -36,6 +37,7 @@ async function newPage(vp = { width: 1280, height: 900 }) {
 }
 async function login(page, email) {
   await page.goto(BASE + "/login");
+  await dismissNotices(page);
   await page.waitForSelector('input[type="email"]');
   await page.locator('input[type="email"]').first().fill(email);
   const p = page.waitForResponse((r) => r.url().includes("/api/auth/email/start"));
@@ -63,6 +65,7 @@ resetLimits();
 const t = await newPage();
 await login(t, "demo.teacher@example.com");
 await t.goto(BASE + "/teacher");
+  await dismissNotices(t);
 await t.waitForSelector("#import-csv-file");
 const importPanel = t.locator(".panel", { has: t.locator("#import-csv-file") });
 await t.locator("#import-csv-file").setInputFiles(CSV_PATH);
@@ -76,6 +79,7 @@ await t.locator("#import-commit").click();
 await importPanel.locator(".notice").filter({ hasText: "取り込みました" }).waitFor({ timeout: 20000 });
 
 await t.reload();
+  await dismissNotices(t);
 await t.waitForSelector("#question-book");
 await t.locator("#question-book").selectOption(BOOK_ID);
 await t.waitForSelector("#book-choice-count-4");
@@ -104,6 +108,7 @@ check("4択では選択肢が4つでCSVの並び順のまま", !!item4 && shown4
 
 // 6択に切り替えて開始する（ページを開き直す）
 await s.goto(BASE + "/");
+  await dismissNotices(s);
 await openTargetBook();
 await s.locator('div[role="group"][aria-label="選択肢の数"] button', { hasText: "6択" }).click();
 check("セット設定で6択を選べる", await s.locator('div[role="group"][aria-label="選択肢の数"] button', { hasText: "6択" }).getAttribute("aria-pressed") === "true");

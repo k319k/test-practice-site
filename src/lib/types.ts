@@ -162,6 +162,8 @@ export interface StoredSession {
   retries: Array<{ itemId: string; dueAt: number; times: number; mode: Mode; seed?: number }>;
   retryCount: Record<string, number>;
   extended: number;
+  /** 中断までに消化した各問が再出題だったか（中断復帰の位置・残数を合わせる） */
+  servedRetries?: boolean[];
   /** 中断時に表示していた問題（4.2 / V11） */
   current?: { itemId: string; mode: Mode; retry: boolean; seed?: number } | null;
   records: Array<{

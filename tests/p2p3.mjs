@@ -2,6 +2,7 @@
 // 使い方: 開発サーバーを起動して BASE=http://localhost:5180 node tests/p2p3.mjs
 // ゲスト（端末内の記録のみ）で動くため、サーバーのデータには触れない。
 import { chromium } from "playwright";
+import { dismissNotices } from "./helpers.mjs";
 
 const BASE = process.env.BASE ?? "http://localhost:5180";
 let failures = 0;
@@ -20,6 +21,7 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 await page.clock.install();
 await page.goto(BASE, { waitUntil: "networkidle" });
+await dismissNotices(page);
 
 // ── F5: 期限を入れると、その日の新規枠と残り日数が出る ──
 await page.locator(".book-subject-card", { hasText: "漢字" }).first().click();
@@ -69,6 +71,7 @@ await page.evaluate(() => {
   localStorage.setItem("tps:v1", JSON.stringify(raw));
 });
 await page.reload({ waitUntil: "networkidle" });
+await dismissNotices(page);
 await page.locator(".book-subject-card", { hasText: "漢字" }).first().click();
 await page.locator(".book-row").first().click();
 await page.waitForSelector(".setup-main");

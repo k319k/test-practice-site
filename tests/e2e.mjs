@@ -28,14 +28,19 @@ if (BASE.includes("localhost") || BASE.includes("127.0.0.1")) {
 async function acceptConsent() {
   try {
     await page.waitForSelector("#consent", { timeout: 2500 });
+    await page.locator("#consent-terms").click();
+    const no = page.locator('button.radio-card[data-value="no"]');
+    if (await no.count()) await no.click();
+    await page.locator("#consent-accept").click();
+    await page.waitForSelector("#consent", { state: "detached" });
   } catch {
-    return;
+    // 同意画面が無い（既に同意済み）ときはそのまま進む
   }
-  await page.locator("#consent-terms").click();
-  const no = page.locator('button.radio-card[data-value="no"]');
-  if (await no.count()) await no.click();
-  await page.locator("#consent-accept").click();
-  await page.waitForSelector("#consent", { state: "detached" });
+  await page.waitForTimeout(400);
+  if (await page.locator(".notice-popup .btn").count()) {
+    await page.locator(".notice-popup .btn").click();
+    await page.waitForSelector(".notice-popup", { state: "detached" }).catch(() => {});
+  }
 }
 
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
@@ -119,6 +124,11 @@ async function playSet(maxSteps = 40) {
 await page.goto(BASE, { waitUntil: "networkidle" });
 
 await page.waitForSelector(".book-subject-card");
+// 未読のお知らせは初回にポップアップで出る。閉じてから操作する
+if (await page.locator(".notice-popup .btn").count()) {
+  await page.locator(".notice-popup .btn").click();
+  await page.waitForSelector(".notice-popup", { state: "detached" }).catch(() => {});
+}
 check("home renders app title", (await page.title()).includes("テスト等練習"));
 // 1024px 以上はヘッダーを左バーへ移すので、サイト名はバーの先頭に出る
 check("site title is visible", (await page.locator("h1.app-title:visible, .sidenav-title:visible").first().innerText()).includes("テスト等練習サイト"));
@@ -215,6 +225,11 @@ await page.locator(".code-input").fill(devCode);
 await page.locator("#login-submit").click();
 await page.waitForTimeout(1500);
 await acceptConsent();
+await page.waitForTimeout(400);
+if (await page.locator(".notice-popup .btn").count()) {
+  await page.locator(".notice-popup .btn").click();
+  await page.waitForSelector(".notice-popup", { state: "detached" }).catch(() => {});
+}
 check("login through demo code", (await page.locator(".sidenav-user, .topbar-user").count()) >= 1);
 await page.screenshot({ path: `${shots}/08-loggedin.png`, fullPage: true });
 
@@ -279,6 +294,10 @@ check("offline banner clears when back online", !(await page.locator("body").inn
 const m = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "ja-JP", isMobile: true });
 const mp = await m.newPage();
 await mp.goto(BASE, { waitUntil: "networkidle" });
+if (await mp.locator(".notice-popup .btn").count()) {
+  await mp.locator(".notice-popup .btn").click();
+  await mp.waitForSelector(".notice-popup", { state: "detached" }).catch(() => {});
+}
 await mp.screenshot({ path: `${shots}/11-mobile.png`, fullPage: true });
 const overflow = await mp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
 check("mobile has no horizontal overflow", !overflow);

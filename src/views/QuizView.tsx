@@ -274,7 +274,8 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
     const tooFast = ms < 1200;
     let correct = false;
     if (problem.mode === "choice") {
-      correct = raw === problem.answer;
+      // 数学の選択肢はラベル無しの値（"3"）で、problem.answer は "x = 3"。判定は choiceAnswer を使う
+      correct = raw === (problem.choiceAnswer ?? problem.answer);
     } else if (problem.mode === "typed") {
       if (problem.value !== undefined && Number.isFinite(problem.value)) {
         // 数学（6.4）：分数・小数の同値を許す
@@ -334,6 +335,8 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (!problem) return;
+      // IME の変換確定の Enter では解答しない
+      if (e.isComposing || e.keyCode === 229) return;
       const inInput = e.target instanceof HTMLInputElement;
       if (answered) {
         // 判定後は「次へ」をどのキーでも進める。修飾キー単体・Tab・ブラウザー
@@ -407,16 +410,17 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
   }
 
   const progress = quiz.session.progress;
-  // 連打（1.2秒未満）は記録しない（5.7）ので、進捗の分母からも外す
-  const counted = quiz.records.filter((r) => !r.tooFast).length;
+  // 連打（1.2秒未満）は記録しない（5.7）ので、進捗の分母・セル位置からも外す
+  const countedRecords = quiz.records.filter((r) => !r.tooFast);
+  const counted = countedRecords.length;
   const endless = !!quiz.endless;
-  const total = endless ? counted + 1 : Math.max(progress.total, counted + 1);
-  const cells = endless
+  const timed = !!quiz.timer;
+  const total = endless || timed ? counted + 1 : Math.max(progress.total, counted + 1);
+  const cells = endless || timed
     ? []
     : Array.from({ length: total }, (_, i) => {
-        const rec = quiz.records[i];
+        const rec = countedRecords[i];
         if (!rec) return i === counted ? "now" : "";
-        if (rec.tooFast) return "dim"; // 記録しないが、押したことは薄く示す
         if (rec.retry) return rec.correct ? "done" : "retry";
         return rec.correct ? "done" : "miss";
       });
@@ -442,8 +446,8 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
     }
   };
   const finishAction = () => {
-    if (timerExpiredPending) enterBreak();
-    else onFinish();
+    // 最終問題まで答えたら、作業時間が満了していてもセットは終わり。結果を出す
+    onFinish();
   };
 
   if (quiz.timer && timerPhase !== "work") {
@@ -483,7 +487,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
               {problem.retry && <span className="chip retry">復習</span>}
             </span>
             <span className="quiz-count num">
-              {endless ? `${counted + 1}問` : `${Math.min(counted + 1, total)}/${total}`}
+              {endless || timed ? `${counted + 1}問` : `${Math.min(counted + 1, total)}/${total}`}
             </span>
             {quiz.timer && (
               <span className="chip num" aria-label="タイマー学習の残り時間">
@@ -502,7 +506,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
               <span>要復習</span>
             </button>
           </div>
-          {endless ? (
+          {endless || timed ? (
             <div className="progress-bar is-endless" aria-label={`${counted + 1}問目`}>
               <span className="pcell now" />
             </div>
@@ -570,9 +574,10 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
         <div className={`choices ${phase.kind === "feedback" ? "resolved" : ""}`} role="group" aria-label="選択肢">
           {choices.map((c, i) => {
             const chosen = phase.kind === "feedback" ? phase.chosen : null;
+            const expectedChoice = problem.choiceAnswer ?? problem.answer;
             const cls =
               phase.kind === "feedback"
-                ? c === problem.answer
+                ? c === expectedChoice
                   ? "correct"
                   : c === chosen
                     ? "wrong"

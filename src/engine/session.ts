@@ -33,6 +33,8 @@ export interface ServedProblem {
   index: number;
   /** 数学：この問題の乱数の種（解答の記録に含めて送る。6.4） */
   seed?: number;
+  /** 数学の選択式で正誤判定・正解表示に使う答え（answer は "x = 3" のようなラベル付き） */
+  choiceAnswer?: string;
   /** 数学：正解を含む選択肢（種から並びも決まる） */
   choices?: string[];
   /** 数学：数値入力の判定に使う値（式を答える型は NaN） */
@@ -231,6 +233,7 @@ export class SetSession {
           index,
           seed: sd,
           choices: m === "choice" ? mathChoices(g, sd) : undefined,
+          choiceAnswer: g.kind === "expr" ? g.answer : g.answerText,
           value: g.value,
           mathKind: g.kind,
           label: g.name,
@@ -269,6 +272,7 @@ export class SetSession {
       retryCount: Object.fromEntries(this.retryCount),
       extended: this.extended,
       servedIndex: this.served.length,
+      servedRetries: this.served.map((s) => s.retry),
       lastId: this.lastId,
       current: this.lastServed
         ? { itemId: this.lastServed.item.id, mode: this.lastServed.mode, retry: this.lastServed.retry, seed: this.lastServed.seed }
@@ -282,20 +286,25 @@ export class SetSession {
     retryCount: Record<string, number>;
     extended: number;
     initialServed: number;
+    servedRetries?: boolean[];
     current?: { itemId: string; mode: QuestionMode; retry: boolean; seed?: number } | null;
   }) {
     this.servedIds = new Set(s.servedIds);
     this.retries = s.retries.map((r) => ({ ...r }));
     this.retryCount = new Map(Object.entries(s.retryCount));
     this.extended = s.extended;
-    // served は「何問目か」のカウンタとしてのみ使うので、ダミーで埋める
-    this.served = Array.from({ length: s.initialServed }, (_, i) => ({
+    // served は「何問目か」のカウンタとしてのみ使うので、ダミーで埋める。
+    // 再出題の回も1問として数えるため、各位置が再出題かどうかを引き継ぐ。
+    const history = Array.isArray(s.servedRetries)
+      ? s.servedRetries.slice(0, s.initialServed)
+      : Array.from({ length: s.initialServed }, () => false);
+    this.served = history.map((retry, i) => ({
       item: { id: `__restored_${i}`, prompt: "", answer: "" },
       prompt: "",
       answer: "",
       answerPool: [],
       mode: "choice" as QuestionMode,
-      retry: false,
+      retry,
       index: i + 1,
     }));
     this.lastId = s.servedIds.length > 0 ? s.servedIds[s.servedIds.length - 1] : null;

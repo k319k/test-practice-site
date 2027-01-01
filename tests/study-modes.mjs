@@ -2,6 +2,7 @@
 // ゲスト（端末内の記録のみ）で動くため、サーバーのデータには触れない。
 // 使い方: npm run dev を起動して BASE=http://localhost:5180 node tests/study-modes.mjs
 import { chromium } from "playwright";
+import { dismissNotices } from "./helpers.mjs";
 
 const BASE = process.env.BASE ?? "http://localhost:5180";
 const shots = process.env.SHOTS ?? "/tmp/opencode/shots";
@@ -20,6 +21,7 @@ page.on("console", (m) => { if (m.type() === "error" && !/40[014]|409/.test(m.te
 
 async function openBook(subjectCardText, subjectTileText) {
   await page.goto(BASE, { waitUntil: "networkidle" });
+  await dismissNotices(page);
   await page.locator(".book-subject-card", { hasText: subjectCardText }).first().click();
   await page.locator(".book-row").first().click();
   await page.waitForSelector(".setup-page");

@@ -1,6 +1,7 @@
 // セット設定の範囲を番号（開始・終了）で指定する画面テスト。
 // 使い方: npm run dev を起動し、BASE=http://localhost:5180 CHROME=/usr/bin/chromium node tests/number-range-browser.mjs
 import { chromium } from "playwright";
+import { dismissNotices } from "./helpers.mjs";
 import { execSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { parseChoiceCsv } from "../src/lib/csvBook.ts";
@@ -39,21 +40,18 @@ await page.locator(".code-input").fill(code);
 await page.locator("#login-submit").click();
 await page.waitForTimeout(1200);
 if (await page.locator("#consent").count()) {
-  await page.locator("#consent-terms").check();
-  const no = page.locator('input[name="research-consent-choice"][value="no"]');
-  if (await no.count()) await no.check();
+  await page.locator("#consent-terms").click();
+  const no = page.locator('button.radio-card[data-value="no"]');
+  if (await no.count()) await no.click();
   await page.locator("#consent-accept").click();
   await page.waitForSelector("#consent", { state: "detached" });
 }
-await page.waitForTimeout(800);
-if (await page.locator(".notice-popup .btn").count()) {
-  await page.locator(".notice-popup .btn").click();
-  await page.waitForSelector(".notice-popup", { state: "detached" }).catch(() => {});
-}
+await dismissNotices(page);
 
 const startButton = () => page.locator(".setup-foot button.btn");
 async function openSetup() {
   await page.goto(BASE + "/setup?book=" + BOOK_ID);
+  await dismissNotices(page);
   await page.waitForSelector("#range-from");
 }
 

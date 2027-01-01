@@ -197,9 +197,9 @@ export function validateImportBook(body: unknown): { ok: true; book: ImportBook 
   const id = typeof book.id === "string" ? book.id.trim() : "";
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ok: false, message: "教材IDは英数字・-・_の64文字までです" };
   const subject = typeof book.subject === "string" ? book.subject : "";
-  if (!["english", "kanji", "math", "my"].includes(subject)) return { ok: false, message: "教科が不正です" };
+  if (!["english", "kanji", "math"].includes(subject)) return { ok: false, message: "教科が不正です" };
   const kind = typeof book.kind === "string" ? book.kind : "";
-  if (!["wordbook", "drill", "my"].includes(kind)) return { ok: false, message: "種類が不正です" };
+  if (!["wordbook", "drill"].includes(kind)) return { ok: false, message: "種類が不正です" };
   const title = typeof book.title === "string" ? book.title.trim() : "";
   if (!title || title.length > 100) return { ok: false, message: "題名は1〜100文字です" };
 
