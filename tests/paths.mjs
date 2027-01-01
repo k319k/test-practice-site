@@ -62,7 +62,8 @@ for (const [p, heading] of [
   await page.goto(BASE + p, { waitUntil: "networkidle" });
   await page.waitForTimeout(300);
   const h = await page.locator("main h1, main h2").first().innerText().catch(() => "");
-  check(`${p} opens directly`, path() === p && h.includes(heading), `path=${path()} h=${h}`);
+  const okLogin = p === "/login" && (await page.locator(".login-dialog").count()) > 0;
+  check(`${p} opens directly`, path() === p && (okLogin || h.includes(heading)), `path=${path()} h=${h}`);
 }
 await page.goto(BASE + "/quiz", { waitUntil: "networkidle" });
 await page.waitForTimeout(400);
@@ -93,15 +94,19 @@ for (let i = 0; i < 40; i++) {
   }
   await page.waitForTimeout(200);
 }
-await page.getByRole("button", { name: "ホーム" }).first().click();
-await page.waitForTimeout(700);
+if (!(await page.locator(".score-hero").count())) {
+  page.once("dialog", (d) => void d.accept());
+  await page.locator(".quiz-close").click();
+}
+await page.waitForSelector(".book-subject-card");
+await page.waitForTimeout(500);
 check("guest 401 does not look offline", !(await page.locator("body").innerText()).includes("オフラインです"));
 check("footer stays online", (await page.locator(".footer-status").innerText()).includes("オンライン"));
 
 // 回線を切ったときだけオフライン表示
 await ctx.setOffline(true);
 await page.waitForTimeout(700);
-check("offline banner appears when offline", (await page.locator("body").innerText()).includes("オフラインです"));
+check("offline banner appears when offline", (await page.locator("body").innerText()).includes("オフラインです"), JSON.stringify({ path: path(), online: await page.evaluate(() => navigator.onLine), tiles: await page.locator(".book-subject-card").count() }));
 await ctx.setOffline(false);
 await page.waitForTimeout(900);
 check("offline banner clears when online", !(await page.locator("body").innerText()).includes("オフラインです"));

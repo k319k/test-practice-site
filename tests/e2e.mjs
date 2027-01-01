@@ -31,7 +31,9 @@ async function acceptConsent() {
   } catch {
     return;
   }
-  await page.locator("#consent-terms").check();
+  await page.locator("#consent-terms").click();
+  const no = page.locator('button.radio-card[data-value="no"]');
+  if (await no.count()) await no.click();
   await page.locator("#consent-accept").click();
   await page.waitForSelector("#consent", { state: "detached" });
 }
@@ -63,7 +65,7 @@ async function openViaSettings(name) {
     await link.click();
     return;
   }
-  await page.locator(".icon-btn:visible").last().click();
+  await page.locator('.icon-btn[aria-label="設定"]:visible').first().click();
   // 設定は「学習・回答」「画面・音声」の2タブに分かれた。
   // ねらいの項目が別タブなら画面・音声を開いてから押す
   let target = page.locator(".sheet-link", { hasText: name }).first();
@@ -99,6 +101,11 @@ async function playSet(maxSteps = 40) {
       await page.waitForTimeout(250);
       continue;
     }
+    if (await page.getByRole("button", { name: "正解を見る" }).count()) {
+      await page.getByRole("button", { name: "正解を見る" }).first().click();
+      await page.waitForTimeout(150);
+      continue;
+    }
     if (await page.getByRole("button", { name: /○ 書けた/ }).count()) {
       await page.getByRole("button", { name: /○ 書けた/ }).first().click();
       await page.waitForSelector(".verdict", { timeout: 5000 });
@@ -116,9 +123,9 @@ check("home renders app title", (await page.title()).includes("テスト等練�
 // 1024px 以上はヘッダーを左バーへ移すので、サイト名はバーの先頭に出る
 check("site title is visible", (await page.locator("h1.app-title:visible, .sidenav-title:visible").first().innerText()).includes("テスト等練習サイト"));
 // ヘッダーは「アカウント＋設定」の1段。ランキングは行き先の並びに移した
-check("header has one visible settings button", (await page.locator(".icon-btn:visible").count()) === 1);
+check("header has one visible settings button", (await page.locator('.icon-btn[aria-label="設定"]:visible').count()) === 1);
 check("nav has ranking", await (await navLink("ランキング")).isVisible());
-check("nav has icons", (await page.locator(".sidenav-ico svg, .desknav-ico svg").count()) >= 4);
+check("nav has icons", (await page.locator(".sidenav-ico svg, .desknav-ico svg, .tab svg").count()) >= 4);
 check("home lists subjects for book selection", (await page.locator(".book-subject-card").count()) === 4);
 check("home has stat strip", (await page.locator(".stat-pair .stat").count()) === 2);
 check("home has subject tiles", (await page.locator(".subject-tile").count()) === 4);
@@ -208,7 +215,7 @@ await page.locator(".code-input").fill(devCode);
 await page.locator("#login-submit").click();
 await page.waitForTimeout(1500);
 await acceptConsent();
-check("login through demo code", (await page.locator(".topbar-user").count()) === 1);
+check("login through demo code", (await page.locator(".sidenav-user, .topbar-user").count()) >= 1);
 await page.screenshot({ path: `${shots}/08-loggedin.png`, fullPage: true });
 
 await openViaSettings("端末");

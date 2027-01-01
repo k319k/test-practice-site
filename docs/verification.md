@@ -1978,3 +1978,27 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 
 - `npm run typecheck` 0エラー、`npm test` 21ファイル220件 PASS、`npm run build` 成功（`build:gas` で `public/gas-app` も生成）。
 - 未検証: 学校 GAS の実デプロイ（実行ユーザー「自分」・`BRIDGE_SECRET` 設定）での複数アカウント実ログイン、Chromebook 実機での読み上げ音声、先生の編集後の実画面反映（単体テストとビルドまで確認）。
+
+## 第74回（2027-01-01）E2E テストの現行 UI 追従と全機能カバー
+
+### 1. 実施したこと
+
+- 既存の E2E スクリプトを 2026-12-25 以降の UI（同意画面のラジオカード、ホーム1列・トップバー廃止、`.quiz-close`、週表示カレンダー、設定の2タブ）に追従させた: `tests/e2e.mjs`、`e2e-new.mjs`、`m3.mjs`、`p2p3.mjs`、`paths.mjs`、`desktop.mjs`、`choices-browser.mjs`、`choice-count-browser.mjs`、`number-range-browser.mjs`。
+- 新規 E2E を追加した:
+  - `tests/study-modes.mjs`: 漢字の読み→書き・書き→読み、書き取りの自己採点、要復習（星）の端末保存、選択式4択/6択、選択＋入力、中断と再開、結果画面、苦手一覧への導線、出題中の読み上げ設定。
+  - `tests/teacher-admin.mjs`: クラス別集計、日別学習状況、共有試験日程の登録・編集・削除、監査ログ、管理者のみの研究用データ書き出し（JSON の中身と件数表示）。
+  - `tests/user-pages.mjs`: ゲスト/ログイン中のランキング（期間・範囲切替、クラス対抗・個人）、記録画面、端末のバックアップ保存・復元・学習履歴リセット、ログアウト後の 401。
+  - `tests/pwa-offline.mjs`: マニフェスト、Service Worker の登録と制御、キャッシュ内容（HTML/アセットは保存、`/api/` は非保存）、オフライン起動と案内、オンライン復帰。
+  - `tests/api-guard.mjs`: `GET/HEAD /api/health`、未ログイン API の拒否、不正 Origin の 403、GAS 連携の秘密不一致拒否、存在しない API の 404、セキュリティヘッダ（CSP・nosniff・frame-ancestors）。破壊的操作やログイン試行をしないため本番 `https://inkstudy.app` でも実行可能。
+
+### 2. 検証
+
+- ローカル（`npm run dev` の http://localhost:5180、ローカル D1 を毎回 fresh seed）:
+  - 修正済み既存: `api.mjs` 101 PASS、`e2e.mjs` 45 PASS、`e2e-new.mjs` 54 PASS、`m3.mjs` 16 PASS、`p2p3.mjs` 7 PASS、`paths.mjs` 18 PASS、`desktop.mjs` 316 PASS、`choices-browser.mjs` 9 PASS、`choice-count-browser.mjs` 7 PASS、`number-range-browser.mjs` 16 PASS。
+  - 新規: `study-modes.mjs` 26 PASS、`teacher-admin.mjs` 20 PASS、`user-pages.mjs` 18 PASS、`api-guard.mjs` 28 PASS。
+- 本番ビルド（`npm run build` 成功、`vite preview` http://localhost:5181）:
+  - `pwa-offline.mjs` 17 PASS、`api-guard.mjs` 31 PASS、`bytes.mjs` ALL PASS（8ファイル合計 965,746B、最大 539,012B `/assets/AppPage-D3KQ78QG.js`、上限 1,048,576B）。
+- 本番（https://inkstudy.app）: `api-guard.mjs` 31 PASS（health、未認証拒否、不正 Origin、GAS 秘密不一致、404、CSP/nosniff/frame-ancestors）。
+- 単体・型: `npm run typecheck` 0エラー、`npm test` 21ファイル220件 PASS。
+- 実行ログ: `/var/tmp/opencode/e2e-*-20270101*.log`、`/var/tmp/opencode/vitest-20270101.log`、`/var/tmp/opencode/build-e2e-20270101.log`。
+- 未検証: 学校 GAS の実デプロイ・複数アカウント実ログイン、Chromebook 実機での読み上げ音声、本番でのメールコードログイン以降の画面操作（本番はデモコード非返却のため）、iOS/Android 実機の表示。

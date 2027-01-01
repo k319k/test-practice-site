@@ -56,8 +56,9 @@ if (await page.locator(".choice").count()) {
   await page.waitForSelector(".verdict");
   check("書き取りは1キーで自己採点できる", await page.locator(".verdict").isVisible());
 }
-await page.locator(".quiz-back").click();
-await page.waitForTimeout(400);
+page.once("dialog", (d) => void d.accept());
+await page.locator(".quiz-close").click();
+await page.waitForTimeout(600);
 
 // ── F9: タイマー学習。時間になったら解答中の問題のあとに休憩へ入り、飛ばせる ──
 // 待ち時間を抑えるため、端末内の設定だけ学習・休憩を1分にする

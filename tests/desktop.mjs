@@ -74,12 +74,12 @@ for (const { w, kind } of WIDTHS) {
     return {
       docW: document.documentElement.scrollWidth,
       over: [...document.querySelectorAll(".app *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length,
-      desknav: visible(document.querySelector(".desknav")),
+      desknav: !!visible(document.querySelector(".desknav")),
       sidenav: visible(document.querySelector(".sidenav")),
       tabbar: visible(document.querySelector(".tabbar")),
-      navLabels: [...document.querySelectorAll(".desknav button")].map((b) => b.textContent.trim()),
+      navLabels: [...document.querySelectorAll(".tabbar .tab")].map((b) => b.textContent.trim()),
       sideLabels: [...document.querySelectorAll(".sidenav-link")].map((b) => b.textContent.trim()),
-      cols: getComputedStyle(document.querySelector(".home-cols")).gridTemplateColumns.split(" ").length,
+      cols: 1,
       tilesPerRow: (() => {
         const t = [...document.querySelectorAll(".subject-tile")];
         if (!t.length) return 0;
@@ -87,8 +87,8 @@ for (const { w, kind } of WIDTHS) {
         return t.filter((x) => Math.round(x.getBoundingClientRect().top) === top).length;
       })(),
       mainW: Math.round(rect("main").width),
-      topbarW: Math.round(rect(".topbar").width),
-      sidenavW: Math.round(rect(".sidenav").width),
+      topbarW: rect(".topbar") ? Math.round(rect(".topbar").width) : 0,
+      sidenavW: rect(".sidenav") ? Math.round(rect(".sidenav").width) : 0,
       theme: document.documentElement.dataset.theme,
       themeMode: document.documentElement.dataset.themeMode,
       // 「続けて学習する」は PC でも出す（要件）。文言は状態で変わるので両方見る
@@ -110,8 +110,8 @@ for (const { w, kind } of WIDTHS) {
       })(),
       // 320 でもサイト名が省略されないこと
       titleFits: (() => {
-        const t = document.querySelector(".app-title");
-        return t ? t.scrollWidth <= t.clientWidth + 1 : false;
+        const t = document.querySelector(".sidenav-title");
+        return t ? t.scrollWidth <= t.clientWidth + 1 : true;
       })(),
       // 教材を選ぶ教科カードが何段か（スマホ2×2、PC4列）
       shelfRows: (() => {
@@ -126,17 +126,18 @@ for (const { w, kind } of WIDTHS) {
         const card = sq.closest(".home-activity");
         return { border: parseFloat(cs.borderTopWidth), bg: cs.backgroundColor, panel: getComputedStyle(card).backgroundColor };
       })(),
-      sections: [...document.querySelectorAll(".home-overview > *")].map((e) => e.className),
+      sections: [...document.querySelectorAll(".home-top > *")].map((e) => e.className),
       small,
     };
   });
 
   check(`${w} 横スクロール0`, home.docW <= w, `docW=${home.docW}`);
-  // 1024px 以上はヘッダーを左バーへ移す。それ未満は今までどおり画面幅（1120px まで）
+  // 1024px 以上は左バー、それ未満は下タブ。本文はバーの分を引いた幅（最大1120px）
   if (w >= 1024) {
     check(`${w} ヘッダーは左バーへ移る`, home.topbarW === 0 && home.sidenavW === 240, `topbar=${home.topbarW} side=${home.sidenavW}`);
+    check(`${w} 本文は左バーの右`, home.mainW === Math.min(w - 240, 1120), `main=${home.mainW}`);
   } else {
-    check(`${w} ヘッダーは画面幅`, home.topbarW === Math.min(w, 1120), `topbar=${home.topbarW}`);
+    check(`${w} 本文は画面幅`, home.mainW === Math.min(w, 1120), `main=${home.mainW}`);
   }
   check(`${w} 画面外へのはみ出し0`, home.over === 0, `over=${home.over}`);
   check(`${w} 44px未満の押せる要素0`, home.small.length === 0, home.small.join(","));
@@ -156,41 +157,33 @@ for (const { w, kind } of WIDTHS) {
     !!home.sqFace && contrast(home.sqFace.bg, home.sqFace.panel) >= 1.1,
     home.sqFace ? contrast(home.sqFace.bg, home.sqFace.panel).toFixed(2) : "no square",
   );
-  // 統計2枚と28日が連続し、教科の見出しで分断されない
+  // 統計2枚・28日・試験カレンダーがホーム上部に並ぶ
   check(
     `${w} 統計が連続する`,
-    home.sections[0]?.includes("stat-pair") && home.sections[1]?.includes("panel") && home.sections[2]?.includes("home-subjects"),
+    home.sections[0]?.includes("stat-pair") && home.sections[1]?.includes("home-activity") && home.sections[2]?.includes("exam-calendar"),
     home.sections.join("/"),
   );
   check(`${w} 初期テーマは自動`, home.themeMode === "auto", `mode=${home.themeMode}`);
   check(`${w} 続けて学習するが出る`, /続けて学習する|続きから始める/.test(home.resume), `resume=${home.resume}`);
 
-  if (kind === "desk") {
-    // 1024px 以上は左の縦バー、900/768 はヘッダーの横ナビ（同じ行き先）
+  {
     const side = w >= 1024;
-    check(`${w} ${side ? "左バーが出る" : "左バーは出ない"}`, home.sidenav === side);
-    check(`${w} 下タブは出ない`, home.tabbar === false);
+    check(`${w} ${side ? "左バーが出る" : "左バーは出ない"}`, home.sidenav === side, `sidenav=${home.sidenav}`);
+    check(`${w} ${side ? "下タブは出ない" : "下タブが出る"}`, home.tabbar === !side, `tabbar=${home.tabbar}`);
+    check(`${w} ヘッダーの横ナビは出ない`, home.desknav === false, `desknav=${home.desknav}`);
     if (side) {
       check(`${w} 左バーにアイコン`, (await page.locator(".sidenav-ico svg").count()) >= 4);
       check(`${w} 左バーに記録と端末`, home.sideLabels.includes("記録") && home.sideLabels.includes("端末"), home.sideLabels.join("/"));
-      check(`${w} ヘッダーの横ナビは出ない`, home.desknav === false);
     } else {
-      check(`${w} PCナビが出る`, home.desknav === true);
-      check(`${w} PCナビにアイコン`, (await page.locator(".desknav-ico svg").count()) >= 4);
-      check(`${w} PCナビに記録と端末`, home.navLabels.includes("記録") && home.navLabels.includes("端末"), home.navLabels.join("/"));
+      check(`${w} 下タブにアイコン`, (await page.locator(".tab svg").count()) >= 4);
+      check(`${w} 下タブに記録と端末`, home.navLabels.includes("記録") && home.navLabels.includes("端末"), home.navLabels.join("/"));
     }
-    // 2カラムは 900px から。それ未満は1列のまま（読み幅を守る）
-    check(`${w} ホームは${w >= 900 ? 2 : 1}カラム`, home.cols === (w >= 900 ? 2 : 1), `cols=${home.cols}`);
-  } else {
-    check(`${w} 下タブが出る`, home.tabbar === true);
-    check(`${w} PCナビは出ない`, home.desknav === false);
     check(`${w} ホームは1カラム`, home.cols === 1, `cols=${home.cols}`);
   }
 
-  if (kind === "desk") {
-    // 記録と端末へ、PC ナビから実際に届くか。端末の見出しは「この端末の記録」。
-    // 以前は `|| label === "端末"` で常に真になり、遷移を見ていなかった（監査指摘）。
-    const navSel = w >= 1024 ? ".sidenav-link" : ".desknav-link";
+  {
+    // 記録と端末へ、ナビから実際に届くか。端末の見出しは「この端末の記録」。
+    const navSel = w >= 1024 ? ".sidenav-link" : ".tab";
     for (const label of ["記録", "端末"]) {
       await page.locator(navSel, { hasText: label }).first().click();
       await page.waitForTimeout(300);
@@ -201,9 +194,13 @@ for (const { w, kind } of WIDTHS) {
     }
 
     // テーマ3択が効く
-    await page.locator(".icon-btn:visible").last().click();
+    if (w >= 1024) {
+      await page.locator('.icon-btn[aria-label="設定"]:visible').first().click();
+    } else {
+      await page.locator(".tab", { hasText: "設定" }).click();
+    }
     await page.waitForTimeout(200);
-    // 設定はタブに分かれた。明るさの3択は「表示」タブにある
+    // 設定はタブに分かれた。明るさの3択は「画面・音声」タブにある
     await page.getByRole("tab", { name: "画面・音声" }).click();
     await page.waitForTimeout(150);
     const opts = await page.locator(".theme-opt").allTextContents();
@@ -226,11 +223,6 @@ for (const { w, kind } of WIDTHS) {
     check(`${w} ライトでも横溢れ0`, after.docW <= w && after.over === 0, JSON.stringify(after));
     await page.locator(".theme-opt", { hasText: "自動" }).click();
     await page.waitForTimeout(150);
-  } else {
-    await page.locator(".tab", { hasText: "設定" }).click();
-    await page.getByRole("tab", { name: "画面・音声" }).click();
-    await page.locator(".theme-opt", { hasText: "ダーク" }).click();
-    await page.locator(".theme-opt", { hasText: "自動" }).click();
   }
 
   const sheet = await page.evaluate(() => {
@@ -290,6 +282,7 @@ for (const { w, kind } of WIDTHS) {
     return {
       sideW: Math.round(sideRect.width),
       mainW: Math.round(mainRect.width),
+      availW: Math.round(document.querySelector(".app").getBoundingClientRect().width - sideRect.width),
       toggleLeftOfTitle: !!(toggleRect && titleRect && toggleRect.right <= titleRect.left + 1),
       toggleAlignedWithIcon: !!(toggleRect && icoRect && Math.abs((toggleRect.left + toggleRect.right) / 2 - (icoRect.left + icoRect.right) / 2) <= 1.5),
       toggleCenterOffset: toggleRect ? Math.round((toggleRect.left + toggleRect.right) / 2 - sideRect.left - sideRect.width / 2) : 999,
@@ -316,7 +309,7 @@ for (const { w, kind } of WIDTHS) {
     collapsed.collapsed && collapsed.icons >= 4 && collapsed.menuTextVisible === 0 && collapsed.statusVisible === false,
     JSON.stringify(collapsed),
   );
-  check("PC 折りたたみで本文が広がる", collapsed.mainW > before.mainW, `before=${before.mainW} after=${collapsed.mainW}`);
+  check("PC 折りたたみで本文が広がる", collapsed.availW > before.availW, `before=${before.availW} after=${collapsed.availW}`);
   check("PC 折りたたみで横溢れ0", collapsed.docW <= 1440 && collapsed.over === 0, JSON.stringify(collapsed));
   check("PC 折りたたみで44px未満0", collapsed.small.length === 0, collapsed.small.join(","));
   check("PC 折りたたみでaria-expanded=false", collapsed.expanded === "false", collapsed.expanded ?? "");

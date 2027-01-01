@@ -22,7 +22,8 @@ async function newPage(vp = { width: 1280, height: 900 }) {
 }
 async function acceptConsent(page) {
   if (await page.locator("#consent").count()) {
-    await page.locator("#consent-terms").check();
+    await page.locator("#consent-terms").click();
+    if (await page.locator('button.radio-card[data-value="no"]').count()) await page.locator('button.radio-card[data-value="no"]').click();
     await page.locator("#consent-accept").click();
     await page.waitForSelector("#consent", { state: "detached" });
   }

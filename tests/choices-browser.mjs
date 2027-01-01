@@ -45,9 +45,9 @@ async function login(page, email) {
   await page.locator("#login-submit").click();
   await page.waitForTimeout(1200);
   if (await page.locator("#consent").count()) {
-    await page.locator("#consent-terms").check();
-    const no = page.locator('input[name="research-consent-choice"][value="no"]');
-    if (await no.count()) await no.check();
+    await page.locator("#consent-terms").click();
+    const no = page.locator('button.radio-card[data-value="no"]');
+    if (await no.count()) await no.click();
     await page.locator("#consent-accept").click();
     await page.waitForSelector("#consent", { state: "detached" });
   }
