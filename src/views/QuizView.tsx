@@ -50,15 +50,18 @@ type RecognitionLike = {
 
 type Phase =
   | { kind: "answering" }
-  | { kind: "feedback"; correct: boolean; chosen: string | null; expected: string; tooFast: boolean; mode: "choice" | "typed" | "writing" };
+  | { kind: "feedback"; forKey: string; correct: boolean; chosen: string | null; expected: string; tooFast: boolean; mode: "choice" | "typed" | "writing" };
 
 export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSettings, onSubmit, onNext, onSuspend, onFinish }: Props) {
   const problem = quiz.current;
+  const problemKey = problem ? `${problem.item.id}:${problem.index}:${problem.seed ?? ""}` : "";
   const [phase, setPhase] = useState<Phase>({ kind: "answering" });
   const [typedValue, setTypedValue] = useState("");
   const [selfScore, setSelfScore] = useState<"ok" | "triangle" | "ng" | null>(null);
   // 書き取りは「正解を見る」を挟んでから自己採点する（参照の出題画面の構成）
-  const [revealed, setRevealed] = useState(false);
+  // どの問題で開いたかを一緒に持ち、次の問題へ進んだ直後に前問の答えが一瞬出るのを防ぐ
+  const [revealedFor, setRevealedFor] = useState<string | null>(null);
+  const revealed = problem?.mode === "writing" && revealedFor === problemKey;
   const [listening, setListening] = useState(false);
   const [micNote, setMicNote] = useState("");
   const startRef = useRef<number>(Date.now());
@@ -155,20 +158,24 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
     }
   };
 
-  // 答えが出たら自動で読む（設定がオンのときだけ）
+  // 答えが出たら自動で読む（設定がオンのときだけ）。
+  // 判定・答え表示が「いまの問題」に対するものか確認してから読む。
+  // 前問の判定状態が残ったまま次の問題の答えを先読みしないようにする。
   useEffect(() => {
     if (!settings.autoSpeak || !problem) return;
-    if (phase.kind === "feedback" || (problem.mode === "writing" && revealed)) {
+    const answeredNow = phase.kind === "feedback" && phase.forKey === problemKey;
+    const revealedNow = problem.mode === "writing" && revealedFor === problemKey;
+    if (answeredNow || revealedNow) {
       speakAnswer();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase.kind, revealed, problem?.item.id, settings.autoSpeak]);
+  }, [phase, revealedFor, problemKey, settings.autoSpeak]);
 
   useEffect(() => {
     setPhase({ kind: "answering" });
     setTypedValue("");
     setSelfScore(null);
-    setRevealed(false);
+    setRevealedFor(null);
     setMicNote("");
     recognitionRef.current?.stop();
     setListening(false);
@@ -176,7 +183,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
     if (problem?.mode === "typed") {
       window.setTimeout(() => inputRef.current?.focus(), 60);
     }
-  }, [problem?.item.id, problem?.index]);
+  }, [problemKey]);
 
   useEffect(() => {
     if (!quiz.timer) return;
@@ -265,7 +272,9 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [problem?.item.id, problem?.mode, problem?.answer, problem?.seed, problem?.index, quiz.choiceCount]);
 
-  const answered = phase.kind === "feedback";
+  // 前の問題の判定が残っている間は「未回答」として扱う（次の問題の答えを先読みしない）
+  const fb = phase.kind === "feedback" && phase.forKey === problemKey ? phase : null;
+  const answered = fb !== null;
 
   // ── 解答処理 ──
   function judge(raw: string) {
@@ -293,12 +302,12 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
       correct = raw === "ok";
     }
     if (tooFast && problem.mode !== "writing") {
-      setPhase({ kind: "feedback", correct, chosen: raw, expected: problem.answer, tooFast: true, mode: problem.mode });
+      setPhase({ kind: "feedback", forKey: problemKey, correct, chosen: raw, expected: problem.answer, tooFast: true, mode: problem.mode });
       // 1.2秒未満は端末でも記録しない（設計書 5.7）。日次の discarded だけ数える
       onSubmit(correct, ms, false, false, true);
       return;
     }
-    setPhase({ kind: "feedback", correct, chosen: raw, expected: problem.answer, tooFast: false, mode: problem.mode });
+    setPhase({ kind: "feedback", forKey: problemKey, correct, chosen: raw, expected: problem.answer, tooFast: false, mode: problem.mode });
     onSubmit(correct, ms);
   }
 
@@ -318,7 +327,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
     const ms = Math.min(60_000, Date.now() - startRef.current);
     const correct = v === "ok";
     // 書き込み型は時間を評価に使わない（設計書 5.8）
-    setPhase({ kind: "feedback", correct, chosen: v, expected: problem!.answer, tooFast: false, mode: "writing" });
+    setPhase({ kind: "feedback", forKey: problemKey, correct, chosen: v, expected: problem!.answer, tooFast: false, mode: "writing" });
     onSubmit(correct, ms, v === "triangle");
   }
 
@@ -326,7 +335,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
   function skip() {
     if (answered) return;
     const ms = Math.min(60_000, Date.now() - startRef.current);
-    setPhase({ kind: "feedback", correct: false, chosen: "skip", expected: problem!.answer, tooFast: false, mode: problem!.mode });
+    setPhase({ kind: "feedback", forKey: problemKey, correct: false, chosen: "skip", expected: problem!.answer, tooFast: false, mode: problem!.mode });
     onSubmit(false, ms, false, true);
   }
 
@@ -369,7 +378,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
       }
       if (problem.mode === "writing" && !revealed && (e.key === "Enter" || e.key === " ")) {
         e.preventDefault();
-        setRevealed(true);
+        setRevealedFor(problemKey);
         return;
       }
       if (problem.mode === "writing" && revealed) {
@@ -396,7 +405,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [choices, answered, revealed, problem?.item.id, settings.keyboardSpeak, timerExpiredPending, completedWork, quiz.timer, onNext, typedValue]);
+  }, [choices, answered, revealed, problemKey, settings.keyboardSpeak, timerExpiredPending, completedWork, quiz.timer, onNext, typedValue]);
 
   if (!problem) {
     return (
@@ -475,7 +484,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
   }
 
   return (
-    <div className={`page quiz-shell ${phase.kind === "feedback" ? "has-feedback" : ""}`}>
+    <div className={`page quiz-shell ${fb ? "has-feedback" : ""}`}>
       {/* 出題中に出すのは進捗・問題・答える場所の3つだけ（DESIGN.md §6） */}
       <div className="quiz-top">
         <div className="quiz-top-main">
@@ -551,8 +560,8 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
           )}
         </h2>
         {problem.mode === "writing" && (
-          <div className={`answer-slot${revealed || phase.kind === "feedback" ? " is-open" : ""}`}>
-            {revealed || phase.kind === "feedback" ? (
+          <div className={`answer-slot${revealed || fb ? " is-open" : ""}`}>
+            {revealed || fb ? (
               <div className="answer-reveal" style={{ fontSize: answerFont }}>
                 {problem.answer}
                 {problem.item.reading && problem.item.reading !== problem.answer ? `（${problem.item.reading}）` : ""}
@@ -571,12 +580,12 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
 
       {/* ── 選択式 ── */}
       {problem.mode === "choice" && (
-        <div className={`choices ${phase.kind === "feedback" ? "resolved" : ""}`} role="group" aria-label="選択肢">
+        <div className={`choices ${fb ? "resolved" : ""}`} role="group" aria-label="選択肢">
           {choices.map((c, i) => {
-            const chosen = phase.kind === "feedback" ? phase.chosen : null;
+            const chosen = fb ? fb.chosen : null;
             const expectedChoice = problem.choiceAnswer ?? problem.answer;
             const cls =
-              phase.kind === "feedback"
+              fb
                 ? c === expectedChoice
                   ? "correct"
                   : c === chosen
@@ -639,23 +648,23 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
           revealed={revealed}
           showCanvas={settings.showCanvas}
           resetKey={`${problem.item.id}:${problem.index}`}
-          onReveal={() => setRevealed(true)}
+          onReveal={() => setRevealedFor(problemKey)}
           onScore={submitWriting}
         />
       )}
       </div>
 
       {/* ── 判定 ── */}
-      {phase.kind === "feedback" && (
-        <div className={`verdict ${phase.chosen === "skip" ? "skipped" : phase.correct ? "ok" : "ng"}`} role="status">
+      {fb && (
+        <div className={`verdict ${fb.chosen === "skip" ? "skipped" : fb.correct ? "ok" : "ng"}`} role="status">
           <div className="verdict-top">
-            <span className="stamp">{phase.chosen === "skip" ? "—" : phase.correct ? "○" : "×"}</span>
+            <span className="stamp">{fb.chosen === "skip" ? "—" : fb.correct ? "○" : "×"}</span>
             <b className="verdict-title">
-              {phase.chosen === "skip" ? "答えを確認しましょう" : phase.correct ? "正解！" : "おしい"}
+              {fb.chosen === "skip" ? "答えを確認しましょう" : fb.correct ? "正解！" : "おしい"}
             </b>
           </div>
           <div className="verdict-rows">
-            {problem.mode !== "writing" && (problem.mode !== "choice" || !phase.correct) && (
+            {problem.mode !== "writing" && (problem.mode !== "choice" || !fb.correct) && (
               <div className="verdict-row">
                 <span className="vlabel">正解</span>
                 <span className="ans" style={{ fontSize: answerFont }}>{problem.answer}</span>
@@ -666,10 +675,10 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
                 )}
               </div>
             )}
-            {problem.mode !== "writing" && !phase.correct && phase.chosen && phase.chosen !== "skip" && (
+            {problem.mode !== "writing" && !fb.correct && fb.chosen && fb.chosen !== "skip" && (
               <div className="verdict-row">
                 <span className="vlabel">あなたの答え</span>
-                <span className="your">{phase.chosen}</span>
+                <span className="your">{fb.chosen}</span>
               </div>
             )}
             {problem.item.explanation && problem.mode !== "writing" && (
@@ -686,16 +695,16 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
             )}
           </div>
           <p className="note verdict-note">
-            {phase.chosen === "skip"
+            {fb.chosen === "skip"
               ? "飛ばしました（誤答として記録。再出題はしません）"
-              : phase.correct
+              : fb.correct
                 ? "正解として記録しました"
-                : phase.chosen === "triangle"
+                : fb.chosen === "triangle"
                   ? "あやふや（誤答0.5として記録）"
-                  : phase.chosen === "ng"
+                  : fb.chosen === "ng"
                     ? "書けなかった（誤答として記録）"
                     : "誤答として記録しました"}
-            {phase.tooFast && "　※1.2秒未満だったので、記録に残していません"}
+            {fb.tooFast && "　※1.2秒未満だったので、記録に残していません"}
             {problem.retry && "　復習の問題でした"}
           </p>
           <button className="btn primary block" onClick={isLast ? finishAction : nextAction}>
@@ -704,7 +713,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
         </div>
       )}
 
-      {phase.kind === "answering" && (
+      {!fb && (
         <div className="quiz-foot">
           <button className="btn-link small" onClick={skip}>
             わからない

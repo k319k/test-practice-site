@@ -3,7 +3,6 @@ import { AccountInfo, AppData, AnswerEvent, Book, DailyLog, Direction, Notice, P
 import {
   adoptUser,
   bumpDaily,
-  DEFAULT_SETTINGS,
   enqueue,
   getProgress,
   loadData,
@@ -12,9 +11,12 @@ import {
   saveSession,
   setProgress,
   clearLocalData,
+  sanitizeProgress,
+  sanitizeSettings,
+  sanitizeStars,
   todayKey,
 } from "./lib/store";
-import { api, ApiError, hasSession, isAppsScript, type ServerMyTest } from "./lib/api";
+import { api, ApiError, clearSession, hasSession, isAppsScript, type ServerMyTest } from "./lib/api";
 import { booksNeedingFetch, loadBooks, mergeServerBooks } from "./lib/books";
 import { useChime, useInterval, useOnline } from "./lib/hooks";
 import { applyTheme, loadTheme, saveTheme, watchTheme, type ThemeMode } from "./lib/theme";
@@ -116,6 +118,10 @@ export function App() {
   const [flushSignal, setFlushSignal] = useState(0);
   const answeredSinceFlush = useRef(0);
   const [result, setResult] = useState<{ records: QuizState["records"]; bookTitle: string; size: number; bookId: string; itemIds?: string[]; choiceCount?: number; endless?: boolean } | null>(null);
+  const quizRef = useRef<QuizState | null>(null);
+  quizRef.current = quiz;
+  const routeRef = useRef<Route>(route);
+  routeRef.current = route;
   // 画面テーマ。自動（端末の設定）／ダーク／ライトの3択。既定は自動。端末に保存し、切替は即反映
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   useEffect(() => {
@@ -128,9 +134,15 @@ export function App() {
   }, [theme]);
   const chime = useChime(data.settings.sound);
 
+  const toastTimer = useRef<number | null>(null);
   const showToast = useCallback((text: string, err = false) => {
     setToast({ text, err });
-    window.setTimeout(() => setToast(null), 3200);
+    // 連続で出すときは前の消去タイマーを止める（新しいトーストが早く消えないように）
+    if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => {
+      toastTimer.current = null;
+      setToast(null);
+    }, 3200);
   }, []);
 
   const markNoticesRead = useCallback((ids: string[]) => {
@@ -360,14 +372,23 @@ export function App() {
         }
       }
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) setUser(null);
+      if (e instanceof ApiError && e.status === 401) {
+        // セッション切れ。ログアウト時と同じくアカウント表示・お知らせも消し、
+        // 端末側のログイン状態も落として未送信分の再試行ループを止める（キューは残す）
+        clearSession();
+        setUser(null);
+        setAccount(null);
+        setNotices([]);
+        setNoticePopupOpen(false);
+        showToast("ログインの有効期限が切れました。もう一度ログインしてください。", true);
+      }
       // fetch 自体が失敗した（回線断・タイムアウト）ときだけオフライン扱い。
       // 429 や 500 は「サーバーには届いて断られた」ので、オンラインのまま次の送信を待つ
       if (!(e instanceof ApiError)) setNetDown(true);
     } finally {
       flushing.current = false;
     }
-  }, [data.queue, mutate]);
+  }, [data.queue, mutate, showToast]);
   // 回線が戻ったときにすぐ送るための参照。effect の依存から flush を外す
   const flushRef = useRef(flush);
   flushRef.current = flush;
@@ -638,12 +659,12 @@ export function App() {
   );
 
   const advance = useCallback(() => {
-    setQuiz((q) => {
-      if (!q) return q;
-      const next = q.session.next();
-      return { ...q, current: next, startedAt: Date.now() };
-    });
-  }, []);
+    if (!quiz) return;
+    // session.next() は内部状態を進めるので、setState の updater の中で呼ばない
+    // （StrictMode で updater が2回呼ばれても問題が飛ばないように、ここで1回だけ進める）
+    const next = quiz.session.next();
+    setQuiz((q) => (q ? { ...q, current: next, startedAt: Date.now() } : q));
+  }, [quiz]);
 
   // セット終了
   useEffect(() => {
@@ -659,6 +680,75 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quiz?.current, route.name]);
 
+  // いま解いているセットを端末に保存する（中断・ブラウザの戻るで共通）
+  const saveActiveSession = useCallback(
+    (q: QuizState) => {
+      if (q.records.length === 0) {
+        mutate((d) => (d.activeSession = null), true);
+        return;
+      }
+      const snap = q.session.snapshot();
+      const servedCount = q.session.servedCount;
+      // 判定表示中（解答済み）なら、その問題を「続きの1問目」として出し直さない
+      const answeredCurrent = q.current !== null && servedCount === q.records.length;
+      const initialServed = answeredCurrent ? servedCount : Math.max(0, servedCount - 1);
+      mutate(
+        (d) =>
+          (d.activeSession = {
+            bookId: q.book.id,
+            setId: q.setId,
+            size: q.size,
+            itemIds: q.itemIds,
+            dir: q.dir,
+            typedEnabled: q.typedEnabled,
+            choiceCount: q.choiceCount,
+            endless: q.endless,
+            timer: q.timer,
+            savedAt: Date.now(),
+            servedIds: snap.servedIds,
+            servedRetries: snap.servedRetries.slice(0, initialServed),
+            // 中断時に表示していた問題（4.2 / V11）
+            current: answeredCurrent ? null : snap.current,
+            retries: snap.retries,
+            retryCount: snap.retryCount,
+            extended: snap.extended,
+            records: q.records.map((r) => ({
+              itemId: r.itemId,
+              mode: r.mode,
+              retry: r.retry,
+              correct: r.correct,
+              ms: r.ms,
+              prompt: r.prompt,
+              answer: r.answer,
+              tooFast: r.tooFast,
+            })),
+          }),
+        true,
+      );
+    },
+    [mutate],
+  );
+
+  const saveActiveSessionRef = useRef(saveActiveSession);
+  saveActiveSessionRef.current = saveActiveSession;
+  // タブを閉じる・再読み込みするときも、解いている途中のセットを端末に残す
+  useEffect(() => {
+    const onLeave = () => {
+      const q = quizRef.current;
+      if (!q || routeRef.current.name !== "quiz") return;
+      saveActiveSessionRef.current(q);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") onLeave();
+    };
+    window.addEventListener("pagehide", onLeave);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", onLeave);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
   const suspend = useCallback(
     (quit = false) => {
       if (!quiz) {
@@ -668,51 +758,14 @@ export function App() {
       if (quit || quiz.records.length === 0) {
         mutate((d) => (d.activeSession = null), true);
       } else {
-        const snap = quiz.session.snapshot();
-        const servedCount = quiz.session.servedCount;
-        // 判定表示中（解答済み）なら、その問題を「続きの1問目」として出し直さない
-        const answeredCurrent = quiz.current !== null && servedCount === quiz.records.length;
-        const initialServed = answeredCurrent ? servedCount : Math.max(0, servedCount - 1);
-        mutate(
-          (d) =>
-            (d.activeSession = {
-              bookId: quiz.book.id,
-              setId: quiz.setId,
-              size: quiz.size,
-              itemIds: quiz.itemIds,
-              dir: quiz.dir,
-              typedEnabled: quiz.typedEnabled,
-              choiceCount: quiz.choiceCount,
-              endless: quiz.endless,
-              timer: quiz.timer,
-              savedAt: Date.now(),
-              servedIds: snap.servedIds,
-              servedRetries: snap.servedRetries.slice(0, initialServed),
-              // 中断時に表示していた問題（4.2 / V11）
-              current: answeredCurrent ? null : snap.current,
-              retries: snap.retries,
-              retryCount: snap.retryCount,
-              extended: snap.extended,
-              records: quiz.records.map((r) => ({
-                itemId: r.itemId,
-                mode: r.mode,
-                retry: r.retry,
-                correct: r.correct,
-                ms: r.ms,
-                prompt: r.prompt,
-                answer: r.answer,
-                tooFast: r.tooFast,
-              })),
-            }),
-          true,
-        );
+        saveActiveSession(quiz);
       }
       setQuiz(null);
       go({ name: "home" }, true);
       answeredSinceFlush.current = 0;
       setFlushSignal((n) => n + 1);
     },
-    [quiz, mutate, go],
+    [quiz, mutate, go, saveActiveSession],
   );
 
   const logout = useCallback(async () => {
@@ -720,12 +773,17 @@ export function App() {
       await api.logout();
     } catch {
       /* オフラインでも端末側は消す */
+    } finally {
+      clearSession();
     }
     setUser(null);
     setAccount(null);
     setNotices([]);
     setNoticePopupOpen(false);
     setBootstrapReady(false);
+    // 学習中・結果表示の状態も消す（ログアウト後に前の利用者の問題が残らないように）
+    setQuiz(null);
+    setResult(null);
     const fresh = clearLocalData();
     setData(fresh);
     saveData(fresh, true);
@@ -845,7 +903,16 @@ export function App() {
   useEffect(() => {
     if (isAppsScript()) return;
     const stopVoid = (e: PopStateEvent) => e.stopImmediatePropagation();
-    const onPop = () => setRoute(parsePath(window.location.pathname, window.location.search));
+    const onPop = () => {
+      const next = parsePath(window.location.pathname, window.location.search);
+      setRoute(next);
+      // /quiz や /result の直リンク・戻るは状態を持てないのでホームに寄せる。
+      // 画面だけでなく URL もホームにそろえる
+      const canonical = routePath(next);
+      if (window.location.pathname + window.location.search !== canonical) {
+        window.history.replaceState({ appRoute: next.name }, "", canonical);
+      }
+    };
     // 自分の処理を先に登録し、そのあとで Void のルーターを止める（capture の登録順で走る）
     window.addEventListener("popstate", onPop, true);
     window.addEventListener("popstate", stopVoid, true);
@@ -860,6 +927,16 @@ export function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // ブラウザの戻る/進むで出題画面から離れたときも、解いている途中のセットを保存する。
+  // （ボタン遷移は suspend() を通るが、popstate は直接 route を変えるため）
+  useEffect(() => {
+    if (route.name === "quiz" || route.name === "result" || !quiz) return;
+    saveActiveSession(quiz);
+    setQuiz(null);
+    answeredSinceFlush.current = 0;
+    setFlushSignal((n) => n + 1);
+  }, [route.name, quiz, saveActiveSession]);
 
   // タブの名前も画面に合わせる（履歴・ブックマークで何の画面か分かるように）
   useEffect(() => {
@@ -939,17 +1016,20 @@ export function App() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as {
-          settings?: Partial<StudySettings>;
-          stars?: Record<string, boolean>;
-          progress?: AppData["progress"];
+        const raw = JSON.parse(String(reader.result)) as unknown;
+        if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("invalid backup");
+        const parsed = raw as {
+          settings?: unknown;
+          stars?: unknown;
+          progress?: unknown;
         };
         if (!window.confirm("バックアップを読み込みますか？（いまの設定と学習データに上書きされます）")) return;
         mutate((d) => {
-          // 確認文どおり、バックアップ時点の内容で置き換える（現在の余分な記録を残さない）
-          if (parsed.settings) d.settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
-          d.stars = parsed.stars ?? {};
-          d.progress = parsed.progress ?? {};
+          // 確認文どおり、バックアップ時点の内容で置き換える（現在の余分な記録を残さない）。
+          // 壊れた値が混ざっていても画面が落ちないよう、項目ごとに検証して整える
+          if (parsed.settings !== undefined) d.settings = sanitizeSettings(parsed.settings);
+          d.stars = sanitizeStars(parsed.stars);
+          d.progress = sanitizeProgress(parsed.progress);
         }, true);
         showToast("バックアップを読み込みました");
       } catch {
@@ -1193,8 +1273,13 @@ export function App() {
             onAccountChange={setAccount}
             onUserPatch={(patch) => setUser((u) => (u ? { ...u, ...patch } : u))}
             onDeleted={() => {
+              clearSession();
               setUser(null);
               setAccount(null);
+              setNotices([]);
+              setNoticePopupOpen(false);
+              setQuiz(null);
+              setResult(null);
               const fresh = clearLocalData();
               setData(fresh);
               saveData(fresh, true);

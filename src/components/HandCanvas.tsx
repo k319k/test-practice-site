@@ -38,8 +38,9 @@ export const HandCanvas = forwardRef<HandCanvasHandle, Props>(function HandCanva
     const ctx = c.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = PAPER;
-    ctx.fillRect(0, 0, c.width, c.height);
+    // 紙の色は CSS の background が持つ。キャンバスは透明に戻し、
+    // 中央のガイド線・罫線がビットマップに覆われないようにする
+    ctx.clearRect(0, 0, c.width, c.height);
     ctx.strokeStyle = INK;
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
@@ -159,6 +160,9 @@ export const HandCanvas = forwardRef<HandCanvasHandle, Props>(function HandCanva
         if (drawingId.current === e.pointerId) drawingId.current = null;
       }}
       onPointerCancel={() => (drawingId.current = null)}
+      onLostPointerCapture={(e) => {
+        if (drawingId.current === e.pointerId) drawingId.current = null;
+      }}
     />
   );
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { adoptUser, bumpDaily, DEFAULT_SETTINGS, loadData } from "../src/lib/store";
+import { adoptUser, bumpDaily, DEFAULT_SETTINGS, loadData, sanitizeProgress, sanitizeSettings, sanitizeStars } from "../src/lib/store";
 import { AppData, AnswerEvent } from "../src/lib/types";
 
 function empty(partial: Partial<AppData> = {}): AppData {
@@ -44,6 +44,46 @@ const ev = (ms: number, mode: AnswerEvent["mode"] = "choice", correct = true): A
   ms,
   retry: false,
   clientAt: Date.parse("2026-12-09T10:00:00Z"),
+});
+
+describe("読み込んだ設定・バックアップの検証", () => {
+  it("timerBySubject が null や配列でも既定値に直し、画面が落ちない形にする", () => {
+    const s = sanitizeSettings({ timerBySubject: null, qSize: 99, scale: "x", dir: "bad", autoSpeak: "yes" });
+    expect(s.timerBySubject).toEqual({});
+    expect(s.qSize).toBe(4);
+    expect(s.scale).toBe(DEFAULT_SETTINGS.scale);
+    expect(s.dir).toBe("fwd");
+    expect(s.autoSpeak).toBe(DEFAULT_SETTINGS.autoSpeak);
+  });
+
+  it("timerBySubject の数値は範囲内に丸め、壊れた教科は捨てる", () => {
+    const s = sanitizeSettings({ timerBySubject: { kanji: { workMin: 999, breakMin: "x", longBreakMin: 10 }, english: null } });
+    expect(s.timerBySubject.kanji).toEqual({ workMin: 120, breakMin: DEFAULT_SETTINGS.timerBreakMin, longBreakMin: 10 });
+    expect(s.timerBySubject.english).toBeUndefined();
+  });
+
+  it("星は真偽値だけ、進捗は壊れた項目を捨てて残す", () => {
+    expect(sanitizeStars(null)).toEqual({});
+    expect(sanitizeStars({ a: true, b: "yes", c: false })).toEqual({ a: true, c: false });
+    const p = sanitizeProgress({ ok: { asked: 3, correct: 2, level: 9, err: "x" }, bad: null, n: 5 });
+    expect(Object.keys(p)).toEqual(["ok"]);
+    expect(p.ok.asked).toBe(3);
+    expect(p.ok.level).toBe(3);
+    expect(p.ok.err).toBe(0);
+  });
+
+  it("端末データの timerBySubject が壊れていても loadData が既定値で補う", () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => JSON.stringify({ settings: { timerBySubject: null }, progress: { x: null } }),
+    });
+    try {
+      const data = loadData();
+      expect(data.settings.timerBySubject).toEqual({});
+      expect(data.progress).toEqual({});
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("端末内データの引き継ぎ防止（設計書 8.5）", () => {

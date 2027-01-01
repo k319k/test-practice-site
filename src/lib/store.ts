@@ -23,6 +23,88 @@ export const DEFAULT_SETTINGS: StudySettings = {
   canvasPosition: "auto",
 };
 
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const clampNum = (v: unknown, lo: number, hi: number, fallback: number): number =>
+  typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
+
+/**
+ * 端末内データ・バックアップから読み込んだ設定を検証して整える。
+ * 壊れた値（null・文字列・範囲外）で画面が落ちないように、項目ごとに型と範囲を確認する。
+ */
+export function sanitizeSettings(raw: unknown): StudySettings {
+  const src = isPlainObject(raw) ? raw : {};
+  const d = DEFAULT_SETTINGS;
+  const bool = (key: keyof StudySettings) => (typeof src[key] === "boolean" ? (src[key] as boolean) : (d[key] as boolean));
+  const timerBySubject: StudySettings["timerBySubject"] = {};
+  if (isPlainObject(src.timerBySubject)) {
+    for (const subject of ["kanji", "english", "math", "my"] as const) {
+      const t = src.timerBySubject[subject];
+      if (!isPlainObject(t)) continue;
+      timerBySubject[subject] = {
+        workMin: Math.round(clampNum(t.workMin, 1, 120, d.timerWorkMin)),
+        breakMin: Math.round(clampNum(t.breakMin, 1, 30, d.timerBreakMin)),
+        longBreakMin: Math.round(clampNum(t.longBreakMin, 1, 60, d.timerLongBreakMin)),
+      };
+    }
+  }
+  return {
+    typedEnabled: bool("typedEnabled"),
+    sound: bool("sound"),
+    dir: src.dir === "rev" ? "rev" : "fwd",
+    timerWorkMin: Math.round(clampNum(src.timerWorkMin, 1, 120, d.timerWorkMin)),
+    timerBreakMin: Math.round(clampNum(src.timerBreakMin, 1, 30, d.timerBreakMin)),
+    timerLongBreakMin: Math.round(clampNum(src.timerLongBreakMin, 1, 60, d.timerLongBreakMin)),
+    timerBySubject,
+    showCanvas: bool("showCanvas"),
+    autoSpeak: bool("autoSpeak"),
+    speakButton: bool("speakButton"),
+    keyboardSpeak: bool("keyboardSpeak"),
+    rateIndex: Math.round(clampNum(src.rateIndex, 0, 2, d.rateIndex)),
+    dictation: bool("dictation"),
+    scale: clampNum(src.scale, 0.6, 1.4, d.scale),
+    qSize: Math.round(clampNum(src.qSize, 0, 4, d.qSize)),
+    aSize: Math.round(clampNum(src.aSize, 0, 4, d.aSize)),
+    canvasPosition:
+      src.canvasPosition === "overlay" || src.canvasPosition === "left" || src.canvasPosition === "right" || src.canvasPosition === "auto"
+        ? src.canvasPosition
+        : d.canvasPosition,
+  };
+}
+
+/** 要復習の星。真偽値だけ残す */
+export function sanitizeStars(raw: unknown): Record<string, boolean> {
+  if (!isPlainObject(raw)) return {};
+  const out: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(raw)) if (typeof v === "boolean") out[k] = v;
+  return out;
+}
+
+/** 進捗。項目ごとに型を確認し、壊れた項目は捨てる */
+export function sanitizeProgress(raw: unknown): Record<string, ProgressEntry> {
+  if (!isPlainObject(raw)) return {};
+  const out: Record<string, ProgressEntry> = {};
+  const num = (v: unknown, fallback = 0) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
+  const numOrNull = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  for (const [k, v] of Object.entries(raw)) {
+    if (!isPlainObject(v)) continue;
+    out[k] = {
+      asked: Math.max(0, num(v.asked)),
+      correct: Math.max(0, num(v.correct)),
+      err: Math.max(0, num(v.err)),
+      lastAsked: numOrNull(v.lastAsked),
+      lastWrong: numOrNull(v.lastWrong),
+      lastOkDay: typeof v.lastOkDay === "string" ? v.lastOkDay : null,
+      okDays: Math.max(0, num(v.okDays)),
+      msEma: numOrNull(v.msEma),
+      streak: Math.max(0, num(v.streak)),
+      level: Math.min(3, Math.max(0, Math.round(num(v.level)))) as ProgressEntry["level"],
+      errSeed: numOrNull(v.errSeed),
+    };
+  }
+  return out;
+}
+
 const emptyData = (): AppData => ({
   guestId: crypto.randomUUID(),
   userId: null,
@@ -46,9 +128,10 @@ export function loadData(): AppData {
     return {
       ...emptyData(),
       ...parsed,
-      settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
-      deadlinePlans: parsed.deadlinePlans ?? {},
-      stars: parsed.stars ?? {},
+      progress: sanitizeProgress(parsed.progress),
+      settings: sanitizeSettings(parsed.settings),
+      deadlinePlans: (isPlainObject(parsed.deadlinePlans) ? parsed.deadlinePlans : {}) as AppData["deadlinePlans"],
+      stars: sanitizeStars(parsed.stars),
     };
   } catch {
     return emptyData();

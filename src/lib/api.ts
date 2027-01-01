@@ -64,6 +64,10 @@ declare global {
 let csrf: string | null = null;
 /** ログイン済み（CSRFトークン取得済み）か。起動直後の送信を避けるために使う */
 export const hasSession = () => csrf !== null;
+/** セッションが切れたとき（401）やログアウト時に、端末側のログイン状態を消す */
+export const clearSession = () => {
+  csrf = null;
+};
 
 /** GAS HtmlService から配信された画面か */
 export function isAppsScript(): boolean {

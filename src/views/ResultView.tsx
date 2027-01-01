@@ -139,8 +139,8 @@ export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
           <>
             {pager}
             <ul className="wrong-list" aria-label="間違えた問題の一覧">
-              {pageWrongs.map((r) => (
-                <li key={r.itemId} className="wrong-item">
+              {pageWrongs.map((r, i) => (
+                <li key={`${r.itemId}-${i}`} className="wrong-item">
                   <span className="wrong-no num">{r.no}</span>
                   <div className="wrong-body">
                     <div className="wrong-q">{r.prompt}</div>

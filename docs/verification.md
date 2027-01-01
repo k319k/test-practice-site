@@ -2080,3 +2080,26 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - 本番 Worker は一時ルート除去後の版を再デプロイ済み。`/api/dev/setup` と `/api/dev/cleanup-teacher-20270102` は 404。
 - 本番の検証用教員・生徒アカウントと共有テスト・お知らせは削除済み。
 - 未検証: 学校 GAS の実デプロイ、学校アカウントでの実ログイン、Chromebook 実機の読み上げ、iOS/Android 実機表示。
+
+## 第77回（2027-01-02）練習機能・ログアウト・アカウント・アラートの再監査
+
+### 1. 再現した不具合と修正
+
+- 手書きキャンバスのガイド線が見えなかった: `redraw()` が不透明な紙色で全面を塗りつぶし、CSS の中央ガイド線・計算メモの罫線を覆っていた。キャンバスを透明に戻す `clearRect` に変更（`HandCanvas.tsx`）。あわせて pointer capture 喪失時にも描画状態を解除。
+- 自動読み上げが次の問題の答えを先読みしていた: 次の問題へ進んだ直後、前問の判定状態が残ったまま自動読み上げ effect が新問題の答えを読んでいた。判定・答え表示を「どの問題に対するものか」と紐づけ、現在の問題に対する表示のときだけ読むように修正（`QuizView.tsx`）。
+- ブラウザの戻る・タブを閉じる・再読み込みで学習中のセットが保存されなかった: ボタン遷移の `suspend()` しか保存を通らなかった。popstate で出題画面を離れたとき、`pagehide` とタブ非表示時に `activeSession` を保存するように修正（`App.tsx`）。
+- 壊れたバックアップの読み込みで設定画面が落ちていた: `settings.timerBySubject: null` 等をそのまま取り込んでいた。設定・星・進捗を項目ごとに型と範囲を検証する `sanitizeSettings` / `sanitizeStars` / `sanitizeProgress` を追加し、バックアップと端末内データの読み込みに適用（`store.ts`、`App.tsx`）。
+- 連続トーストで前の消去タイマーが新しいトーストを早く消していた: トーストのタイマーを共有し、新しい表示時に前のタイマーを解除（`App.tsx`）。
+- セッション切れ（sync の 401）でアカウント表示・お知らせが残り、未送信分の再試行が続いていた: 401 時に `clearSession()` で端末側のログイン状態を落とし、ユーザー・アカウント・お知らせ・ポップアップを消す（キューは端末に残す）。ログアウト・アカウント削除でも `clearSession()` を確実に呼び、学習中・結果の状態も消す。
+- ログアウト後に前の学習中画面が残る可能性があった: `logout` とアカウント削除で `quiz` / `result` を消去。`/quiz` へ履歴を戻した場合も URL をホームにそろえる。
+- 出題の `advance` が `setState` updater の中で破壊的な `session.next()` を呼んでいた: updater の外で1回だけ進めるように修正（StrictMode での二重実行対策）。
+- 結果画面の間違えた問題一覧の React key が itemId のみで重複しうる: 位置を含む key に変更。
+
+### 2. 検証
+
+- 再現・回帰（`tests/round2-browser.mjs`、ローカル dev + fresh seed）: 17 PASS / ALL PASS。修正前の再現ログは `/var/tmp/opencode/repro-round2-before.log`（canvas ガイド線・自動読み上げ先読み・popstate 未保存・壊れたバックアップ・トーストの5件 FAIL）、修正後は `/var/tmp/opencode/round2-browser-final.log`。
+- 単体: `tests/store.test.ts` に設定・バックアップ検証の4件を追加。`npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+- ローカル E2E（fresh seed 適宜）: `e2e.mjs` ALL PASS、`e2e-new.mjs` ALL PASS、`study-modes.mjs` ALL PASS、`user-pages.mjs` ALL PASS、`teacher-admin.mjs` ALL PASS、`regressions-browser.mjs` ALL PASS、`api.mjs` ALL PASSED、`api-guard.mjs` ALL PASS、`desktop.mjs` ALL PASS、`choices-browser.mjs` ALL PASSED、`number-range-browser.mjs` ALL PASSED、`paths.mjs` ALL PASS、`m3.mjs` ALL PASSED、`p2p3.mjs` ALL PASS。
+- 本番ビルド（preview 5181）: `pwa-offline.mjs` ALL PASS、`bytes.mjs` ALL PASS（最大 543,237B `/assets/AppPage-dRcfgA9G.js`、上限 1,048,576B）。
+- ログ: `/var/tmp/opencode/round2-browser-final.log`、`/var/tmp/opencode/e2e-round2.log`、`/var/tmp/opencode/*-round2.log`、`/var/tmp/opencode/repro-round2-before.log`。
+- 未検証: Chromebook 実機の読み上げ・手書き、iOS/Android 実機表示、学校 GAS 実デプロイ。
