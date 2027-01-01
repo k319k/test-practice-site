@@ -2118,3 +2118,16 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - ローカル E2E（fresh seed 適宜）: `e2e.mjs` ALL PASS、`e2e-new.mjs` ALL PASS、`study-modes.mjs` ALL PASS、`user-pages.mjs` ALL PASS、`teacher-admin.mjs` ALL PASS、`regressions-browser.mjs` ALL PASS、`api.mjs` ALL PASSED、`api-guard.mjs` ALL PASS、`desktop.mjs` ALL PASS、`choices-browser.mjs` ALL PASSED、`number-range-browser.mjs` ALL PASSED、`paths.mjs` ALL PASS、`m3.mjs` ALL PASSED、`p2p3.mjs` ALL PASS、`round2-browser.mjs` ALL PASS。ログは `/var/tmp/opencode/*-round3.log`、`/var/tmp/opencode/round2-browser-round3.log`。
 - 本番ビルド（preview 5181）: `pwa-offline.mjs` ALL PASS、`bytes.mjs` ALL PASS（最大 543,302B `/assets/AppPage-Do4xxNuh.js`、上限 1,048,576B）。
 - 未検証: Chromebook 実機の読み上げ・手書き、iOS/Android 実機表示、学校 GAS 実デプロイ。
+
+## 第79回（2027-01-02）タイマー学習の「もう1セット」とログインタブ切替を修正
+
+### 1. 再現した不具合と修正
+
+- タイマー学習の結果画面から「もう1セット」を押すと、タイマー学習が消えて通常の出題に戻っていた: `result` 状態に `timer` を含めておらず、再開時の `startSet` に渡していなかった（`timer` が `undefined` になる）。結果画面から再度始めると、タイマー残り時間も休憩画面も無い普通のセットになっていた。`result` に `quiz.timer` を保存し、「もう1セット」で `startSet` に渡すよう修正（`App.tsx`）。
+- ログイン画面でタブを切り替えると、前のタブのメッセージ・エラー・入力済みコードが残っていた: 「個人メールでログイン」／「仮登録へ進む」の切替時に `err`・`msg`・`code` を消去せず、コード送信後に仮登録タブへ移っても「コードを送りました」が残る、逆にエラー表示中に切り替えても前のエラーが残る。メールを入れ直すボタンでも `code` とメッセージが残っていた（`LoginView.tsx`）。
+
+### 2. 検証
+
+- 回帰テストを追加: `tests/round4-browser.mjs`（タイマー学習で作業時間満了→終了→結果→「もう1セット」でタイマーが継続し1問目から始まること、ログインタブ切替で前のメッセージ・エラーが消えること）。fresh seed + ローカル dev で ALL PASS（9 チェック）。ログ `/var/tmp/opencode/round4-browser.log`。
+- 単体・型・ビルド: `npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+- 未検証: Chromebook 実機の読み上げ・手書き、iOS/Android 実機表示、学校 GAS 実デプロイ。

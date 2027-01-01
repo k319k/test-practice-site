@@ -117,7 +117,7 @@ export function App() {
   // 5問ごとの送信の合図（setState で flush の effect を回す）
   const [flushSignal, setFlushSignal] = useState(0);
   const answeredSinceFlush = useRef(0);
-  const [result, setResult] = useState<{ records: QuizState["records"]; bookTitle: string; size: number; bookId: string; itemIds?: string[]; choiceCount?: number; endless?: boolean } | null>(null);
+  const [result, setResult] = useState<{ records: QuizState["records"]; bookTitle: string; size: number; bookId: string; itemIds?: string[]; choiceCount?: number; endless?: boolean; timer?: QuizState["timer"] } | null>(null);
   const quizRef = useRef<QuizState | null>(null);
   quizRef.current = quiz;
   const routeRef = useRef<Route>(route);
@@ -670,7 +670,7 @@ export function App() {
   useEffect(() => {
     if (route.name !== "quiz" || !quiz) return;
     if (quiz.current === null && quiz.records.length > 0) {
-      setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id, itemIds: quiz.itemIds, choiceCount: quiz.choiceCount, endless: quiz.endless });
+      setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id, itemIds: quiz.itemIds, choiceCount: quiz.choiceCount, endless: quiz.endless, timer: quiz.timer });
       go({ name: "result" }, true);
       mutate((d) => (d.activeSession = null), true);
       // 完了したセットを学習中として残さない（結果画面から別画面へ移っても続きに復活させない）
@@ -1228,7 +1228,7 @@ export function App() {
               if (window.confirm("中断してホームへ戻りますか？（続きから再開できます）")) suspend();
             }}
             onFinish={() => {
-              setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id, itemIds: quiz.itemIds, choiceCount: quiz.choiceCount, endless: quiz.endless });
+              setResult({ records: quiz.records, bookTitle: quiz.book.title, size: quiz.size, bookId: quiz.book.id, itemIds: quiz.itemIds, choiceCount: quiz.choiceCount, endless: quiz.endless, timer: quiz.timer });
               go({ name: "result" }, true);
               mutate((d) => (d.activeSession = null), true);
               setQuiz(null);
@@ -1249,7 +1249,7 @@ export function App() {
               const size = result.size;
               const book = books.find((b) => b.id === result.bookId);
               setQuiz(null);
-              if (book) startSet(book.id, size, data.settings.dir, data.settings.typedEnabled, result.itemIds, undefined, undefined, result.choiceCount, result.endless);
+              if (book) startSet(book.id, size, data.settings.dir, data.settings.typedEnabled, result.itemIds, result.timer, undefined, result.choiceCount, result.endless);
             }}
             onWeak={() => {
               setQuiz(null);

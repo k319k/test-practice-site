@@ -1,0 +1,93 @@
+// 第79回の回帰テスト: タイマー学習の結果から「もう1セット」でタイマーが消えない
+// 使い方: BASE=http://localhost:5180 node tests/round4-browser.mjs
+import { chromium } from "playwright";
+
+const BASE = process.env.BASE ?? "http://localhost:5180";
+let failures = 0;
+const check = (name, cond, extra = "") => {
+  if (cond) console.log(`PASS ${name}`);
+  else { failures++; console.log(`FAIL ${name} ${extra}`); }
+};
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "ja-JP" });
+const page = await ctx.newPage();
+await page.clock.install();
+await page.goto(BASE, { waitUntil: "networkidle" });
+await page.evaluate(() => {
+  localStorage.clear();
+  const raw = { settings: { timerWorkMin: 1, timerBreakMin: 1, timerLongBreakMin: 1, autoSpeak: false, typedEnabled: true } };
+  localStorage.setItem("tps:v1", JSON.stringify(raw));
+});
+await page.reload({ waitUntil: "networkidle" });
+await page.waitForTimeout(300);
+if (await page.locator(".notice-popup .btn").count()) {
+  await page.locator(".notice-popup .btn").click();
+  await page.waitForSelector(".notice-popup", { state: "detached" }).catch(() => {});
+}
+await page.locator(".book-subject-card", { hasText: "漢字" }).first().click();
+await page.locator(".book-row").first().click();
+await page.waitForSelector(".setup-main");
+await page.getByRole("button", { name: "タイマー学習" }).click();
+await page.getByRole("button", { name: /はじめる/ }).click();
+await page.waitForSelector(".prompt");
+check("タイマー学習でタイマーが表示される", (await page.locator('[aria-label="タイマー学習の残り時間"]').count()) === 1);
+
+async function answerWriting() {
+  await page.waitForSelector(".write-reveal");
+  await page.locator(".write-reveal").click();
+  await page.getByRole("button", { name: /○ 書けた/ }).first().click();
+  await page.waitForSelector(".verdict");
+}
+
+await answerWriting();
+// 作業時間を満了させる（1分）
+await page.clock.runFor(61_000);
+await page.getByRole("button", { name: "次へ" }).click();
+await page.waitForTimeout(200);
+check("作業時間満了で休憩画面になる", (await page.locator("text=タイマー学習を終了").count()) > 0);
+await page.getByRole("button", { name: "タイマー学習を終了" }).click();
+await page.waitForURL("**/result", { timeout: 5000 });
+await page.waitForTimeout(300);
+check("結果画面に「もう1セット」がある", (await page.getByRole("button", { name: "もう1セット" }).count()) === 1);
+await page.getByRole("button", { name: "もう1セット" }).click();
+await page.waitForSelector(".prompt", { timeout: 5000 });
+await page.waitForTimeout(200);
+check("もう1セット後もタイマー学習が続く", (await page.locator('[aria-label="タイマー学習の残り時間"]').count()) === 1);
+const countText = (await page.locator(".quiz-count").innerText()).trim();
+check("もう1セット後は1問目から（1000問セットにならない）", countText === "1問", countText);
+
+// ── 2: ログインタブを切り替えると前のタブのメッセージ・エラーが残らない ──
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "ja-JP" });
+  const page = await ctx.newPage();
+  await page.goto(BASE, { waitUntil: "networkidle" });
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForTimeout(300);
+  if (await page.locator(".notice-popup .btn").count()) {
+    await page.locator(".notice-popup .btn").click();
+    await page.waitForSelector(".notice-popup", { state: "detached" }).catch(() => {});
+  }
+  await page.locator(".topbar-login:visible, .sidenav-login:visible").first().click();
+  await page.waitForSelector(".login-dialog-content");
+  await page.locator('.login-dialog-content input[type="email"]').fill("demo.student@example.com");
+  await page.locator("#send-code").click();
+  await page.waitForSelector(".code-input", { timeout: 8000 });
+  check("コード送信後にメッセージが出る", (await page.locator(".login-dialog-content .notice", { hasText: "コードを送りました" }).count()) === 1);
+  await page.getByRole("button", { name: "仮登録へ進む" }).click();
+  await page.waitForTimeout(150);
+  check("タブ切替で前のタブのメッセージが消える", (await page.locator(".login-dialog-content .notice", { hasText: "コードを送りました" }).count()) === 0);
+  await page.getByRole("button", { name: "個人メールでログイン", exact: true }).click();
+  await page.locator('.login-dialog-content input[type="email"]').fill("bad");
+  await page.locator("#send-code").click();
+  await page.waitForTimeout(150);
+  check("メール形式エラーが出る", (await page.locator(".login-dialog-content .notice", { hasText: "メールアドレスの形が正しくありません" }).count()) === 1);
+  await page.getByRole("button", { name: "仮登録へ進む" }).click();
+  await page.waitForTimeout(150);
+  check("タブ切替で前のタブのエラーが消える", (await page.locator(".login-dialog-content .notice", { hasText: "メールアドレスの形が正しくありません" }).count()) === 0);
+  await ctx.close();
+}
+
+await browser.close();
+console.log(failures === 0 ? "ALL PASS" : `${failures} FAIL`);
+process.exit(failures === 0 ? 0 : 1);

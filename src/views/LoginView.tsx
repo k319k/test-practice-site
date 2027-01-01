@@ -95,14 +95,14 @@ export function LoginView({ onSuccess, onGuest }: Props) {
         <section>
           <h3>個人メールを登録済み</h3>
           <p className="small muted">個人メールにコードを送ります。</p>
-          <button className="btn ghost block" aria-pressed={tab === "known"} onClick={() => { setTab("known"); setStage("email"); }}>
+          <button className="btn ghost block" aria-pressed={tab === "known"} onClick={() => { setTab("known"); setStage("email"); setErr(null); setMsg(null); setCode(""); }}>
             個人メールでログイン
           </button>
         </section>
         <section>
           <h3>仮アカウントを登録</h3>
           <p className="small muted">学年・組・番号・姓を名簿と照合します。</p>
-          <button className="btn ghost block" aria-pressed={tab === "new"} onClick={() => { setTab("new"); setStage("email"); }}>
+          <button className="btn ghost block" aria-pressed={tab === "new"} onClick={() => { setTab("new"); setStage("email"); setErr(null); setMsg(null); setCode(""); }}>
             仮登録へ進む
           </button>
         </section>
@@ -188,7 +188,7 @@ export function LoginView({ onSuccess, onGuest }: Props) {
           <button id="login-submit" className="btn" onClick={() => void verify()} disabled={busy || code.length !== 6}>
             {busy ? "確認中…" : "ログイン"}
           </button>
-          <button className="btn-link small" style={{ marginLeft: 14 }} onClick={() => setStage("email")}>
+          <button className="btn-link small" style={{ marginLeft: 14 }} onClick={() => { setStage("email"); setErr(null); setMsg(null); setCode(""); }}>
             メールを入れ直す
           </button>
           <p className="tiny muted" style={{ marginTop: 12 }}>コードは10分間・1回だけ有効です。</p>
