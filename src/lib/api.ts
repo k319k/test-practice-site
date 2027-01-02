@@ -74,6 +74,10 @@ export function isAppsScript(): boolean {
   return typeof window !== "undefined" && typeof window.google?.script?.run?.call === "function";
 }
 
+/** 回線断・タイムアウトで通信できなかった（サーバーに届いて断られたのではない）ことを表すコード */
+export const isNetworkError = (error: unknown): boolean =>
+  error instanceof ApiError && (error.code === "network" || error.code === "timeout");
+
 async function call<T>(path: string, init?: Omit<RequestInit, "body"> & { body?: unknown; timeoutMs?: number }): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), init?.timeoutMs ?? 12_000);

@@ -16,7 +16,7 @@ import {
   sanitizeStars,
   todayKey,
 } from "./lib/store";
-import { api, ApiError, clearSession, hasSession, isAppsScript, type ServerMyTest } from "./lib/api";
+import { api, ApiError, clearSession, hasSession, isAppsScript, isNetworkError, type ServerMyTest } from "./lib/api";
 import { booksNeedingFetch, loadBooks, mergeServerBooks } from "./lib/books";
 import { useChime, useInterval, useOnline } from "./lib/hooks";
 import { applyTheme, loadTheme, saveTheme, watchTheme, type ThemeMode } from "./lib/theme";
@@ -317,7 +317,7 @@ export function App() {
         }
       }
     } catch (e) {
-      if (!(e instanceof ApiError)) setNetDown(true);
+      if (isNetworkError(e)) setNetDown(true);
     }
   }, [go, mutate, showToast]);
 
@@ -396,7 +396,7 @@ export function App() {
       }
       // fetch 自体が失敗した（回線断・タイムアウト）ときだけオフライン扱い。
       // 429 や 500 は「サーバーには届いて断られた」ので、オンラインのまま次の送信を待つ
-      if (!(e instanceof ApiError)) setNetDown(true);
+      if (isNetworkError(e)) setNetDown(true);
     } finally {
       flushing.current = false;
     }

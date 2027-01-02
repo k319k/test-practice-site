@@ -2303,3 +2303,15 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - 新規 `tests/round13-browser.mjs`（3チェック: オフラインのログインは日本語の通信エラーを出し `Failed to fetch` を含まない／オフラインの端末解除も日本語の通信エラー／画面エラーなし。端末解除は解除できる端末がある場合のみ実操作、無い場合はログインのみで確認）。fresh seed + ローカル dev で ALL PASS。
 - `npm test` 22ファイル230件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
 - 未検証: 12秒のタイムアウト到達時の表示は実時間で待つテストはしていない（同じ catch で `AbortError` → 日本語メッセージに変換される）。
+
+## 第91回（2027-01-02）第90回の通信エラー変換でオフライン判定（netDown）が効かなくなったのを修正
+
+### 1. 不具合と修正
+
+- 第90回で `api.call()` が `fetch` の失敗を `ApiError("network" | "timeout")` に変換するようにした結果、`App.tsx` の `if (!(e instanceof ApiError)) setNetDown(true)` が成立しなくなり、`navigator.onLine` が true のままサーバーに届かない場合（回線断・タイムアウト）にオフライン表示へ切り替わらなくなっていた（第90回で入れた回帰）。起動時の bootstrap 失敗・送信キューの flush 失敗の両方。
+  - 修正: `src/lib/api.ts` に `isNetworkError(error)`（`ApiError` かつ code が `network` か `timeout`）を追加し、`App.tsx` の2箇所を `if (isNetworkError(e)) setNetDown(true)` に変更。429/500 のようにサーバーに届いて断られた場合は従来どおりオンラインのまま。
+
+### 2. 検証
+
+- 新規 `tests/round14-browser.mjs`（4チェック: 通常はオンライン表示／`navigator.onLine` は true のまま `/api/bootstrap` だけ abort するとオフライン表示／通信復帰後の再読み込みでオンライン表示に戻る／画面エラーなし）。fresh seed + ローカル dev で ALL PASS。
+- `npm test` 22ファイル230件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
