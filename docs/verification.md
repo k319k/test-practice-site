@@ -2125,10 +2125,11 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 
 - タイマー学習の結果画面から「もう1セット」を押すと、タイマー学習が消えて通常の出題に戻っていた: `result` 状態に `timer` を含めておらず、再開時の `startSet` に渡していなかった（`timer` が `undefined` になる）。結果画面から再度始めると、タイマー残り時間も休憩画面も無い普通のセットになっていた。`result` に `quiz.timer` を保存し、「もう1セット」で `startSet` に渡すよう修正（`App.tsx`）。
 - ログイン画面でタブを切り替えると、前のタブのメッセージ・エラー・入力済みコードが残っていた: 「個人メールでログイン」／「仮登録へ進む」の切替時に `err`・`msg`・`code` を消去せず、コード送信後に仮登録タブへ移っても「コードを送りました」が残る、逆にエラー表示中に切り替えても前のエラーが残る。メールを入れ直すボタンでも `code` とメッセージが残っていた（`LoginView.tsx`）。
+- 教員向け管理画面（`/teacher`）に生徒・ゲストでも直接URLから入れた: ルート自体に権限チェックが無く、`TeacherView` がロールに関係なく描画されていた。API は 403 で守られていたが、生徒にも「問題データ」「共有試験日程」「お知らせ」「教材を取り込む」などの管理メニューと操作フォームが表示され、失敗するまで操作できてしまう。教員・管理者以外には「教員・管理者だけが使えます」のパネルだけを表示し、教員画面を描画しないよう修正（`App.tsx`）。
 - 手書き（自己採点）の自作テストを向き「逆」で始めると、最初から答えが問題文として表示されていた: 出題画面の書き込み型が `quiz.dir === "rev"` のとき `problem.answer` を問題文に使っていた。自作テストは向きに関係なく `prompt`／`answer` がそのまま使われるため、答えを見ながら書く状態になっていた（再現: 問題「問題A」答え「答えA」の手書き自作テストを逆向きで開始 → 問題文に「答えA」、正解表示も「答えA（問題A）」）。書き込み型の問題文は常に `problem.prompt` を表示するよう修正（`QuizView.tsx`）。再現ログは `/var/tmp/opencode/repro-my-hand-rev.mjs` を `tests/` で実行した出力（修正前 PROMPT: 答えA）。
 
 ### 2. 検証
 
-- 回帰テストを追加: `tests/round4-browser.mjs`（タイマー学習で作業時間満了→終了→結果→「もう1セット」でタイマーが継続し1問目から始まること、ログインタブ切替で前のメッセージ・エラーが消えること、逆向きの手書き自作テストで問題文に答えが出ないこと）。fresh seed + ローカル dev で ALL PASS（11 チェック）。ログ `/var/tmp/opencode/round4-browser.log`。
-- 単体・型・ビルド: `npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。E2E 追加確認: `e2e-new.mjs` ALL PASS（errors: 0）、`m3.mjs` ALL PASSED、`round3-browser.mjs` ALL PASS。
+- 回帰テストを追加: `tests/round4-browser.mjs`（タイマー学習で作業時間満了→終了→結果→「もう1セット」でタイマーが継続し1問目から始まること、ログインタブ切替で前のメッセージ・エラーが消えること、逆向きの手書き自作テストで問題文に答えが出ないこと、生徒・ゲストが `/teacher` を開いても教員画面が出ないこと）。fresh seed + ローカル dev で ALL PASS（13 チェック）。ログ `/var/tmp/opencode/round4-browser.log`。
+- 単体・型・ビルド: `npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。E2E 追加確認: `e2e-new.mjs` ALL PASS（errors: 0）、`m3.mjs` ALL PASSED、`round3-browser.mjs` ALL PASS、`teacher-admin.mjs` ALL PASS、`choice-count-browser.mjs` ALL PASSED。
 - 未検証: Chromebook 実機の読み上げ・手書き、iOS/Android 実機表示、学校 GAS 実デプロイ。

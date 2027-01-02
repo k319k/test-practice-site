@@ -121,6 +121,43 @@ check("もう1セット後は1問目から（1000問セットにならない）"
   await ctx.close();
 }
 
+// ── 4: 教員画面は教員・管理者以外に開けない ──
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "ja-JP" });
+  const page = await ctx.newPage();
+  await page.goto(BASE + "/teacher", { waitUntil: "networkidle" });
+  await page.waitForTimeout(300);
+  check("ゲストが /teacher を開くと教員画面が出ない", (await page.locator("#teacher-forbidden").count()) === 1 && (await page.locator("#class-overview").count()) === 0);
+  await page.goto(BASE + "/login");
+  await page.waitForSelector('input[type="email"]');
+  await page.locator('input[type="email"]').first().fill("demo.student@example.com");
+  const p = page.waitForResponse((r) => r.url().includes("/api/auth/email/start"));
+  await page.locator("#send-code").click();
+  const code = (await (await p).json()).data.devCode;
+  await page.locator(".code-input").fill(code);
+  await page.locator("#login-submit").click();
+  await page.waitForTimeout(1200);
+  if (await page.locator("#consent").count()) {
+    await page.locator("#consent-terms").click();
+    const no = page.locator('button.radio-card[data-value="no"]');
+    if (await no.count()) await no.click();
+    await page.locator("#consent-accept").click();
+    await page.waitForSelector("#consent", { state: "detached" });
+  }
+  if (await page.locator(".notice-popup .btn").count()) {
+    await page.locator(".notice-popup .btn").click();
+    await page.waitForSelector(".notice-popup", { state: "detached" }).catch(() => {});
+  }
+  await page.goto(BASE + "/teacher", { waitUntil: "networkidle" });
+  await page.waitForTimeout(300);
+  if (await page.locator(".notice-popup .btn").count()) {
+    await page.locator(".notice-popup .btn").click();
+    await page.waitForSelector(".notice-popup", { state: "detached" }).catch(() => {});
+  }
+  check("生徒が /teacher を開くと教員画面が出ない", (await page.locator("#teacher-forbidden").count()) === 1 && (await page.locator("#class-overview").count()) === 0);
+  await ctx.close();
+}
+
 await browser.close();
 console.log(failures === 0 ? "ALL PASS" : `${failures} FAIL`);
 process.exit(failures === 0 ? 0 : 1);

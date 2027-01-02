@@ -1318,7 +1318,17 @@ export function App() {
           />
         )}
 
-        {route.name === "teacher" && <TeacherView role={me?.role ?? "student"} books={books} />}
+        {route.name === "teacher" && (me?.role === "teacher" || me?.role === "admin") && <TeacherView role={me.role} books={books} />}
+        {route.name === "teacher" && me?.role !== "teacher" && me?.role !== "admin" && (
+          <div className="page page-narrow">
+            <div className="panel" id="teacher-forbidden" style={{ marginTop: 24 }}>
+              <div className="kicker">教員・管理者</div>
+              <h1>教員・管理者だけが使えます</h1>
+              <p className="small muted">この画面は学校の先生か管理者のアカウントでログインしたときだけ開けます。</p>
+              <button className="btn" style={{ marginTop: 14 }} onClick={() => navigate({ name: "home" })}>ホームへ戻る</button>
+            </div>
+          </div>
+        )}
 
         {route.name === "ranking" && (
           <RankingView
