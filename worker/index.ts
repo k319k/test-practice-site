@@ -2,7 +2,7 @@ import { applyAnswer, clampAnswerMs, computeWeight, emptyState, timeSuspicious }
 import type { ItemState, QuestionMode } from "../src/engine/types";
 import { diffBook, makeDistractors, summarizeDiff, validateImportBook, type ExistingItem } from "./import";
 import { parseChoiceCount } from "../src/lib/choiceCount";
-import { canTouchClaim, classNumber, matchesRosterIdentity, normalizeGrade, sameSchoolNo } from "./claims";
+import { attendanceNumbers, canTouchClaim, classNumber, matchesRosterIdentity, normalizeGrade, sameSchoolNo } from "./claims";
 import { assertSafeTables, retentionPlan } from "./retention";
 import { decideRosterLink } from "./roster";
 import { deviceNameFromUA } from "./device";
@@ -941,7 +941,11 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       headers["set-cookie"] = setCookie(req, csrfCookieName(req), guestCsrf, { httpOnly: false, maxAge: 90 * 86400 });
     }
     // 自作テスト（kind=my）は公開範囲があるので、ここでは配らない（/api/my-tests でログイン者だけに返す）
-    const books = await env.DB.prepare("SELECT id, subject, title, version, note, item_count, choice_count FROM books WHERE kind <> 'my' ORDER BY subject, title").all();
+    // かつて subject='my' で取り込まれた学校教材（公共など）は自作テストではないので、
+    // 読み出し時に 'other' へ補正して「自作テスト」に混ざらないようにする。
+    const books = await env.DB.prepare(
+      "SELECT id, CASE WHEN subject = 'my' AND kind <> 'my' THEN 'other' ELSE subject END AS subject, title, version, note, item_count, choice_count FROM books WHERE kind <> 'my' ORDER BY subject, title",
+    ).all();
     // 同じ本文は新しい1件だけにまとめる（過去の重複した通知を画面に出さない）
     const notices = await env.DB.prepare(
       `SELECT id, body, title, importance, author, created_at,
@@ -1068,7 +1072,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
       version: book.version,
       book: {
         id: book.id,
-        subject: book.subject,
+        subject: book.kind !== "my" && book.subject === "my" ? "other" : book.subject,
         kind: book.kind,
         title: book.title,
         version: book.version,
@@ -1444,7 +1448,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const schoolNo = (body?.schoolNo ?? "").trim();
     const familyName = (body?.familyName ?? "").trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("invalid_email", "メールアドレスの形が正しくありません", 400);
-    if (!grade || !klass || !schoolNo || schoolNo.length > 32) return fail("invalid_student", "学年・組・学籍番号を入力してください", 400);
+    if (!grade || !klass || !schoolNo || schoolNo.length > 32) return fail("invalid_student", "学年・組・出席番号を入力してください", 400);
     if (!familyName || familyName.length > 40) return fail("invalid_name", "姓を入力してください", 400);
     const ip = req.headers.get("cf-connecting-ip") ?? "local";
     if (!(await rateLimit(env, `claim:ip:${ip}`, 10, 3600))) return fail("rate_limited", "試行が多すぎます。時間をおいてください", 429);
@@ -1460,17 +1464,20 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     // 入力（学年=3・組=1 や 組=3-1、学籍番号=24041 や 9 や 109）をそろえて照合する。
     // 生徒に加えて教員・管理者ロールの実在アカウントも名簿に含める（生徒に管理者権限を付けた行があるため）。
     const rosterRows = await env.DB.prepare(
-      "SELECT id, school_no, grade, klass, name FROM users WHERE status='active' AND role IN ('student','teacher','admin') LIMIT 5000",
-    ).all<{ id: string; school_no: string | null; grade: string | null; klass: string | null; name: string | null }>();
+      "SELECT id, school_no, grade, klass, name, role FROM users WHERE status='active' AND role IN ('student','teacher','admin') LIMIT 5000",
+    ).all<{ id: string; school_no: string | null; grade: string | null; klass: string | null; name: string | null; role: string }>();
+    // 名簿に出席番号の列は無いので、学年・組ごとに学籍番号順で並べた位置を出席番号として扱う。
+    // 学籍番号（5桁）そのものでも照合できる（どちらで入力してもよい）。
+    const attendance = attendanceNumbers(rosterRows.results);
     const input = { grade, klass, schoolNo, familyName };
     const matched = rosterRows.results.filter((r) =>
-      matchesRosterIdentity(input, { schoolNo: r.school_no, grade: r.grade, klass: r.klass, name: r.name }),
+      matchesRosterIdentity(input, { schoolNo: r.school_no, grade: r.grade, klass: r.klass, name: r.name }, attendance.get(r.id)),
     );
     const normNo = (v: string | null | undefined) => (v ?? "").normalize("NFKC").replace(/\s+/g, "").toUpperCase();
-    const exact = matched.filter((r) => normNo(r.school_no) === normNo(schoolNo));
+    const exact = matched.filter((r) => normNo(r.school_no) === normNo(schoolNo) || attendance.get(r.id) === normNo(schoolNo));
     const roster = matched.length === 1 ? matched[0] : exact.length === 1 ? exact[0] : undefined;
     if (!roster) {
-      return fail("roster_mismatch", "学年・組・学籍番号・姓を名簿と照合できませんでした。入力内容を確認してください", 403);
+      return fail("roster_mismatch", "学年・組・出席番号・姓を名簿と照合できませんでした。入力内容を確認してください", 403);
     }
     // 照合できても「仮」のまま作る。Chromebook で本人が選ぶまで記録を統合しない（10.3）。
     const userId = uuid();
@@ -1478,8 +1485,11 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     // 組は 1〜4 の番号で保存する（名簿が "3-1" 形式でも組番号だけにする）。
     const rosterGrade = normalizeGrade(roster.grade) ?? roster.grade;
     const rosterClass = classNumber(roster.klass, rosterGrade) ?? roster.klass;
+    // 名簿で管理者・教員ロールの本人に一致したなら、仮の間もそのロールで扱う。
+    // そうしないと、3年1組の管理者本人が個人端末から仮登録したとき管理画面に入れない。
+    const provisionalRole = roster.role === "admin" || roster.role === "teacher" ? roster.role : "student";
     await env.DB.prepare("INSERT INTO users (id, status, grade, klass, name, role, rank_opt_in) VALUES (?,?,?,?,?,?,0)")
-      .bind(userId, "provisional", rosterGrade, rosterClass, name, "student")
+      .bind(userId, "provisional", rosterGrade, rosterClass, name, provisionalRole)
       .run();
     const code = sixDigits();
     await env.DB.prepare("INSERT INTO email_auth (id, user_id, email_enc, email_hash, status, code_hash, expires_at, last_sent_at) VALUES (?,?,?,?,?,?,?,?)")

@@ -94,17 +94,56 @@ export function canTouchClaim(me: ClaimPerson, claim: ClaimPerson): boolean {
   return sameClass(me, claim) && sameFamilyName(me.name, claim.name);
 }
 
+/**
+ * 出席番号。名簿には出席番号の列が無いが、学籍番号（5桁）は出席番号順に
+ * 並んでいる（実データで 3年1組 24109 長谷川 = 28番 と一致）。
+ * 学年・組ごとに学籍番号の昇順で並べ、1から振った位置を出席番号とする。
+ * 数字でない番号（デモ用の "D1" など）は後ろに回す。
+ */
+export function attendanceNumbers<T extends { id: string; school_no: string | null; grade: string | null; klass: string | null }>(
+  rows: T[],
+): Map<string, string> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const grade = normalizeGrade(row.grade);
+    const klass = classNumber(row.klass, grade) ?? (row.klass ?? "").normalize("NFKC").trim();
+    if (!grade || !klass) continue;
+    const key = `${grade}|${klass}`;
+    const list = groups.get(key);
+    if (list) list.push(row);
+    else groups.set(key, [row]);
+  }
+  const out = new Map<string, string>();
+  for (const list of groups.values()) {
+    list.sort((a, b) => {
+      const x = (a.school_no ?? "").normalize("NFKC").trim();
+      const y = (b.school_no ?? "").normalize("NFKC").trim();
+      const xn = /^\d+$/.test(x);
+      const yn = /^\d+$/.test(y);
+      if (xn && yn) return Number(x) - Number(y);
+      if (xn !== yn) return xn ? -1 : 1;
+      return x.localeCompare(y);
+    });
+    list.forEach((row, index) => out.set(row.id, String(index + 1)));
+  }
+  return out;
+}
+
 /** 個人端末での仮登録は名簿の番号・クラス・姓がすべて一致する場合だけ許可する */
 export function matchesRosterIdentity(
   input: { grade: string; klass: string; schoolNo: string; familyName: string },
   roster: ClaimRosterPerson,
+  attendanceNo?: string | null,
 ): boolean {
   const grade = normalizeGrade(input.grade);
   if (!grade || grade !== normalizeGrade(roster.grade)) return false;
   const inputClass = classNumber(input.klass, grade);
   const rosterClass = classNumber(roster.klass, grade);
   if (inputClass === null || rosterClass === null || inputClass !== rosterClass) return false;
-  return sameSchoolNo(input.schoolNo, roster.schoolNo) && sameFamilyName(roster.name, input.familyName);
+  const inputNo = input.schoolNo.normalize("NFKC").replace(/\s+/g, "").toUpperCase();
+  const att = (attendanceNo ?? "").normalize("NFKC").replace(/\s+/g, "").toUpperCase();
+  const numberMatches = sameSchoolNo(input.schoolNo, roster.schoolNo) || (!!att && inputNo === att);
+  return numberMatches && sameFamilyName(roster.name, input.familyName);
 }
 
 /** 仮アカウントは集計（ランキング・クラス）に入れない（10.3） */

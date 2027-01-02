@@ -27,7 +27,7 @@ interface DiffSummary {
   samples: { added: string[]; changed: string[]; removed: string[] };
 }
 
-const SUBJECT_NAME: Record<string, string> = { kanji: "漢字", english: "英単語", math: "数学", my: "自作" };
+const SUBJECT_NAME: Record<string, string> = { kanji: "漢字", english: "英単語", math: "数学", other: "その他", my: "自作" };
 
 function formatStudyTime(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;

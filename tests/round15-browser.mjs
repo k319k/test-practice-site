@@ -21,10 +21,10 @@ await page.goto(BASE + "/login");
 await page.waitForSelector('input[type="email"]');
 await page.getByRole("button", { name: "仮登録へ進む" }).click();
 const claimText = await page.locator(".login-dialog-content").innerText();
-check("仮登録フォームは学籍番号を尋ねる", claimText.includes("学籍番号") && !/^\s*番号\s*$/m.test(claimText), claimText.slice(0, 400));
-check("出席番号ではなく学籍番号だと案内する", claimText.includes("出席番号ではなく"), claimText.slice(0, 400));
-const ph = await page.locator('input[placeholder="例: 24041"]').count();
-check("学籍番号の入力例が5桁", ph === 1, String(ph));
+check("仮登録フォームは出席番号を尋ねる", /出席番号/.test(claimText) && !/^\s*番号\s*$/m.test(claimText), claimText.slice(0, 400));
+check("学籍番号でも照合できると案内する", claimText.includes("学籍番号（例: 24041）でも照合"), claimText.slice(0, 400));
+const ph = await page.locator('input[placeholder="例: 28"]').count();
+check("出席番号の入力例が2桁", ph === 1, String(ph));
 
 // ゲストで漢字の書き取りを開く
 await page.getByRole("button", { name: /ログインせずに試す/ }).click();

@@ -64,7 +64,7 @@ try {
   check("管理者ロールの実在アカウントも名簿として照合する", r.status === 200 && !!r.data?.devCode, JSON.stringify(r).slice(0, 200));
   cleanupClaim();
 
-  r = await claim({ grade: "3", klass: "1", schoolNo: "28", familyName: "長谷川" });
+  r = await claim({ grade: "3", klass: "1", schoolNo: "29", familyName: "長谷川" });
   check("名簿に無い番号・姓は照合しない", r.status === 403 && r.code === "roster_mismatch", JSON.stringify(r));
   cleanupClaim();
 } finally {

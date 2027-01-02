@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canTouchClaim, classNumber, inRanking, matchesRosterIdentity, sameFamilyName } from "../worker/claims";
+import { attendanceNumbers, canTouchClaim, classNumber, inRanking, matchesRosterIdentity, sameFamilyName } from "../worker/claims";
 
 /**
  * 設計書 10.3 / T-S16: 仮アカウントの可視範囲と「自分です」の判定。
@@ -98,6 +98,33 @@ describe("個人端末の仮登録名簿照合（10.3）", () => {
     expect(classNumber("1", "3")).toBe("1");
     expect(classNumber("3年4組", "3")).toBe("4");
     expect(classNumber("4", "3")).toBe("4");
+  });
+});
+
+describe("出席番号（名簿に列が無いので学籍番号順の位置で求める）", () => {
+  const rows = [
+    { id: "b", school_no: "24109", grade: "3", klass: "3-1" },
+    { id: "a", school_no: "24007", grade: "3", klass: "3-1" },
+    { id: "c", school_no: "24041", grade: "3", klass: "3-1" },
+    { id: "d", school_no: "D1", grade: "3", klass: "3-1" },
+    { id: "e", school_no: "24002", grade: "3", klass: "3-2" },
+  ];
+  const map = attendanceNumbers(rows);
+  it("学籍番号の昇順で1から振り、数字でない番号は後ろに回す", () => {
+    expect(map.get("a")).toBe("1");
+    expect(map.get("c")).toBe("2");
+    expect(map.get("b")).toBe("3");
+    expect(map.get("d")).toBe("4");
+  });
+  it("組が違えば別々に1から数える", () => {
+    expect(map.get("e")).toBe("1");
+  });
+  it("出席番号で仮登録の名簿照合ができる", () => {
+    const roster = { grade: "3", klass: "3-1", schoolNo: "24109", name: "長谷川雅尚" };
+    expect(matchesRosterIdentity({ grade: "3", klass: "1", schoolNo: "2", familyName: "長谷川" }, roster, "2")).toBe(true);
+    expect(matchesRosterIdentity({ grade: "3", klass: "1", schoolNo: "3", familyName: "長谷川" }, roster, "2")).toBe(false);
+    expect(matchesRosterIdentity({ grade: "3", klass: "1", schoolNo: "24109", familyName: "長谷川" }, roster, "2")).toBe(true);
+    expect(matchesRosterIdentity({ grade: "3", klass: "1", schoolNo: "28", familyName: "長谷川" }, roster, "2")).toBe(false);
   });
 });
 

@@ -16,17 +16,18 @@ interface Props {
   booting: boolean;
   onOpenBook: (id: string) => void;
   onResume: () => void;
-  onNavigate: (r: { name: "progress" | "ranking" | "login" | "mytests" }) => void;
+  onNavigate: (r: { name: "progress" | "ranking" | "login" | "mytests" | "books" }) => void;
   onOpenNotices: () => void;
 }
 
 /** 参照実装の教科タイル。記号・色・副題は site.zip の SUBJECT_INFO に合わせる */
-const SUBJECTS: Array<{ id: Subject; mark: string; label: string; tone: string }> = [
+const BASE_SUBJECTS: Array<{ id: Subject; mark: string; label: string; tone: string }> = [
   { id: "kanji", mark: "字", label: "漢字", tone: "kanji" },
   { id: "english", mark: "A", label: "英単語", tone: "english" },
   { id: "math", mark: "∑", label: "数学", tone: "math" },
-  { id: "my", mark: "＋", label: "自作テスト", tone: "my" },
 ];
+const OTHER_SUBJECT = { id: "other" as const, mark: "他", label: "その他", tone: "other" };
+const MY_SUBJECT = { id: "my" as const, mark: "＋", label: "自作テスト", tone: "my" };
 
 export function HomeView({ books, data, user, notices, online, queueCount, booting, onOpenBook, onResume, onNavigate, onOpenNotices }: Props) {
   const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
@@ -47,6 +48,16 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
     for (const b of books) (m[b.subject] ??= []).push(b);
     return m;
   }, [books]);
+
+  // その他の教材（公共など）は存在するときだけタイルに出す
+  const subjectTiles = useMemo(
+    () => [
+      ...BASE_SUBJECTS,
+      ...((bySubject.other?.length ?? 0) > 0 ? [OTHER_SUBJECT] : []),
+      MY_SUBJECT,
+    ],
+    [bySubject],
+  );
 
   const selectedBooks = selectedSubject ? bySubject[selectedSubject] ?? [] : [];
 
@@ -222,7 +233,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
             <span className="tiny muted">タップで前回の続きから</span>
           </div>
           <div className="subject-grid">
-            {SUBJECTS.map((s) => {
+            {subjectTiles.map((s) => {
               const list = bySubject[s.id] ?? [];
               const target = bookFor(s.id);
               const locked = s.id === "my" ? false : !target;
@@ -267,6 +278,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
           <span className="shelf-meta">
             {selectedSubject && selectedWeakCount > 0 && <span className="weak-badge">苦手 {selectedWeakCount}冊</span>}
             <span className="tiny muted">{selectedSubject ? `${selectedBooks.length}冊` : `${books.length}冊`}</span>
+            <button className="btn-link small" onClick={() => onNavigate({ name: "books" })}>教材一覧・検索</button>
           </span>
         </div>
 
@@ -300,7 +312,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
           </>
         ) : (
           <div className="book-subject-grid">
-            {SUBJECTS.map((s) => {
+            {subjectTiles.map((s) => {
               const list = bySubject[s.id] ?? [];
               const itemCount = list.reduce((count, book) => count + bookCount(book), 0);
               const disabled = s.id !== "my" && list.length === 0;

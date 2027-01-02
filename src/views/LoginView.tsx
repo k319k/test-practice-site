@@ -26,7 +26,7 @@ export function LoginView({ onSuccess, onGuest }: Props) {
       return;
     }
     if (tab === "new" && (!claim.grade.trim() || !claim.klass || !claim.schoolNo.trim() || !claim.familyName.trim())) {
-      setErr("学年・組・学籍番号・姓を入力してください。");
+      setErr("学年・組・出席番号・姓を入力してください。");
       return;
     }
     if (tab === "new" && email !== email2) {
@@ -101,7 +101,7 @@ export function LoginView({ onSuccess, onGuest }: Props) {
         </section>
         <section>
           <h3>仮アカウントを登録</h3>
-          <p className="small muted">学年・組・学籍番号・姓を名簿と照合します。</p>
+          <p className="small muted">学年・組・出席番号・姓を名簿と照合します。</p>
           <button className="btn ghost block" aria-pressed={tab === "new"} onClick={() => { setTab("new"); setStage("email"); setErr(null); setMsg(null); setCode(""); }}>
             仮登録へ進む
           </button>
@@ -137,8 +137,8 @@ export function LoginView({ onSuccess, onGuest }: Props) {
                 </select>
               </label>
               <label className="grow">
-                <span className="label">学籍番号</span>
-                <input className="input" value={claim.schoolNo} onChange={(e) => setClaim({ ...claim, schoolNo: e.target.value })} placeholder="例: 24041" inputMode="numeric" />
+                <span className="label">出席番号</span>
+                <input className="input" value={claim.schoolNo} onChange={(e) => setClaim({ ...claim, schoolNo: e.target.value })} placeholder="例: 28" inputMode="numeric" />
               </label>
               <label className="grow">
                 <span className="label">姓</span>
@@ -148,7 +148,7 @@ export function LoginView({ onSuccess, onGuest }: Props) {
           )}
           {tab === "new" && (
             <p className="tiny muted" style={{ marginBottom: 12 }}>
-              学籍番号は出席番号ではなく、名簿に載っている番号（例: 24041）です。わからない場合は先生に確認してください。
+              出席番号は名簿の学籍番号順に1から数えた番号です。学籍番号（例: 24041）でも照合できます。わからない場合は先生に確認してください。
             </p>
           )}
           <label className="field" style={{ display: "block" }}>

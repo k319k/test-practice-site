@@ -1,4 +1,4 @@
-export type Subject = "kanji" | "english" | "math" | "my";
+export type Subject = "kanji" | "english" | "math" | "other" | "my";
 export type Direction = "fwd" | "rev";
 export type Mode = "choice" | "typed" | "writing";
 

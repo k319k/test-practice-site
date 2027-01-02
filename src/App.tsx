@@ -17,7 +17,7 @@ import {
   todayKey,
 } from "./lib/store";
 import { api, ApiError, clearSession, hasSession, isAppsScript, isNetworkError, type ServerMyTest } from "./lib/api";
-import { booksNeedingFetch, loadBooks, mergeServerBooks } from "./lib/books";
+import { booksNeedingFetch, loadBooks, mergeServerBooks, normalizeBookSubject } from "./lib/books";
 import { useChime, useInterval, useOnline } from "./lib/hooks";
 import { applyTheme, loadTheme, saveTheme, watchTheme, type ThemeMode } from "./lib/theme";
 import { SetSession } from "./engine/session";
@@ -26,6 +26,7 @@ import { QuizState } from "./lib/quizTypes";
 import { bookChoiceCount, resolveChoiceCount } from "./lib/choiceCount";
 import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
 import { HomeView } from "./views/HomeView";
+import { BooksView } from "./views/BooksView";
 import { SetupView } from "./views/SetupView";
 import { QuizView } from "./views/QuizView";
 import { ResultView } from "./views/ResultView";
@@ -38,7 +39,7 @@ import { ConsentView } from "./views/ConsentView";
 import { MyTestsView, type MySaveResult, type MyTestDraft } from "./views/MyTestsView";
 import { loadMyTests, MyTest, saveMyTests, toBook } from "./lib/myTests";
 import { RankingView } from "./views/RankingView";
-import { IconChart, IconDevices, IconHome, IconMenu, IconSettings, IconStar, IconTeacher, IconTrophy, IconUser, IconX } from "./components/Icons";
+import { IconBook, IconChart, IconDevices, IconHome, IconMenu, IconSettings, IconStar, IconTeacher, IconTrophy, IconUser, IconX } from "./components/Icons";
 import { parsePath, routePath, routeTitle, type Route } from "./lib/routes";
 import { displayName } from "./lib/display";
 export type { Route, RouteName } from "./lib/routes";
@@ -264,7 +265,7 @@ export function App() {
       if (res.user) {
         const ids = booksNeedingFetch(known, res.books ?? []);
         const fetched = await Promise.all(
-          ids.map((id) => api.book(id).then((r) => r.book).catch(() => null)),
+          ids.map((id) => api.book(id).then((r) => normalizeBookSubject(r.book)).catch(() => null)),
         );
         const merge = fetched.filter((b): b is Book => b !== null);
         setBooks(merge.length > 0 ? mergeServerBooks(known, merge) : known);
@@ -1012,6 +1013,7 @@ export function App() {
       { id: "home" as const, label: "ホーム", icon: <IconHome size={18} /> },
       { id: "progress" as const, label: "記録", icon: <IconChart size={18} /> },
       { id: "ranking" as const, label: "ランキング", icon: <IconTrophy size={18} /> },
+      { id: "books" as const, label: "教材", icon: <IconBook size={18} /> },
       { id: "devices" as const, label: "端末", icon: <IconDevices size={18} /> },
       ...(me?.role === "teacher" || me?.role === "admin"
         ? [{ id: "teacher" as const, label: "教員", icon: <IconTeacher size={18} /> }]
@@ -1323,6 +1325,9 @@ export function App() {
           />
         )}
 
+        {route.name === "books" && (
+          <BooksView books={books} onOpenBook={(id) => navigate({ name: "setup", bookId: id })} />
+        )}
         {route.name === "progress" && <ProgressView books={books} data={data} onOpenBook={(id) => navigate({ name: "setup", bookId: id })} />}
 
         {route.name === "devices" && (

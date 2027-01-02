@@ -3267,3 +3267,51 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* 第93回: 教材一覧（検索・タグ）と「その他」教科 */
+.tone-other { background: var(--paper-2); border-color: var(--paper-2); }
+.tone-other .subject-mark, .tone-other .subject-label { color: var(--ink-soft); }
+.home-page .subject-tile.tone-other, .home-page .book-subject-card.tone-other { background: var(--paper-2); border-color: var(--rule); }
+.home-page .subject-tile.tone-other .subject-mark, .home-page .subject-tile.tone-other .subject-label,
+.home-page .book-subject-card.tone-other .subject-mark, .home-page .book-subject-card.tone-other .subject-label { color: var(--ink-soft); }
+
+.books-page { display: grid; gap: 14px; align-content: start; }
+.books-search { display: grid; gap: 10px; }
+.books-filter { justify-self: start; }
+.books-tag-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.books-tag-chip {
+  border: 1px solid var(--rule-strong); border-radius: 999px; padding: 6px 12px;
+  min-height: 36px; background: var(--card-face); color: var(--ink-soft); font-size: 12px; font-weight: 700;
+}
+.books-tag-chip.active { background: var(--blue-pale); border-color: var(--blue-ink); color: var(--blue-ink); }
+.books-list { display: grid; gap: 8px; }
+.books-card {
+  display: grid; gap: 6px; padding: 10px 12px;
+  border: 1px solid var(--rule); border-radius: var(--radius-card); background: var(--card-face);
+}
+.books-open {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  border: 0; background: none; padding: 4px 0; text-align: left; width: 100%; color: inherit;
+}
+.books-open .books-main { display: grid; gap: 2px; min-width: 0; }
+.books-open .name { font-weight: 700; font-size: 14px; line-height: 1.4; word-break: break-word; }
+.books-open .sub { color: var(--ink-faint); font-size: 11.5px; }
+.books-open .row-go { color: var(--ink-faint); }
+.books-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.books-tag {
+  display: inline-flex; align-items: center; gap: 2px;
+  border-radius: 999px; padding: 3px 6px 3px 10px; font-size: 11.5px; font-weight: 700;
+  background: var(--amber-pale); color: var(--amber-ink);
+}
+.books-tag-x {
+  display: inline-grid; place-items: center; width: 22px; height: 22px;
+  border: 0; border-radius: 999px; background: none; color: inherit;
+}
+.books-tag-x:hover { background: rgba(0, 0, 0, 0.08); }
+.books-tag-add {
+  border: 1px dashed var(--rule-strong); border-radius: 999px; padding: 5px 11px; min-height: 32px;
+  background: none; color: var(--ink-soft); font-size: 11.5px; font-weight: 700;
+}
+.books-tag-add:hover { background: var(--tile-hover); color: var(--ink); }
+.books-tag-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%; }
+.books-tag-form .input { width: auto; flex: 1 1 140px; padding: 7px 10px; min-height: 36px; }

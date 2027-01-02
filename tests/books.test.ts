@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { booksNeedingFetch, mergeServerBooks } from "../src/lib/books";
+import { booksNeedingFetch, loadBooks, mergeServerBooks, normalizeBookSubject } from "../src/lib/books";
 import type { Book } from "../src/lib/types";
 
 const book = (id: string, version: number, answer = "old"): Book =>
@@ -24,5 +24,21 @@ describe("サーバー教材の取り込み", () => {
     expect(merged.find((b) => b.id === "sample-en")?.version).toBe(2);
     expect(merged.find((b) => b.id === "sample-en")?.items[0].answer).toBe("new");
     expect(merged.find((b) => b.id === "3-1")?.items[0].answer).toBe("old");
+  });
+});
+
+describe("教材の並びと教科の補正", () => {
+  it("漢字の先頭は①ではなく冬休み明け（サーバーの並びと同じ）", async () => {
+    const books = await loadBooks();
+    const kanji = books.filter((b) => b.subject === "kanji");
+    expect(kanji[0]?.id).toBe("3-winter");
+    expect(kanji[1]?.id).toBe("3-summer");
+  });
+
+  it("subject=my でも自作テスト（kind=my）でなければ「その他」に直す", () => {
+    const koukyou = { id: "koukyou", subject: "my", kind: "drill", title: "公共 問題と用語集", version: 1, items: [] } as Book;
+    expect(normalizeBookSubject(koukyou).subject).toBe("other");
+    const mine = { ...koukyou, kind: "my" } as Book;
+    expect(normalizeBookSubject(mine).subject).toBe("my");
   });
 });
