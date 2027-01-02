@@ -553,7 +553,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
               {problem.item.sentence && (
                 <span className="prompt-sentence">{problem.item.sentence}</span>
               )}
-              <span className="blank">{quiz.dir === "rev" ? problem.answer : problem.prompt}</span>
+              <span className="blank">{problem.prompt}</span>
             </>
           ) : (
             promptParts.main

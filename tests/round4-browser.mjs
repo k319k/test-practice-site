@@ -88,6 +88,39 @@ check("もう1セット後は1問目から（1000問セットにならない）"
   await ctx.close();
 }
 
+// ── 3: 手書きの自作テストを「逆の向き」で始めても、問題文に答えが表示されない ──
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "ja-JP" });
+  const page = await ctx.newPage();
+  await page.goto(BASE, { waitUntil: "networkidle" });
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(BASE + "/my", { waitUntil: "networkidle" });
+  await page.waitForTimeout(300);
+  if (await page.locator(".notice-popup .btn").count()) {
+    await page.locator(".notice-popup .btn").click();
+    await page.waitForSelector(".notice-popup", { state: "detached" }).catch(() => {});
+  }
+  await page.locator("#my-new").click();
+  await page.locator("#my-title").fill("手書き逆");
+  await page.locator("#my-text").fill("問題A,答えA\n問題B,答えB");
+  await page.locator('input[type="checkbox"]').check();
+  await page.locator("#my-save").click();
+  await page.waitForTimeout(300);
+  await page.getByRole("button", { name: "出題" }).first().click();
+  await page.waitForSelector(".setup-main");
+  await page.locator('[aria-label="出題の向き"] button').nth(1).click();
+  await page.getByRole("button", { name: /はじめる/ }).click();
+  await page.waitForSelector(".prompt");
+  await page.waitForTimeout(200);
+  const promptText = (await page.locator(".prompt").innerText()).trim();
+  check("逆の向きの手書き自作テストで問題文に答えが出ない", promptText === "問題A" || promptText === "問題B", promptText);
+  await page.locator(".write-reveal").click();
+  await page.waitForTimeout(200);
+  const revealText = (await page.locator(".answer-reveal").innerText()).trim();
+  check("逆の向きの手書き自作テストで答えが表示される", revealText.startsWith("答えA") || revealText.startsWith("答えB"), revealText);
+  await ctx.close();
+}
+
 await browser.close();
 console.log(failures === 0 ? "ALL PASS" : `${failures} FAIL`);
 process.exit(failures === 0 ? 0 : 1);
