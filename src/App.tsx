@@ -60,6 +60,8 @@ function fromServerTest(t: ServerMyTest, userId: string): MyTest {
   };
 }
 
+const LOGOUT_PENDING_KEY = "tps:logout-pending";
+
 export function App() {
   // 直リンク（/progress など）で開いたときは URL から画面を決める
   const [route, setRoute] = useState<Route>(() =>
@@ -228,6 +230,16 @@ export function App() {
   const boot = useCallback(async () => {
     setBootstrapReady(false);
     try {
+      // オフライン中にログアウトしたときは、次に通信できた起動でサーバのセッションを
+      // 無効にして Cookie を消す（そうしないと再読み込みでログイン状態が戻ってしまう）
+      if (localStorage.getItem(LOGOUT_PENDING_KEY) === "1") {
+        try {
+          await api.logout();
+          localStorage.removeItem(LOGOUT_PENDING_KEY);
+        } catch {
+          /* まだ通信できない。次の起動でもう一度試す */
+        }
+      }
       if (!autoSchoolLoginAttempted.current) {
         autoSchoolLoginAttempted.current = true;
         if (isAppsScript()) {
@@ -776,12 +788,20 @@ export function App() {
   );
 
   const logout = useCallback(async () => {
+    let serverLoggedOut = true;
     try {
       await api.logout();
     } catch {
-      /* オフラインでも端末側は消す */
+      // オフラインでも端末側は消す。サーバのセッション失効は次の起動で再試行する
+      serverLoggedOut = false;
     } finally {
       clearSession();
+    }
+    try {
+      if (serverLoggedOut) localStorage.removeItem(LOGOUT_PENDING_KEY);
+      else localStorage.setItem(LOGOUT_PENDING_KEY, "1");
+    } catch {
+      /* localStorage が使えない環境では無視 */
     }
     setUser(null);
     setAccount(null);
@@ -1380,6 +1400,12 @@ export function App() {
           <div className="sheet-body login-dialog-body">
             <LoginView
               onSuccess={(u) => {
+                // 新しいログインでセッション Cookie が入れ替わったので、前回のログアウト再試行は不要
+                try {
+                  localStorage.removeItem(LOGOUT_PENDING_KEY);
+                } catch {
+                  /* ignore */
+                }
                 setUser(u);
                 void boot();
                 closeLogin();

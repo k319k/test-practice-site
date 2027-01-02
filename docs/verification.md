@@ -2181,3 +2181,17 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - `tests/api-guard.mjs` に `DELETE /api/progress` の未ログイン拒否・不正 Origin 拒否を追加して ALL PASS。
 - `npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
 - 未検証: オフライン中にログイン済みでリセットを押した場合（通信失敗としてエラー表示になり、端末も消さない）、他端末で同時に解答中の競合。
+
+## 第83回（2027-01-02）オフラインでログアウトした後、オンライン復帰＋再読み込みでログイン状態が戻る不具合を修正
+
+### 1. 再現した不具合と修正
+
+- ログイン中に回線を切り、ログアウトを押すと画面はログアウト状態になり端末データも消えるが、サーバへのログアウト要求が失敗してセッション Cookie とサーバのセッションが残る。回線を戻して再読み込みすると、その Cookie で bootstrap が通り、前の利用者としてログインし直されていた（共有端末で離席後に復活する）。修正前の実測: `UI_LOGGED_OUT: true` / `COOKIES_AFTER_OFFLINE_LOGOUT: ["tps_session=72","tps_csrf=36"]` / `LOGGED_IN_AFTER_RELOAD: true API_PROGRESS_STATUS: 200`。
+  - 原因: `logout()` が `api.logout()` の失敗を握りつぶし、端末側だけ消して終わっていた。HttpOnly Cookie は JS から消せないため、サーバに失効を伝える再試行手段が無かった。
+  - 修正: サーバへのログアウトが失敗したときだけ `localStorage` に `tps:logout-pending` を置き、次回起動時に `api.logout()` を先に実行してセッションを失効・Cookie を消してから bootstrap する（成功したらフラグを消す）。新しいログイン成功時はフラグを消して、前回の再試行が新しいセッションを切らないようにした（`src/App.tsx`）。
+
+### 2. 検証
+
+- `tests/round6-browser.mjs` を追加（6チェック: ログイン中 200 → オフラインでログアウト → フラグ予約 → オンライン復帰＋再読み込みで未ログインのまま → `/api/progress` 401 → フラグ消去）。fresh seed + ローカル dev で ALL PASS（ログ `/var/tmp/opencode/round6-browser.log`）。
+- `tests/user-pages.mjs` ALL PASS、`npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+- 未検証: 回線が不安定でログアウト要求がタイムアウトした場合の待ち時間（最大12秒）、複数タブで同時にログイン／ログアウトした場合。
