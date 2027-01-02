@@ -1,5 +1,5 @@
 import { DirLabel } from "../components/DirLabel";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { AppData, StudySettings } from "../lib/types";
 import { IconMic, IconSettings, IconStar, IconVolume, IconX } from "../components/Icons";
 import { QuizState } from "../lib/quizTypes";
@@ -28,6 +28,8 @@ interface Props {
 const SPEECH_RATES = [0.6, 0.8, 1.0];
 const Q_SIZES = [18, 22, 26, 32, 40];
 const A_SIZES = [22, 28, 34, 42, 52];
+/** 選択肢の大きさ（極小〜特大）。最小でも高さ44pxを割らない倍率 */
+export const CHOICE_SCALES = [0.85, 0.92, 1, 1.1, 1.2];
 
 /** 文字サイズは画面幅に合わせて伸びる clamp。固定値にしない（PCでも読みやすく） */
 function responsiveFont(base: number, scale: number): string {
@@ -636,7 +638,12 @@ export function QuizView({ quiz, data, settings, settingsOpen = false, starred, 
 
       {/* ── 選択式 ── */}
       {problem.mode === "choice" && (
-        <div className={`choices ${fb ? "resolved" : ""}`} role="group" aria-label="選択肢">
+        <div
+          className={`choices ${fb ? "resolved" : ""}`}
+          role="group"
+          aria-label="選択肢"
+          style={{ "--choice-scale": String(CHOICE_SCALES[settings.cSize] ?? 1) } as CSSProperties}
+        >
           {choices.map((c, i) => {
             const chosen = fb ? fb.chosen : null;
             const expectedChoice = problem.choiceAnswer ?? problem.answer;

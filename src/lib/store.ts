@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS: StudySettings = {
   scale: 1,
   qSize: 2,
   aSize: 2,
+  cSize: 2,
   canvasPosition: "auto",
 };
 
@@ -65,6 +66,7 @@ export function sanitizeSettings(raw: unknown): StudySettings {
     scale: clampNum(src.scale, 0.6, 1.4, d.scale),
     qSize: Math.round(clampNum(src.qSize, 0, 4, d.qSize)),
     aSize: Math.round(clampNum(src.aSize, 0, 4, d.aSize)),
+    cSize: Math.round(clampNum(src.cSize, 0, 4, d.cSize)),
     canvasPosition:
       src.canvasPosition === "overlay" || src.canvasPosition === "left" || src.canvasPosition === "right" || src.canvasPosition === "auto"
         ? src.canvasPosition

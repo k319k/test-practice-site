@@ -829,17 +829,18 @@ h3 { font-size: 16px; }
   .tab { font-size: 9.5px; padding: 6px 0; }
 }
 .choice {
-  position: relative; display: flex; align-items: center; gap: 12px;
-  padding: 13px 15px; min-height: 56px; text-align: left;
+  --cs: var(--choice-scale, 1);
+  position: relative; display: flex; align-items: center; gap: calc(12px * var(--cs));
+  padding: calc(13px * var(--cs)) calc(15px * var(--cs)); min-height: calc(56px * var(--cs)); text-align: left;
   background: var(--surface); border: 1.5px solid var(--rule-strong); border-radius: var(--radius);
-  font-size: 17px; font-weight: 600; color: var(--ink);
+  font-size: calc(17px * var(--cs)); font-weight: 600; color: var(--ink);
   transition: border-color 0.12s, transform 0.12s, background 0.12s, box-shadow 0.12s;
 }
 .choice:hover:not(:disabled) { border-color: var(--blue); background: var(--tile-hover); }
 .choice:active:not(:disabled) { transform: translateY(2px); }
 .choice .key {
-  flex: none; width: 28px; height: 28px; display: grid; place-items: center;
-  background: var(--key); color: var(--ink-soft); font-size: 12px; font-weight: 700;
+  flex: none; width: calc(28px * var(--cs)); height: calc(28px * var(--cs)); display: grid; place-items: center;
+  background: var(--key); color: var(--ink-soft); font-size: calc(12px * var(--cs)); font-weight: 700;
   border-radius: 999px;
 }
 .choice.correct { border-color: var(--green-ink); background: var(--green-pale); color: var(--ink); }
@@ -850,8 +851,8 @@ h3 { font-size: 16px; }
    文字は --ink-soft（カード上 12.2:1）のまま、面だけ沈める（デザイン監査の低4） */
 .choice.dim { color: var(--ink-soft); border-color: var(--rule); background: var(--card); }
 /* 判定後、正解と選んだ答え以外は高さを詰める。比較は2件で足りる（DESIGN.md §5） */
-.choices.resolved .choice.dim { min-height: 40px; padding-top: 4px; padding-bottom: 4px; font-size: 15px; }
-.choices.resolved .choice.dim .key { width: 22px; height: 22px; font-size: 11px; }
+.choices.resolved .choice.dim { min-height: calc(40px * var(--cs)); padding-top: calc(4px * var(--cs)); padding-bottom: calc(4px * var(--cs)); font-size: calc(15px * var(--cs)); }
+.choices.resolved .choice.dim .key { width: calc(22px * var(--cs)); height: calc(22px * var(--cs)); font-size: calc(11px * var(--cs)); }
 .choice:disabled { cursor: default; }
 
 .typed-row { display: flex; gap: 10px; margin-top: 20px; }
@@ -1367,8 +1368,8 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 @media (max-width: 560px) {
   /* 判定後に選ばなかった選択肢は押せないので、行の高さを詰めて「次へ」を画面内に残す
      （残したまま 390×844 では 23px はみ出していた） */
-  .choices.resolved .choice.dim { min-height: 36px; padding-top: 4px; padding-bottom: 4px; font-size: 14px; }
-  .choices.resolved .choice.dim .key { width: 20px; height: 20px; font-size: 10px; }
+  .choices.resolved .choice.dim { min-height: calc(36px * var(--cs)); padding-top: calc(4px * var(--cs)); padding-bottom: calc(4px * var(--cs)); font-size: calc(14px * var(--cs)); }
+  .choices.resolved .choice.dim .key { width: calc(20px * var(--cs)); height: calc(20px * var(--cs)); font-size: calc(10px * var(--cs)); }
 }
 @media (max-height: 880px) and (max-width: 560px) {
   /* 390×844 で選択式の判定「次へ」が12px切れていた。余白だけで詰める */
@@ -1388,10 +1389,10 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .verdict .ans { font-size: 17px; line-height: 1.3; }
   .verdict .note { font-size: 12px; line-height: 1.4; }
   .choices { margin-top: 6px; gap: 3px; }
-  .choices.resolved .choice.dim { min-height: 40px; padding-top: 4px; padding-bottom: 4px; font-size: 14.5px; }
-  .choices.resolved .choice.dim .key { width: 20px; height: 20px; font-size: 10px; }
+  .choices.resolved .choice.dim { min-height: calc(40px * var(--cs)); padding-top: calc(4px * var(--cs)); padding-bottom: calc(4px * var(--cs)); font-size: calc(14.5px * var(--cs)); }
+  .choices.resolved .choice.dim .key { width: calc(20px * var(--cs)); height: calc(20px * var(--cs)); font-size: calc(10px * var(--cs)); }
   .choices.resolved .choice.correct,
-  .choices.resolved .choice.wrong { min-height: 44px; padding-top: 6px; padding-bottom: 6px; }
+  .choices.resolved .choice.wrong { min-height: calc(44px * var(--cs)); padding-top: calc(6px * var(--cs)); padding-bottom: calc(6px * var(--cs)); }
 }
 
 /* 640px 級の最終調整。他の max-height ブロックより後に置かないと上書きされる。
@@ -1401,15 +1402,15 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .page { padding-top: 4px; padding-bottom: 8px; }
   .prompt-block { padding-top: 0; padding-bottom: 0; }
   .choices { gap: 0; margin-top: 0; }
-  .choice { min-height: 52px; padding-top: 8px; padding-bottom: 8px; }
+  .choice { min-height: calc(52px * var(--cs)); padding-top: calc(8px * var(--cs)); padding-bottom: calc(8px * var(--cs)); }
   .prompt-label { margin-bottom: 2px; }
   .quiz-foot { margin-top: 0; }
   .verdict { margin-top: 4px; padding: 4px 8px; gap: 8px; }
   .verdict .ans { font-size: 16px; line-height: 1.2; }
   .verdict .note { font-size: 11px; line-height: 1.3; }
-  .choices.resolved .choice.dim { min-height: 36px; padding-top: 2px; padding-bottom: 2px; }
+  .choices.resolved .choice.dim { min-height: calc(36px * var(--cs)); padding-top: calc(2px * var(--cs)); padding-bottom: calc(2px * var(--cs)); }
   .choices.resolved .choice.correct,
-  .choices.resolved .choice.wrong { min-height: 44px; padding-top: 5px; padding-bottom: 5px; }
+  .choices.resolved .choice.wrong { min-height: calc(44px * var(--cs)); padding-top: calc(5px * var(--cs)); padding-bottom: calc(5px * var(--cs)); }
   /* 設定画面 */
   .setup-page h1 { font-size: 17px; }
   .setup-page .lede { display: none; }
@@ -2419,8 +2420,8 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 
 /* PC の練習画面: 文字を読みやすく。固定値ではなく画面幅で伸びる */
 @media (min-width: 900px) {
-  .quiz-shell .choice { font-size: 19px; min-height: 62px; }
-  .quiz-shell .choice .key { width: 30px; height: 30px; font-size: 13px; }
+  .quiz-shell .choice { font-size: calc(19px * var(--cs)); min-height: calc(62px * var(--cs)); }
+  .quiz-shell .choice .key { width: calc(30px * var(--cs)); height: calc(30px * var(--cs)); font-size: calc(13px * var(--cs)); }
   .quiz-shell .verdict-title { font-size: 17px; }
   .quiz-shell .verdict .note { font-size: 14px; }
   .quiz-shell .quiz-dir, .quiz-shell .quiz-count { font-size: 14px; }

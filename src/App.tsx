@@ -1669,6 +1669,16 @@ export function App() {
                   </div>
                 </div>
                 <div className="set-row col">
+                  <span className="set-row-title">選択肢の大きさ</span>
+                  <div className="seg mini" role="group" aria-label="選択肢の大きさ">
+                    {["極小", "小", "中", "大", "特大"].map((label, i) => (
+                      <button key={label} aria-pressed={data.settings.cSize === i} onClick={() => updateSetting("cSize", i)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="set-row col">
                   <span className="set-row-title">手書きの置き方</span>
                   <div className="seg mini" role="group" aria-label="手書きの置き方">
                     {(

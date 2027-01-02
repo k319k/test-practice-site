@@ -48,9 +48,11 @@ const ev = (ms: number, mode: AnswerEvent["mode"] = "choice", correct = true): A
 
 describe("読み込んだ設定・バックアップの検証", () => {
   it("timerBySubject が null や配列でも既定値に直し、画面が落ちない形にする", () => {
-    const s = sanitizeSettings({ timerBySubject: null, qSize: 99, scale: "x", dir: "bad", autoSpeak: "yes" });
+    const s = sanitizeSettings({ timerBySubject: null, qSize: 99, cSize: -3, scale: "x", dir: "bad", autoSpeak: "yes" });
     expect(s.timerBySubject).toEqual({});
     expect(s.qSize).toBe(4);
+    expect(s.cSize).toBe(0);
+    expect(DEFAULT_SETTINGS.cSize).toBe(2);
     expect(s.scale).toBe(DEFAULT_SETTINGS.scale);
     expect(s.dir).toBe("fwd");
     expect(s.autoSpeak).toBe(DEFAULT_SETTINGS.autoSpeak);

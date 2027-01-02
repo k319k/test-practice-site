@@ -2364,3 +2364,18 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - 既存の `tests/round15-api.mjs`（5チェック）・`tests/round15-browser.mjs`（8チェック）を出席番号仕様に更新して ALL PASS。`tests/round13-browser.mjs`・`tests/round14-browser.mjs` も ALL PASS。
 - `npm test` 22ファイル237件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
 - 未検証: 本番 D1 の出席番号の全クラス一致（バックアップで 3年1組の 24109=28 を確認したのみ。出席番号は学籍番号昇順という仮定）。本番の実端末での教材一覧の見た目・タグ共有の要否。
+
+## 第94回（2027-01-02）選択肢の大きさを設定できるように
+
+### 1. 追加
+
+- 設定シート「画面・音声」に「選択肢の大きさ」（極小・小・中・大・特大）を追加。`StudySettings.cSize`（0〜4、既定2）として端末に保存し、`sanitizeSettings` で範囲外を丸める。
+- `QuizView` の選択肢グループに CSS 変数 `--choice-scale`（0.85 / 0.92 / 1 / 1.1 / 1.2）を渡し、選択肢ボタンの文字サイズ・最小高さ・余白・番号の丸の大きさをまとめて拡縮する。判定後の縮小表示（`.resolved .dim`）と PC・低い画面の上書きにも同じ倍率を掛けた。
+- 極小でも高さは44pxを下回らない（56×0.85＝47.6px、低い画面の52×0.85＝44.2px）。
+
+### 2. 検証
+
+- `tests/store.test.ts` に `cSize` の既定値・範囲丸めの確認を追加。
+- 新規 `tests/round17-browser.mjs`（8チェック: 設定項目がある／特大で文字と高さが大きくなる／特大でも横に溢れない／極小で小さくなる／極小でも高さ44px以上／「中」で既定に戻る／端末に保存される／画面エラーなし）fresh seed + ローカル dev で ALL PASS。
+- `npm test` 22ファイル237件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+- 未検証: 実機での見た目（Playwright 390×844 の計算値で確認）。
