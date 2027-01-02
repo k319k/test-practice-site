@@ -514,7 +514,12 @@ export function App() {
     const s = data.activeSession;
     if (!s) return;
     const book = books.find((b) => b.id === s.bookId);
-    if (!book) return;
+    if (!book) {
+      // 教材（自作テストなど）が削除されていた場合は、古い「続き」を消して行き止まりにしない
+      mutate((d) => (d.activeSession = null), true);
+      showToast("前回の教材が見つからなかったため、続きから再開できませんでした", true);
+      return;
+    }
     const resolvedChoiceCount = resolveChoiceCount(s.choiceCount, bookChoiceCount(book));
     const allowedResume = s.itemIds && s.itemIds.length > 0 ? new Set(s.itemIds) : null;
     const poolResume = allowedResume ? book.items.filter((it) => allowedResume.has(String(it.no))) : book.items;
@@ -880,17 +885,23 @@ export function App() {
         const nextGuests = all.filter((x) => x.owner === "guest" && x.id !== t.id);
         saveMyTests([...all.filter((x) => x.owner !== "guest"), ...nextGuests]);
         setMyTests(nextGuests);
+        mutate((d) => {
+          if (d.activeSession?.bookId === t.id) d.activeSession = null;
+        }, true);
         return { ok: true };
       }
       try {
         await api.deleteMyTest(t.id);
         setMyTests((prev) => prev.filter((x) => x.id !== t.id));
+        mutate((d) => {
+          if (d.activeSession?.bookId === t.id) d.activeSession = null;
+        }, true);
         return { ok: true };
       } catch (e) {
         return { ok: false, message: e instanceof ApiError ? e.message : "削除に失敗しました" };
       }
     },
-    [userId],
+    [userId, mutate],
   );
 
   // 画面を移ったら先頭から見せる。セット設定を下までスクロールしたまま出題に入ると、

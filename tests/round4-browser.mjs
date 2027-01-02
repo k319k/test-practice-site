@@ -158,6 +158,65 @@ check("もう1セット後は1問目から（1000問セットにならない）"
   await ctx.close();
 }
 
+// ── 6: 学習中の自作テストを削除しても、ホームの「続きから」が行き止まりにならない ──
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "ja-JP" });
+  const page = await ctx.newPage();
+  async function dismiss() {
+    if (await page.locator(".notice-popup .btn").count()) {
+      await page.locator(".notice-popup .btn").click();
+      await page.waitForSelector(".notice-popup", { state: "detached" }).catch(() => {});
+    }
+  }
+  await page.goto(BASE, { waitUntil: "networkidle" });
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForTimeout(300);
+  await dismiss();
+  await page.goto(BASE + "/my", { waitUntil: "networkidle" });
+  await page.waitForTimeout(300);
+  await dismiss();
+  await page.locator("#my-new").click();
+  await page.locator("#my-title").fill("消すテスト");
+  await page.locator("#my-text").fill("Q1,A1\nQ2,A2");
+  await page.locator("#my-save").click();
+  await page.waitForTimeout(300);
+  await page.getByRole("button", { name: "出題" }).first().click();
+  await page.waitForSelector(".setup-main");
+  await page.getByRole("button", { name: /はじめる/ }).click();
+  await page.waitForSelector(".prompt");
+  if (await page.locator(".choice").count()) {
+    await page.locator(".choice").first().click();
+  } else if (await page.locator(".typed-input").count()) {
+    await page.locator(".typed-input").fill("x");
+    await page.getByRole("button", { name: "答える" }).click();
+  } else {
+    await page.locator(".write-reveal").click();
+    await page.locator(".write-score.ok").click();
+  }
+  await page.waitForTimeout(200);
+  page.once("dialog", (d) => void d.accept());
+  await page.locator('button[aria-label="ホームへ戻る"]').click();
+  await page.waitForTimeout(500);
+  check("中断するとホームが「続きから始める」になる", (await page.locator(".home-start-title").innerText()) === "続きから始める");
+  await page.goto(BASE + "/my", { waitUntil: "networkidle" });
+  await page.waitForTimeout(300);
+  await dismiss();
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "削除" }).first().click();
+  await page.waitForTimeout(400);
+  await page.goto(BASE, { waitUntil: "networkidle" });
+  await page.waitForTimeout(300);
+  await dismiss();
+  check("学習中の自作テストを削除すると「続きから」が残らない", (await page.locator(".home-start-title").innerText()) !== "続きから始める");
+  const activeAfter = await page.evaluate(() => !!JSON.parse(localStorage.getItem("tps:v1") || "{}").activeSession);
+  check("削除した自作テストの続きデータが消える", activeAfter === false);
+  await page.locator(".home-start").click();
+  await page.waitForSelector(".setup-main", { timeout: 5000 });
+  check("削除後はホームの開始ボタンから別の教材の設定へ進める", new URL(page.url()).pathname === "/setup");
+  await ctx.close();
+}
+
 await browser.close();
 console.log(failures === 0 ? "ALL PASS" : `${failures} FAIL`);
 process.exit(failures === 0 ? 0 : 1);

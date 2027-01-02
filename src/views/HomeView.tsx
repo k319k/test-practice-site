@@ -35,8 +35,10 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
   const today = data.daily[todayKey()];
   const todayCount = today ? today.cntChoice + today.cntTyped + today.cntSelf : 0;
   const goal = 10;
-  const lastBook = books.find((b) => b.id === (data.activeSession?.bookId ?? data.lastBookId)) ?? books[0];
-  const session = data.activeSession;
+  // 削除された自作テストや教材を指す古い「続き」は無効として扱う（押しても何も起きない状態を防ぐ）
+  const rawSession = data.activeSession;
+  const session = rawSession && books.some((b) => b.id === rawSession.bookId) ? rawSession : null;
+  const lastBook = books.find((b) => b.id === (session?.bookId ?? data.lastBookId)) ?? books[0];
   const answered = session ? session.records.filter((r) => !r.retry).length : 0;
 
   // 教科ごとの教材（タイルから開くのは、その教科で最後に使った1冊）

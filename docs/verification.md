@@ -2133,3 +2133,17 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - 回帰テストを追加: `tests/round4-browser.mjs`（タイマー学習で作業時間満了→終了→結果→「もう1セット」でタイマーが継続し1問目から始まること、ログインタブ切替で前のメッセージ・エラーが消えること、逆向きの手書き自作テストで問題文に答えが出ないこと、生徒・ゲストが `/teacher` を開いても教員画面が出ないこと）。fresh seed + ローカル dev で ALL PASS（13 チェック）。ログ `/var/tmp/opencode/round4-browser.log`。
 - 単体・型・ビルド: `npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。E2E 追加確認: `e2e-new.mjs` ALL PASS（errors: 0）、`m3.mjs` ALL PASSED、`round3-browser.mjs` ALL PASS、`teacher-admin.mjs` ALL PASS、`choice-count-browser.mjs` ALL PASSED。
 - 未検証: Chromebook 実機の読み上げ・手書き、iOS/Android 実機表示、学校 GAS 実デプロイ。
+
+## 第80回（2027-01-02）学習中の自作テスト削除で「続きから」が行き止まりになる不具合を修正
+
+### 1. 再現した不具合と修正
+
+- 学習中の自作テストを削除すると、ホームの大きなボタンが「続きから始める」（副題は削除したテストではなく別教材の「3年①　1/10問まで進んでいます」）のまま残り、押しても `/` のまま何も起きなかった。再現手順: ゲストで自作テスト「Q1/A1, Q2/A2」を作成 → 出題して1問解答 → ホームへ中断（`activeSession` 保存）→ `/my` でその自作テストを削除 → ホームへ戻る。修正前の実測: `HOME_BUTTON_AFTER: 続きから始める` / `ACTIVE_SESSION_AFTER: true` / `URL_AFTER_CLICK: /` / `PROMPT_VISIBLE: 0`。
+  - 原因: 自作テスト削除時に `activeSession` を消しておらず、`resume()` は該当教材が見つからないと何もせず `return` していた。ホームも `activeSession` の有無だけで「続きから」を判定していた。
+  - 修正: 自作テスト削除時に、そのテストを指す `activeSession` を消去（`App.tsx` の `deleteMyTest`）。ホームでは教材一覧に存在する `activeSession` だけを「続き」として扱う（`HomeView.tsx`）。`resume()` で教材が見つからない場合も古い続きを消し、トーストで知らせる（`App.tsx`）。修正後の実測: `HOME_BUTTON_AFTER: 続けて学習する` / `ACTIVE_SESSION_AFTER: false` / `URL_AFTER_CLICK: /setup`。
+
+### 2. 検証
+
+- `tests/round4-browser.mjs` に回帰テストを追加（中断で「続きから始める」になる → 自作テスト削除で「続きから」が残らない → `activeSession` が消える → 開始ボタンから `/setup` に進める）。fresh seed + ローカル dev で ALL PASS（17 チェック）。ログ `/var/tmp/opencode/round4-browser.log`。
+- `npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+- 未検証: Chromebook 実機の読み上げ・手書き、iOS/Android 実機表示、学校 GAS 実デプロイ。
