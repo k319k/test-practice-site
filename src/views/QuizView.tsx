@@ -720,7 +720,7 @@ export function QuizView({ quiz, data, settings, settingsOpen = false, starred, 
             </b>
           </div>
           <div className="verdict-rows">
-            {problem.mode !== "writing" && (problem.mode !== "choice" || !fb.correct) && (
+            {(problem.mode !== "writing" || fb.chosen === "skip") && (problem.mode !== "choice" || !fb.correct) && (
               <div className="verdict-row">
                 <span className="vlabel">正解</span>
                 <span className="ans" style={{ fontSize: answerFont }}>{problem.answer}</span>
