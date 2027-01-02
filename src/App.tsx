@@ -1270,6 +1270,7 @@ export function App() {
             quiz={quiz}
             data={data}
             settings={data.settings}
+            settingsOpen={settingsOpen}
             starred={!!data.stars[starKey(quiz.book.id, quiz.current?.item.id ?? "", quiz.dir)]}
             onToggleStar={() => {
               if (quiz.current) toggleStar(quiz.book.id, quiz.current.item.id, quiz.dir);
@@ -1574,11 +1575,8 @@ export function App() {
                     ).map((field) => (
                       <label key={field.key} className="small" style={{ display: "grid", gap: 4 }}>
                         {field.label}
-                        <input
-                          className="input num"
-                          type="number"
-                          min={1}
-                          max={field.max}
+                        <TimerNumberInput
+                          key={`${timerSubject}:${field.key}`}
                           value={
                             data.settings.timerBySubject[timerSubject]?.[field.key]
                             ?? (field.key === "workMin"
@@ -1587,9 +1585,9 @@ export function App() {
                                 ? data.settings.timerBreakMin
                                 : data.settings.timerLongBreakMin)
                           }
-                          onChange={(e) => {
-                            const n = Number(e.currentTarget.value);
-                            if (!Number.isFinite(n)) return;
+                          min={1}
+                          max={field.max}
+                          onCommit={(n) => {
                             mutate((d) => {
                               const defaults = d.settings.timerBySubject[timerSubject] ?? {
                                 workMin: d.settings.timerWorkMin,
@@ -1866,5 +1864,51 @@ function SetRow({
         <span className="knob" />
       </button>
     </div>
+  );
+}
+
+/**
+ * 設定のタイマー分数入力。
+ * 数字を消して空にした瞬間に 1 へ丸められて打ち直せなくなるため、入力中は下書きを持ち、
+ * 有効な数字のときだけ保存する（空欄・範囲外は blur で丸める）。
+ */
+function TimerNumberInput({
+  value,
+  min,
+  max,
+  onCommit,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  onCommit: (n: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n)));
+  return (
+    <input
+      className="input num"
+      type="number"
+      min={min}
+      max={max}
+      value={draft ?? String(value)}
+      onChange={(e) => {
+        const raw = e.currentTarget.value;
+        setDraft(raw);
+        if (raw === "") return;
+        const n = Number(raw);
+        if (Number.isFinite(n) && n >= min) onCommit(clamp(n));
+      }}
+      onBlur={() => {
+        if (draft !== null && draft !== "") {
+          const n = Number(draft);
+          if (Number.isFinite(n)) onCommit(clamp(n));
+        }
+        setDraft(null);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      }}
+    />
   );
 }

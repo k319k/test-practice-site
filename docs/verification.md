@@ -2245,3 +2245,20 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - `tests/import.test.ts` に3件追加（uid のみ取込、uid の `:`・空文字拒否、`itemKey`）。`npm test` 22ファイル230件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
 - `tests/api.mjs` は fresh seed で 102 チェック ALL PASSED（ログ `/var/tmp/opencode/api.log`）。
 - 未検証: 本番 D1 の閲覧権限がこの環境の認証情報に無く、本番に番号なし項目の教材が存在するかは未確認（API 仕様として取り込める状態のため修正）。番号も uid も無い項目（`id = book:prompt` になる経路）は今回の対象外。
+
+## 第87回（2027-01-02）判定中に設定シートを閉じると次の問題へ進む不具合と、タイマー分数入力を空にすると1へ戻る不具合を修正
+
+### 1. 再現した不具合と修正
+
+- 出題の判定表示（○/×）が出ているときに設定シートを開き、Escape で閉じると、同じ Escape が「次へ」としても処理されて次の問題へ進み、判定表示が消えていた。実測（修正前）: `ESC_TEST {"p0":"precise","p1":"precise","afterEsc":{"prompt":"achieve","verdict":0,"dialog":0}}`（設定は閉じたが、問題が precise → achieve に変わり判定表示も消えた）。修正後: `{"p0":"keen","afterEsc":{"prompt":"keen","verdict":1,"dialog":0}}`。
+  - 原因: `QuizView` のキーボード操作（Enter/Space 等で次へ）が設定シートの開閉を見ておらず、Radix が Escape でシートを閉じた後の bubble で「次へ」を実行していた。設定内の入力欄で Enter を押した場合も同様に進んでいた。
+  - 修正: `QuizView` に `settingsOpen` を渡し、キーハンドラを window の capture で先に実行して、設定シートが開いている間・イベント元がダイアログ内・開いているダイアログがあるときは処理しない（`src/App.tsx`, `src/views/QuizView.tsx`）。
+- 設定シートの「タイマー学習の時間」（学習・休憩・長い休憩）で、数字を消して空にすると `Number("") === 0` が 1 に丸められ、そこから打つと前の 1 が残って打ち直せなかった。実測（修正前）: `TIMER_INPUT {"beforeVal":"25","afterClear":"1","afterType":"112","stored":{"kanji":{"workMin":11,...}}}`（25 を消すと 1、続けて 12 を打つと 112）。修正後: `{"beforeVal":"25","afterClear":"","afterType":"12","stored":{"kanji":{"workMin":12,...}}}`。
+  - 修正: `TimerNumberInput` を追加し、入力中は下書き文字列を表示する（空欄のままにできる）。有効な数字（min 以上）のときだけその場で保存し、blur/Enter で空欄・範囲外を 1〜max に丸めて確定する。教材・教科を切り替えたら下書きは破棄する。
+
+### 2. 検証
+
+- `tests/round10-browser.mjs` を追加（8チェック: 設定を Escape で閉じても同じ問題のまま／タイマー欄を空にできる／打ち直した 12 がそのまま入る／設定の入力欄で Enter を押しても進まない／範囲外 999 は入力中はそのままで確定時に上限 120 へ／設定を閉じた後も判定表示が残る／閉じた後は Enter で次へ進める／画面エラーなし）。fresh seed + ローカル dev で ALL PASS。
+- `tests/round7-browser.mjs`（キーボードで読み上げ）ALL PASS、`tests/round9-browser.mjs` ALL PASS（capture 化後の再確認）。
+- `npm test` 22ファイル230件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+- 未検証: 実機キーボード（Chromebook 等）での IME 変換中の挙動は従来どおり `isComposing` / keyCode 229 で除外しているが実機未確認。

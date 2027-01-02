@@ -14,6 +14,8 @@ interface Props {
   quiz: QuizState;
   data: AppData;
   settings: StudySettings;
+  /** 設定シートが開いている間は、設定内のキー操作で解答・次へ進まないようにする */
+  settingsOpen?: boolean;
   starred: boolean;
   onToggleStar: () => void;
   onOpenSettings: () => void;
@@ -52,7 +54,7 @@ type Phase =
   | { kind: "answering" }
   | { kind: "feedback"; forKey: string; correct: boolean; chosen: string | null; expected: string; tooFast: boolean; mode: "choice" | "typed" | "writing" };
 
-export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSettings, onSubmit, onNext, onSuspend, onFinish }: Props) {
+export function QuizView({ quiz, data, settings, settingsOpen = false, starred, onToggleStar, onOpenSettings, onSubmit, onNext, onSuspend, onFinish }: Props) {
   const problem = quiz.current;
   const problemKey = problem ? `${problem.item.id}:${problem.index}:${problem.seed ?? ""}` : "";
   const [phase, setPhase] = useState<Phase>({ kind: "answering" });
@@ -370,6 +372,11 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
       if (!problem) return;
+      // 設定シートを開いている間は、設定内の入力や Escape で問題を進めない。
+      // Escape で閉じる瞬間は Dialog 側の onOpenChange(false) が先に走り props が false に
+      // なり得るため、DOM の開いているダイアログも見る
+      const targetInDialog = e.target instanceof Element && !!e.target.closest('[role="dialog"]');
+      if (settingsOpen || targetInDialog || document.querySelector('[role="dialog"][data-state="open"]')) return;
       // IME の変換確定の Enter では解答しない
       if (e.isComposing || e.keyCode === 229) return;
       const inInput = e.target instanceof HTMLInputElement;
@@ -433,9 +440,11 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
         }
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [choices, answered, revealed, problemKey, settings.keyboardSpeak, timerExpiredPending, completedWork, quiz.timer, onNext, typedValue]);
+    // capture で先に見る。設定シートの Escape は Radix が bubble 側で閉じるため、
+    // bubble だと閉じた直後の状態を見てしまい、同じ Escape で問題が進む
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [choices, answered, revealed, problemKey, settings.keyboardSpeak, settingsOpen, timerExpiredPending, completedWork, quiz.timer, onNext, typedValue]);
 
   if (!problem) {
     return (
