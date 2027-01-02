@@ -19,7 +19,7 @@ export interface ParsedCsvItem {
 
 export interface ParsedCsvBook {
   id: string;
-  subject: "english";
+  subject: string;
   kind: "wordbook";
   title: string;
   items: ParsedCsvItem[];
@@ -106,7 +106,7 @@ function findCol(headers: string[], names: string[]): number {
 }
 
 /** 選択肢付きCSVを読み、教材の取込形式にする */
-export function parseChoiceCsv(text: string, meta: { id: string; title: string }): ParseChoiceCsvResult {
+export function parseChoiceCsv(text: string, meta: { id: string; title: string; subject?: string }): ParseChoiceCsvResult {
   const clean = text.replace(/^\uFEFF/, "");
   const firstLine = clean.split(/\r?\n/, 1)[0] ?? "";
   const delim = firstLine.includes("\t") && !firstLine.includes(",") ? "\t" : ",";
@@ -218,7 +218,7 @@ export function parseChoiceCsv(text: string, meta: { id: string; title: string }
     ok: true,
     book: {
       id: meta.id.trim(),
-      subject: "english",
+      subject: meta.subject?.trim() || "english",
       kind: "wordbook",
       title: meta.title.trim(),
       items,

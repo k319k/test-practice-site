@@ -188,6 +188,14 @@ export function diffBook(existing: ExistingItem[], incoming: ImportItem[], subje
   return { added, changed, removed, unchanged, answerChanged };
 }
 
+/** 教科コード。組み込み3教科に加え、教員が自由に追加できる（例: VQ・公共） */
+const BUILTIN_SUBJECTS = ["english", "kanji", "math"];
+export function isValidSubject(subject: string): boolean {
+  if (BUILTIN_SUBJECTS.includes(subject)) return true;
+  if (subject === "my" || subject === "other") return false;
+  return /^[\p{L}\p{N}_+＆&・-]{1,20}$/u.test(subject);
+}
+
 /** 取込本文の検査（9.2: 想定外の項目は拒否、文字数・件数に上限） */
 export function validateImportBook(body: unknown): { ok: true; book: ImportBook } | { ok: false; message: string } {
   if (!body || typeof body !== "object") return { ok: false, message: "本文が不正です" };
@@ -196,8 +204,8 @@ export function validateImportBook(body: unknown): { ok: true; book: ImportBook 
   if (!book || typeof book !== "object") return { ok: false, message: "book がありません" };
   const id = typeof book.id === "string" ? book.id.trim() : "";
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ok: false, message: "教材IDは英数字・-・_の64文字までです" };
-  const subject = typeof book.subject === "string" ? book.subject : "";
-  if (!["english", "kanji", "math"].includes(subject)) return { ok: false, message: "教科が不正です" };
+  const subject = typeof book.subject === "string" ? book.subject.trim() : "";
+  if (!isValidSubject(subject)) return { ok: false, message: "教科名は1〜20文字で、文字・数字・_・-が使えます（my は使えません）" };
   const kind = typeof book.kind === "string" ? book.kind : "";
   if (!["wordbook", "drill"].includes(kind)) return { ok: false, message: "種類が不正です" };
   const title = typeof book.title === "string" ? book.title.trim() : "";

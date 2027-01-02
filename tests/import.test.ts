@@ -253,4 +253,18 @@ describe("番号なし（uid）項目の取込と項目キー", () => {
     expect(itemKey({ no: null, uid: "u1" })).toBe("u1");
     expect(itemKey({ uid: "u2" })).toBe("u2");
   });
+
+  it("教科は組み込み3種のほか、教員が付けた名前（VQ・公共など）も使える", () => {
+    const mk = (subject: string) => ({
+      book: { id: "vq-basic", subject, kind: "drill", title: "VQ 基本例文", items: [{ no: 1, prompt: "I like apples.", answer: "私はりんごが好きです。" }] },
+    });
+    for (const subject of ["VQ", "公共", "情報Ⅰ", "vq-basic_2"]) {
+      const r = validateImportBook(mk(subject));
+      expect(r.ok, subject).toBe(true);
+      if (r.ok) expect(r.book.subject).toBe(subject);
+    }
+    for (const subject of ["", "my", "other", "a b", "あ".repeat(21), "x/y"]) {
+      expect(validateImportBook(mk(subject)).ok, subject).toBe(false);
+    }
+  });
 });

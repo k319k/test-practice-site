@@ -354,8 +354,10 @@ function parseMyTestInput(body: unknown): { ok: true; value: MyTestInput } | { o
   const title = typeof b.title === "string" ? b.title.trim() : "";
   if (!title) return { ok: false, message: "テストの名前を入力してください" };
   if ([...title].length > 30) return { ok: false, message: "名前は30文字までです" };
-  const emoji = normalizeEmoji(b.emoji);
-  if (!emoji) return { ok: false, message: "絵文字を1つ選んでください" };
+  // 絵文字は任意。空・未指定なら空のまま保存する（入力されたときだけ1絵文字か確認）
+  const rawEmoji = b.emoji === undefined || b.emoji === null ? "" : b.emoji;
+  const emoji = typeof rawEmoji === "string" && rawEmoji.trim() === "" ? "" : normalizeEmoji(rawEmoji);
+  if (emoji === null) return { ok: false, message: "絵文字を入れるなら1つだけにしてください" };
   const hand = b.hand === true;
   const scope = b.scope === undefined ? "self" : b.scope;
   if (scope !== "self" && scope !== "class" && scope !== "grade") return { ok: false, message: "公開範囲が不正です" };
@@ -1170,7 +1172,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         .all<{ id: string; emoji: string | null }>();
       if (mineRows.results.length >= 30) return fail("limit", "自作テストは30件までです", 400);
       const emojiKey = emojiKeyOf(input.emoji);
-      const dup = mineRows.results.find((r) => emojiKeyOf(String(r.emoji ?? "")) === emojiKey);
+      const dup = input.emoji ? mineRows.results.find((r) => emojiKeyOf(String(r.emoji ?? "")) === emojiKey) : undefined;
       if (dup) return fail("emoji_in_use", `${input.emoji} は別の自作テストで使っています。別の絵文字を選んでください`, 409);
 
       const id = `my-${uuid()}`;
@@ -1228,7 +1230,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
         .bind(session.user.id, id)
         .all<{ id: string; emoji: string | null }>();
       const emojiKey = emojiKeyOf(input.emoji);
-      const dup = mineRows.results.find((r) => emojiKeyOf(String(r.emoji ?? "")) === emojiKey);
+      const dup = input.emoji ? mineRows.results.find((r) => emojiKeyOf(String(r.emoji ?? "")) === emojiKey) : undefined;
       if (dup) return fail("emoji_in_use", `${input.emoji} は別の自作テストで使っています。別の絵文字を選んでください`, 409);
       const now = nowISO();
       await env.DB.prepare(

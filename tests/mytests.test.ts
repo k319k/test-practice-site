@@ -67,4 +67,13 @@ describe("自作テストの取込（設計書 6.5）", () => {
     expect(buildChoices(five.item, five.answerPool, () => 0.5, 4)).toHaveLength(4);
     expect(session(5, true).next()?.mode).toBe("writing");
   });
+
+  it("絵文字が空でも保存でき、入力されたときだけ1文字の絵文字を確認する", () => {
+    const list = [t("a", "📚", "英語")];
+    expect(checkMyTest(list, { title: "社会", emoji: "", itemCount: 3 }).ok).toBe(true);
+    expect(checkMyTest(list, { title: "社会", emoji: "あ", itemCount: 3 }).ok).toBe(false);
+    const ok = checkMyTest(list, { title: "理科", emoji: "📚", itemCount: 1 });
+    expect(ok.ok).toBe(false);
+    if (!ok.ok) expect(ok.message).toContain("📚");
+  });
 });

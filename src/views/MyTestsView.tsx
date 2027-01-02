@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { BookItem, UserInfo } from "../lib/types";
 import { formatClass } from "../lib/display";
-import { checkMyTest, EMOJI_PALETTE, emojiKey, emojiUsedBy, firstEmoji, MAX_ITEMS, MyScope, MyTest, parseMyText, SCOPE_LABEL } from "../lib/myTests";
+import { checkMyTest, MAX_ITEMS, MyScope, MyTest, parseMyText, SCOPE_LABEL } from "../lib/myTests";
 
 export type MySaveResult = { ok: true } | { ok: false; message: string };
 
@@ -27,14 +27,13 @@ interface Props {
 
 /**
  * 自作テストの作成・編集・共有（設計書 6.5）。
- * 識別用の絵文字を、パレットまたは任意の1絵文字で選ぶ。ほかのテストで使用中の絵文字は選べない。
+ * 絵文字の入力は不要。一覧では、絵文字があればそれを、無ければ名前の先頭文字を目印に出す。
  * ログイン中は公開範囲（自分・クラス・学年）を選べ、作成者はニックネームで表示される。
  */
 export function MyTestsView({ tests, user, onSave, onDelete, onStart, toast }: Props) {
   const [editing, setEditing] = useState<string | "new" | null>(null);
   const [title, setTitle] = useState("");
   const [emoji, setEmoji] = useState("");
-  const [free, setFree] = useState("");
   const [hand, setHand] = useState(false);
   const [scope, setScope] = useState<MyScope>("self");
   const [text, setText] = useState("");
@@ -46,7 +45,7 @@ export function MyTestsView({ tests, user, onSave, onDelete, onStart, toast }: P
   // 重複は自分のテストの中で判定する（別の利用者のテストは編集できない）
   const parsed = useMemo(() => (text.trim() ? parseMyText(text) : null), [text]);
   const editingId = editing && editing !== "new" ? editing : undefined;
-  const usedBy = (e: string) => emojiUsedBy(ownTests, e, editingId);
+  const markOf = (t: MyTest) => t.emoji || [...t.title.trim()][0] || "・";
 
   function open(t?: MyTest) {
     setErr(null);
@@ -60,19 +59,11 @@ export function MyTestsView({ tests, user, onSave, onDelete, onStart, toast }: P
     } else {
       setEditing("new");
       setTitle("");
-      // 使われていない最初の絵文字を初期値にする
-      setEmoji(EMOJI_PALETTE.find((e) => !emojiUsedBy(ownTests, e)) ?? "");
+      setEmoji("");
       setHand(false);
       setScope("self");
       setText("");
     }
-    setFree("");
-  }
-
-  function pickFree(v: string) {
-    setFree(v);
-    const e = firstEmoji(v);
-    if (e && !usedBy(e)) setEmoji(e);
   }
 
   async function save() {
@@ -83,11 +74,10 @@ export function MyTestsView({ tests, user, onSave, onDelete, onStart, toast }: P
       setErr(chk.message);
       return;
     }
-    const e = firstEmoji(emoji)!;
     const useScope: MyScope = user ? scope : "self";
     setBusy(true);
     try {
-      const res = await onSave({ id: editingId, title: title.trim(), emoji: e, hand, scope: useScope, items });
+      const res = await onSave({ id: editingId, title: title.trim(), emoji: emoji.trim(), hand, scope: useScope, items });
       if (!res.ok) {
         setErr(res.message);
         return;
@@ -134,7 +124,7 @@ export function MyTestsView({ tests, user, onSave, onDelete, onStart, toast }: P
             {ownTests.length === 0 && <p className="small muted">まだ自作テストがありません。</p>}
             {ownTests.map((t) => (
               <div key={t.id} className="mastery-row" style={{ gridTemplateColumns: "auto 1fr auto", alignItems: "center", gap: 12 }}>
-                <span style={{ fontSize: 28 }} aria-hidden>{t.emoji}</span>
+                <span style={{ fontSize: 28 }} aria-hidden>{markOf(t)}</span>
                 <span>
                   <b>{t.title}</b>
                   <br />
@@ -159,7 +149,7 @@ export function MyTestsView({ tests, user, onSave, onDelete, onStart, toast }: P
               <div className="panel" style={{ marginTop: 12 }}>
                 {sharedTests.map((t) => (
                   <div key={t.id} className="mastery-row" style={{ gridTemplateColumns: "auto 1fr auto", alignItems: "center", gap: 12 }}>
-                    <span style={{ fontSize: 28 }} aria-hidden>{t.emoji}</span>
+                    <span style={{ fontSize: 28 }} aria-hidden>{markOf(t)}</span>
                     <span>
                       <b>{t.title}</b>
                       <br />
@@ -185,38 +175,6 @@ export function MyTestsView({ tests, user, onSave, onDelete, onStart, toast }: P
             <span className="label">テストの名前（30文字まで）</span>
             <input className="input" id="my-title" value={title} maxLength={30} onChange={(e) => setTitle(e.target.value)} />
           </label>
-
-          <div style={{ marginTop: 14 }}>
-            <span className="label">識別用の絵文字　<span style={{ fontSize: 20 }} aria-label={`選択中 ${emoji}`}>{emoji || "—"}</span></span>
-            <div className="emoji-grid" role="group" aria-label="絵文字を選ぶ">
-              {EMOJI_PALETTE.map((e) => {
-                const u = usedBy(e);
-                const on = emojiKey(emoji) === emojiKey(e);
-                return (
-                  <button
-                    key={e}
-                    type="button"
-                    className={`emoji-btn${on ? " on" : ""}`}
-                    aria-pressed={on}
-                    disabled={!!u}
-                    title={u ? `「${u.title}」で使用中` : e}
-                    onClick={() => setEmoji(e)}
-                  >
-                    <span aria-hidden>{e}</span>
-                    {u && <span className="emoji-used">使用中</span>}
-                  </button>
-                );
-              })}
-            </div>
-            <label style={{ display: "block", marginTop: 8 }}>
-              <span className="tiny muted">パレットにない絵文字は、ここに1つだけ入力</span>
-              <input className="input" id="my-emoji-free" value={free} onChange={(e) => pickFree(e.target.value)} placeholder="例: 🍎" style={{ maxWidth: 160 }} />
-            </label>
-            {free && !firstEmoji(free) && <p className="tiny" style={{ color: "var(--shu-ink, #a33220)" }}>絵文字を1つだけ入力してください。</p>}
-            {free && firstEmoji(free) && usedBy(firstEmoji(free)!) && (
-              <p className="tiny" style={{ color: "var(--shu-ink, #a33220)" }}>{firstEmoji(free)} は「{usedBy(firstEmoji(free)!)!.title}」で使用中です。</p>
-            )}
-          </div>
 
           {user && (
             <fieldset style={{ marginTop: 14, border: 0, padding: 0 }}>

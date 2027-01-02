@@ -28,6 +28,15 @@ const BASE_SUBJECTS: Array<{ id: Subject; mark: string; label: string; tone: str
 ];
 const OTHER_SUBJECT = { id: "other" as const, mark: "他", label: "その他", tone: "other" };
 const MY_SUBJECT = { id: "my" as const, mark: "＋", label: "自作テスト", tone: "my" };
+/** 教員が追加した教科の色。組み込みと重ならない順に割り当てる */
+const CUSTOM_TONES = ["c1", "c2", "c3", "c4"];
+const firstGrapheme = (s: string) => {
+  const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment(s: string): Iterable<{ segment: string }> } }).Segmenter;
+  if (Seg) {
+    for (const g of new Seg("ja", { granularity: "grapheme" }).segment(s.trim())) return g.segment;
+  }
+  return [...s.trim()][0] ?? "・";
+};
 
 export function HomeView({ books, data, user, notices, online, queueCount, booting, onOpenBook, onResume, onNavigate, onOpenNotices }: Props) {
   const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
@@ -49,15 +58,20 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
     return m;
   }, [books]);
 
-  // その他の教材（公共など）は存在するときだけタイルに出す
-  const subjectTiles = useMemo(
-    () => [
+  // 組み込み3教科 → 旧取込の「その他」（あるときだけ）→ 教員が追加した教科（名前順）→ 自作テスト
+  const subjectTiles = useMemo(() => {
+    const builtin = new Set(["kanji", "english", "math", "other", "my"]);
+    const customs = Object.keys(bySubject)
+      .filter((id) => !builtin.has(id) && (bySubject[id]?.length ?? 0) > 0)
+      .sort((a, b) => a.localeCompare(b, "ja"))
+      .map((id, i) => ({ id, mark: firstGrapheme(subjectLabel(id)), label: subjectLabel(id), tone: CUSTOM_TONES[i % CUSTOM_TONES.length] }));
+    return [
       ...BASE_SUBJECTS,
       ...((bySubject.other?.length ?? 0) > 0 ? [OTHER_SUBJECT] : []),
+      ...customs,
       MY_SUBJECT,
-    ],
-    [bySubject],
-  );
+    ];
+  }, [bySubject]);
 
   const selectedBooks = selectedSubject ? bySubject[selectedSubject] ?? [] : [];
 
@@ -244,7 +258,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
                     : "教材がありません"
                   : s.id === "my"
                     ? list.length > 0
-                      ? `${list.length}件・${list.map((b) => b.emoji ?? "").join("")}`
+                      ? `${list.length}件${list.some((b) => b.emoji) ? `・${list.map((b) => b.emoji ?? "").join("")}` : ""}`
                       : "自分で問題を作る"
                     : target
                       ? `${list.length > 1 ? `${list.length}冊・` : ""}${bookShortTitle(target)}`

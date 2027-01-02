@@ -1,4 +1,5 @@
-export type Subject = "kanji" | "english" | "math" | "other" | "my";
+/** 組み込み教科のコード、または教員が追加した教科名（例: "VQ", "公共"） */
+export type Subject = "kanji" | "english" | "math" | "other" | "my" | (string & {});
 export type Direction = "fwd" | "rev";
 export type Mode = "choice" | "typed" | "writing";
 

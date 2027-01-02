@@ -21,7 +21,7 @@ export interface MyTest {
   /** 作った利用者（未ログインは "guest"）。共有されたテストは "shared"（利用者IDは持たない） */
   owner: string;
   title: string;
-  /** テスト識別用の絵文字（重複不可） */
+  /** 任意の目印（未設定は空文字。一覧では名前の先頭文字を表示する） */
   emoji: string;
   /** 手書きで答えて自己採点する */
   hand: boolean;
@@ -203,9 +203,12 @@ export function checkMyTest(list: MyTest[], draft: { id?: string; title: string;
   if ([...draft.title].length > 30) return { ok: false, message: "名前は30文字までです" };
   if (!draft.id && list.length >= MAX_TESTS) return { ok: false, message: `自作テストは${MAX_TESTS}件までです` };
   if (draft.itemCount < 1) return { ok: false, message: "問題が1問も読み取れていません" };
-  const emoji = firstEmoji(draft.emoji);
-  if (!emoji) return { ok: false, message: "絵文字を1つ選ぶか、1文字だけ入力してください" };
-  const used = emojiUsedBy(list, emoji, draft.id);
-  if (used) return { ok: false, message: `${emoji} は「${used.title}」で使っています。別の絵文字を選んでください` };
+  // 絵文字は任意。入力されたときだけ1文字の絵文字か確認する（未入力はそのまま保存）
+  if (draft.emoji.trim() !== "") {
+    const emoji = firstEmoji(draft.emoji);
+    if (!emoji) return { ok: false, message: "識別用に何か入れるなら、絵文字を1つだけにしてください" };
+    const used = emojiUsedBy(list, emoji, draft.id);
+    if (used) return { ok: false, message: `${emoji} は「${used.title}」で使っています。別の絵文字を選んでください` };
+  }
   return { ok: true };
 }

@@ -125,6 +125,7 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
   const [pending, setPending] = useState<Record<string, unknown> | null>(null);
   const [csvId, setCsvId] = useState("");
   const [csvTitle, setCsvTitle] = useState("");
+  const [importSubject, setImportSubject] = useState("");
   const [csvInfo, setCsvInfo] = useState<string | null>(null);
 
   // 監査ログ（T1）。集計を見るとその記録が監査ログに入るので、
@@ -216,7 +217,7 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
       return null;
     }
     if (!raw.startsWith("{")) {
-      const parsedCsv = parseChoiceCsv(raw, { id: csvId, title: csvTitle });
+      const parsedCsv = parseChoiceCsv(raw, { id: csvId, title: csvTitle, subject: importSubject.trim() || undefined });
       if (!parsedCsv.ok) {
         setErr(parsedCsv.message);
         return null;
@@ -228,6 +229,11 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
     }
     try {
       const parsed = JSON.parse(raw) as Record<string, unknown>;
+      // 教科欄を入力していれば、JSON・CSV どちらの取込でもその教科名を使う
+      const subj = importSubject.trim();
+      if (subj && parsed && typeof parsed === "object" && parsed.book && typeof parsed.book === "object") {
+        parsed.book = { ...(parsed.book as Record<string, unknown>), subject: subj };
+      }
       return parsed;
     } catch {
       setErr("JSON として読めません。かっことカンマを確認してください。");
@@ -510,7 +516,8 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
             <span className="tiny muted">確認してから保存</span>
           </div>
           <p className="small muted teacher-panel-copy">
-            英単語・漢字の教材を貼り付けてください。JSONのほか、選択肢付きCSV（番号・単語・意味・選択肢1〜N・正解／正解番号・Section）も取り込めます。
+            教材を貼り付けてください。JSONのほか、選択肢付きCSV（番号・単語・意味・選択肢1〜N・正解／正解番号・Section）も取り込めます。
+            「教科」に新しい名前（例: VQ、公共）を入れると、その教科としてホームにタイルが追加されます。絵文字の入力は要りません。
             まず差分（追加・変更・削除）を出し、確認してから保存します。明示的な選択肢が無い英単語は、取り込み時に選択肢候補を作ります。
             再取込では語番号で照合し、学習の記録は引き継ぎます。
           </p>
@@ -536,6 +543,23 @@ export function TeacherView({ role, books }: { role: string; books: Book[] }) {
             <label className="grow">
               <span className="label">CSVの題名</span>
               <input id="import-csv-title" className="input" value={csvTitle} maxLength={100} placeholder="教材の題名" onChange={(e) => { setCsvTitle(e.target.value); setPending(null); setSummary(null); }} />
+            </label>
+            <label className="import-csv-id">
+              <span className="label">教科（新しく追加も可）</span>
+              <input
+                id="import-subject"
+                className="input"
+                list="import-subject-list"
+                value={importSubject}
+                maxLength={20}
+                placeholder="例: VQ / 公共"
+                onChange={(e) => { setImportSubject(e.target.value); setPending(null); setSummary(null); }}
+              />
+              <datalist id="import-subject-list">
+                {[...new Set(books.filter((b) => b.kind !== "my").map((b) => b.subject))].map((sub) => (
+                  <option key={sub} value={sub}>{SUBJECT_NAME[sub] ?? sub}</option>
+                ))}
+              </datalist>
             </label>
           </div>
           {csvInfo && <p className="tiny muted teacher-csv-info">CSV: {csvInfo}</p>}

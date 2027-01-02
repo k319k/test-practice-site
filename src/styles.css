@@ -3316,3 +3316,14 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .books-tag-add:hover { background: var(--tile-hover); color: var(--ink); }
 .books-tag-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%; }
 .books-tag-form .input { width: auto; flex: 1 1 140px; padding: 7px 10px; min-height: 36px; }
+
+/* 教員が追加した教科のタイル色（組み込みの赤・青・緑・紫と重ならない4色を順に使う） */
+.tone-c1 { background: var(--amber-pale); border-color: var(--amber-pale); }
+.tone-c1 .subject-mark, .tone-c1 .subject-label { color: var(--amber-ink); }
+.tone-c2 { background: var(--violet-pale); border-color: var(--violet-pale); }
+.tone-c2 .subject-mark, .tone-c2 .subject-label { color: var(--violet-ink); }
+.tone-c3 { background: var(--blue-pale); border-color: var(--blue-pale); }
+.tone-c3 .subject-mark, .tone-c3 .subject-label { color: var(--blue-ink); }
+.tone-c4 { background: var(--green-pale); border-color: var(--green-pale); }
+.tone-c4 .subject-mark, .tone-c4 .subject-label { color: var(--green-ink); }
+.home-page .subject-tile[class*="tone-c"], .home-page .book-subject-card[class*="tone-c"] { border-color: transparent; }
