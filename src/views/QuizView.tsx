@@ -107,9 +107,26 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
     },
     [settings.rateIndex],
   );
+  const stopSpeech = useCallback(() => {
+    if (speakTimer.current !== null) {
+      window.clearTimeout(speakTimer.current);
+      speakTimer.current = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        /* 音が出せない環境では無視 */
+      }
+    }
+  }, []);
+
+  // 出題画面を離れたら、読み上げとマイク入力を止める（ホームに戻っても話し続けない）
   useEffect(() => () => {
     if (speakTimer.current !== null) window.clearTimeout(speakTimer.current);
-  }, []);
+    recognitionRef.current?.stop();
+    stopSpeech();
+  }, [stopSpeech]);
 
   /** 英単語は英語の見出し語を英語音声で、それ以外は答えを日本語音声で読む */
   const speakAnswer = useCallback(() => {
@@ -172,6 +189,8 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
   }, [phase, revealedFor, problemKey, settings.autoSpeak]);
 
   useEffect(() => {
+    // 前の問題の読み上げが残ったまま次の問題に進まないようにする
+    stopSpeech();
     setPhase({ kind: "answering" });
     setTypedValue("");
     setSelfScore(null);
@@ -183,7 +202,7 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
     if (problem?.mode === "typed") {
       window.setTimeout(() => inputRef.current?.focus(), 60);
     }
-  }, [problemKey]);
+  }, [problemKey, stopSpeech]);
 
   useEffect(() => {
     if (!quiz.timer) return;
@@ -275,6 +294,13 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
   // 前の問題の判定が残っている間は「未回答」として扱う（次の問題の答えを先読みしない）
   const fb = phase.kind === "feedback" && phase.forKey === problemKey ? phase : null;
   const answered = fb !== null;
+
+  // 解答したら、入力中のマイクはすぐ止める（判定画面で聞き続けない）
+  useEffect(() => {
+    if (!answered) return;
+    recognitionRef.current?.stop();
+    setListening(false);
+  }, [answered]);
 
   // ── 解答処理 ──
   function judge(raw: string) {

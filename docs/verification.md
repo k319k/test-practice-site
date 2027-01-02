@@ -2147,3 +2147,21 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - `tests/round4-browser.mjs` に回帰テストを追加（中断で「続きから始める」になる → 自作テスト削除で「続きから」が残らない → `activeSession` が消える → 開始ボタンから `/setup` に進める）。fresh seed + ローカル dev で ALL PASS（17 チェック）。ログ `/var/tmp/opencode/round4-browser.log`。
 - `npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
 - 未検証: Chromebook 実機の読み上げ・手書き、iOS/Android 実機表示、学校 GAS 実デプロイ。
+
+## 第81回（2027-01-02）出題画面を離れても読み上げ・マイク入力が続く不具合を修正
+
+### 1. 再現した不具合と修正
+
+- 出題画面でマイク入力（聞き取り練習モード）を開始したまま「ホームへ戻る」を押すと、認識が止まらずマイク入力が続いていた。修正前の実測: `REC_LOG_WHILE_ACTIVE: ["start"]` / `REC_LOG_AFTER_LEAVE: ["start"]`。修正後: `REC_LOG_AFTER_LEAVE: ["start","stop"]`。
+- 自動読み上げが走っている状態で「ホームへ戻る」を押しても、読み上げがキャンセルされず続いていた。修正前の実測: `SPEECH_LOG_AFTER_LEAVE: ["cancel","speak"]`。修正後: `SPEECH_LOG_AFTER_LEAVE: ["cancel","speak","cancel"]`。
+- マイク入力中に「答える」を押しても認識が止まらず、判定画面で聞き続けていた。修正前の実測: `REC_LOG_AFTER_ANSWER: ["start"]`。修正後: `REC_LOG_AFTER_ANSWER: ["start","stop"]`。
+  - 原因: `QuizView` のアンマウント時のクリーンアップが読み上げタイマーの `clearTimeout` だけで、`speechSynthesis.cancel()` と `recognitionRef.current?.stop()` を呼んでいなかった。解答時にもマイクを止めていなかった。
+  - 修正: `stopSpeech()` を追加し、出題画面のアンマウント時・次の問題へ進むとき・解答確定時に読み上げとマイク入力を止める（`src/views/QuizView.tsx`）。
+- 既知の残件（今回の修正対象外）: マイク入力開始時に `start()` を呼んだ際、SpeechRecognition が使えない環境では `onerror` 依存のため見た目の停止は未確認。実機の音声認識・読み上げは未検証。
+
+### 2. 検証
+
+- `tests/round5-browser.mjs` を追加（6チェック: マイク開始 → 解答で停止 → 画面移動で停止、自動読み上げ実行 → 画面移動で停止 → 次の問題で停止）。fresh seed + ローカル dev で ALL PASS。ログ `/var/tmp/opencode/round5-browser.log`。
+- `tests/round4-browser.mjs`（17チェック）ALL PASS、`tests/study-modes.mjs` ALL PASS。
+- `npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+- 未検証: Chromebook 実機の音声認識・読み上げ、iOS/Android 実機表示。
