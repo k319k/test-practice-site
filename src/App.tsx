@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { AccountInfo, AppData, AnswerEvent, Book, DailyLog, Direction, itemKey, Notice, ProgressEntry, StudySettings, Subject, UserInfo } from "./lib/types";
 import {
   adoptUser,
@@ -1009,10 +1009,10 @@ export function App() {
   }, [bootstrapReady, markNoticesRead, needConsent, notices, route.name]);
   // 行き先は1つの配列にまとめる。PC はヘッダー下のナビ、スマホは下タブが同じ配列を描く
   const links = useMemo(
-    () => [
+    (): Array<{ id: "home" | "progress" | "ranking" | "books" | "devices" | "teacher"; label: string; short?: string; icon: ReactElement }> => [
       { id: "home" as const, label: "ホーム", icon: <IconHome size={18} /> },
       { id: "progress" as const, label: "記録", icon: <IconChart size={18} /> },
-      { id: "ranking" as const, label: "ランキング", icon: <IconTrophy size={18} /> },
+      { id: "ranking" as const, label: "ランキング", short: "順位", icon: <IconTrophy size={18} /> },
       { id: "books" as const, label: "教材", icon: <IconBook size={18} /> },
       { id: "devices" as const, label: "端末", icon: <IconDevices size={18} /> },
       ...(me?.role === "teacher" || me?.role === "admin"
@@ -1485,7 +1485,7 @@ export function App() {
             onClick={() => navigate({ name: n.id })}
           >
             {n.icon}
-            <span>{n.label}</span>
+            <span>{n.short ?? n.label}</span>
           </button>
         ))}
         {!me && (

@@ -679,7 +679,8 @@ h3 { font-size: 16px; }
     position: fixed;
     left: 0;
     right: 0;
-    bottom: env(safe-area-inset-bottom, 0px);
+    /* 下タブ（56px＋上端の線1px）の上に置く。0 だとタブレット幅でボタンがタブの裏に隠れて押せない */
+    bottom: calc(58px + env(safe-area-inset-bottom, 0px));
     z-index: 25;
     display: block;
     margin: 0;
@@ -689,11 +690,6 @@ h3 { font-size: 16px; }
     box-shadow: 0 -8px 18px rgba(2, 6, 23, 0.08);
   }
   /* 画面の下に潜らないよう、本文の末尾にバーの高さぶんの余白を足す */
-  .setup-page { padding-bottom: 104px; }
-}
-@media (max-width: 560px) {
-  /* 下タブ（56px）の上に置く。タブと重ならないよう少し離す */
-  .setup-foot-inline { bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
   .setup-page { padding-bottom: 156px; }
 }
 
@@ -2670,7 +2666,7 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
   .home-page { padding-bottom: 108px; }
   .home-page .resume {
     position: fixed; left: 0; right: 0; z-index: 25;
-    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(58px + env(safe-area-inset-bottom, 0px));
     margin: 0; padding: 10px 12px 8px;
     background: linear-gradient(to top, var(--paper) 72%, transparent);
   }
@@ -3327,3 +3323,51 @@ kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--rule-st
 .tone-c4 { background: var(--green-pale); border-color: var(--green-pale); }
 .tone-c4 .subject-mark, .tone-c4 .subject-label { color: var(--green-ink); }
 .home-page .subject-tile[class*="tone-c"], .home-page .book-subject-card[class*="tone-c"] { border-color: transparent; }
+
+
+/* ── 第96回（2027-01-02）スマホ・タブレットの使い勝手を直す ── */
+/* 下タブは最大7個（教員・未ログイン）。ラベルを短くして、幅が狭くても切れないようにする */
+.tab { font-size: 10px; gap: 1px; padding: 6px 0; }
+@media (max-width: 400px) {
+  .tab { font-size: 9.5px; }
+}
+
+/* ホーム: 下に固定する「続けて学習する」の高さぶん、本文の末尾を空ける。
+   108px だと固定バー（約66px）＋下タブ（56px）に足りず、最下部の内容が隠れていた */
+@media (max-width: 1023px) {
+  .home-page { padding-bottom: 140px; }
+}
+
+/* タブレット（561〜1023px）: ホーム上段の 600px 上限を外し、2列に使う。
+   左に4週カード、右に試験カレンダー、その上に目標と連続学習を横2列で置く */
+@media (min-width: 561px) and (max-width: 1023px) {
+  .home-page .home-top { max-width: none; }
+  .home-page .resume .home-start { max-width: none; }
+  .books-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 700px) and (max-width: 1023px) {
+  .home-page .home-top {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px !important;
+    align-items: start;
+  }
+  .home-page .home-top > .home-stats {
+    grid-column: 1 / -1;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .home-page .home-top > .home-activity { grid-column: 1; }
+  .home-page .home-top > .exam-calendar { grid-column: 2; }
+}
+
+/* スマホ（〜767px）: 最初の画面に「教科から選ぶ」を出す。
+   目標・連続学習・4週・カレンダーを先に積むと、教科タイルが1画面目に来ない */
+@media (max-width: 767px) {
+  .home-page { display: flex; flex-direction: column; }
+  .home-page > .home-notice { order: 0; margin-bottom: 8px; }
+  .home-page > .notice { order: 0; }
+  .home-page > .home-subjects { order: 1; margin-top: 0; }
+  .home-page > .book-shelf { order: 2; }
+  .home-page > .home-top { order: 3; margin-top: 18px; }
+}
