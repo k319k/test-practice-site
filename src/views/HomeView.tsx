@@ -1,6 +1,6 @@
 import { IconArrowLeft, IconArrowRight } from "../components/Icons";
 import { useMemo, useState } from "react";
-import { AppData, Book, Notice, Subject, UserInfo } from "../lib/types";
+import { AppData, Book, itemKey, Notice, Subject, UserInfo } from "../lib/types";
 import { bookCount, bookShortTitle, subjectLabel } from "../lib/books";
 import { countWeak, periodCount, streakDays, todayKey } from "../lib/store";
 import { IconChevron } from "../components/Icons";
@@ -52,7 +52,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
 
   const selectedWeakCount = useMemo(
     () =>
-      selectedBooks.filter((b) => countWeak(data, b.id, b.items.map((it) => String(it.no)), data.settings.dir) > 0).length,
+      selectedBooks.filter((b) => countWeak(data, b.id, b.items.map((it) => itemKey(it)), data.settings.dir) > 0).length,
     [selectedBooks, data],
   );
 
@@ -277,7 +277,7 @@ export function HomeView({ books, data, user, notices, online, queueCount, booti
                 const weak = countWeak(
                   data,
                   b.id,
-                  b.items.map((it) => String(it.no)),
+                  b.items.map((it) => itemKey(it)),
                   data.settings.dir,
                 );
                 return (

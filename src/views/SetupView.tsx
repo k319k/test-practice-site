@@ -1,7 +1,7 @@
 import { IconArrowLeft } from "../components/Icons";
 import { DirLabel } from "../components/DirLabel";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AppData, Book, Direction } from "../lib/types";
+import { AppData, Book, Direction, itemKey } from "../lib/types";
 import { countWeak, getProgress, todayKey } from "../lib/store";
 import { dirLabel } from "../lib/quiz";
 import { MATH_GROUPS, parseGen } from "../engine/math";
@@ -66,7 +66,9 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
     const chunk = 25;
     for (let i = 0; i < book.items.length; i += chunk) {
       const items = book.items.slice(i, i + chunk);
-      out.push({ label: `${items[0].no}–${items[items.length - 1].no}`, items });
+      const firstNo = items[0].no;
+      const lastNo = items[items.length - 1].no;
+      out.push({ label: firstNo !== null && lastNo !== null ? `${firstNo}–${lastNo}` : `${i + 1}–${i + items.length}`, items });
     }
     return out;
   }, [book]);
@@ -76,14 +78,14 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
   const mathTpls = useMemo(
     () =>
       isMath && book
-        ? book.items.map((it) => ({ no: it.no, name: it.prompt, groups: parseGen(it.gen)?.groups ?? [] }))
+        ? book.items.map((it) => ({ key: itemKey(it), name: it.prompt, groups: parseGen(it.gen)?.groups ?? [] }))
         : [],
     [isMath, book],
   );
-  const [mathSel, setMathSel] = useState<Set<number>>(new Set());
+  const [mathSel, setMathSel] = useState<Set<string>>(new Set());
   const [mathListOpen, setMathListOpen] = useState(false);
   const groupState = (gid: string) => {
-    const nos = mathTpls.filter((t) => t.groups.includes(gid)).map((t) => t.no);
+    const nos = mathTpls.filter((t) => t.groups.includes(gid)).map((t) => t.key);
     const on = nos.filter((n) => mathSel.has(n)).length;
     return { nos, on, state: on === 0 ? "none" : on === nos.length ? "all" : "some" } as const;
   };
@@ -94,10 +96,10 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
     else g.nos.forEach((n) => next.add(n));
     setMathSel(next);
   }
-  function toggleMathOne(no: number) {
+  function toggleMathOne(key: string) {
     const next = new Set(mathSel);
-    if (next.has(no)) next.delete(no);
-    else next.add(no);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
     setMathSel(next);
   }
 
@@ -154,17 +156,19 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
     breakMin: data.settings.timerBreakMin,
     longBreakMin: data.settings.timerLongBreakMin,
   };
-  const weakCount = countWeak(data, book.id, book.items.map((i) => String(i.no)), dir);
+  const weakCount = countWeak(data, book.id, book.items.map((i) => itemKey(i)), dir);
   const deadlineRemaining = deadline
     ? Math.ceil((new Date(`${deadline}T23:59:59`).getTime() - Date.now()) / 86_400_000)
     : null;
   // 番号で範囲を指定（例: 1〜100）。開始だけ・終了だけでも絞れる。
   // 教材の項目番号は固定せず、実際の no をそのまま使う。
-  let minNo = book.items[0]?.no ?? 1;
+  const numericNos = book.items.map((it) => it.no).filter((n): n is number => n !== null);
+  const hasNumericNos = numericNos.length > 0;
+  let minNo = hasNumericNos ? numericNos[0] : 1;
   let maxNo = minNo;
-  for (const it of book.items) {
-    if (it.no < minNo) minNo = it.no;
-    if (it.no > maxNo) maxNo = it.no;
+  for (const no of numericNos) {
+    if (no < minNo) minNo = no;
+    if (no > maxNo) maxNo = no;
   }
   const parseNo = (text: string): number | null => {
     const trimmed = text.trim();
@@ -185,17 +189,17 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
       : `${minNo}〜${rangeToNo ?? maxNo}`;
   // 範囲も苦手も、表示だけでなく出題の候補そのものを絞る（監査6回目・高1）
   let targetItems = book.items.filter((it) => {
-    if (isMath) return mathSel.has(it.no);
+    if (isMath) return mathSel.has(itemKey(it));
     if (numericRangeActive) {
-      if (numericRangeError) return false;
+      if (numericRangeError || it.no === null) return false;
       return (rangeFromNo === null || it.no >= rangeFromNo) && (rangeToNo === null || it.no <= rangeToNo);
     }
     if (mode === "weak") {
-      const p = getProgress(data, book.id, String(it.no), dir);
+      const p = getProgress(data, book.id, itemKey(it), dir);
       return !!p && p.err > 0;
     }
     if (selected) {
-      const idx = groups.findIndex((g) => g.items.some((x) => x.no === it.no));
+      const idx = groups.findIndex((g) => g.items.some((x) => itemKey(x) === itemKey(it)));
       return selected.has(idx);
     }
     return true;
@@ -207,7 +211,7 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
     const saved = data.deadlinePlans[book.id];
     const isSamePlan = saved?.deadline === deadline && saved?.planDate === today;
     const unlearnedBase = targetItems.filter((it) => {
-      const p = getProgress(data, book.id, String(it.no), dir);
+      const p = getProgress(data, book.id, itemKey(it), dir);
       return !p || p.asked === 0;
     }).length;
     const freshQuota = deadlineRemaining > 2 ? Math.ceil(unlearnedBase / (deadlineRemaining - 2)) : 0;
@@ -219,14 +223,14 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
     };
     if (deadlineRemaining <= 2) {
       targetItems = targetItems.filter((it) => {
-        const p = getProgress(data, book.id, String(it.no), dir);
+        const p = getProgress(data, book.id, itemKey(it), dir);
         return !!p && p.err > 0;
       });
     } else {
       const learned: typeof targetItems = [];
       const unlearned: typeof targetItems = [];
       targetItems.forEach((it) => {
-        const p = getProgress(data, book.id, String(it.no), dir);
+        const p = getProgress(data, book.id, itemKey(it), dir);
         (p && p.asked > 0 ? learned : unlearned).push(it);
       });
       const shownNew = isSamePlan ? saved!.shownNew : 0;
@@ -237,7 +241,7 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
   const targetCount = targetItems.length;
   const canStart = targetCount > 0;
   const unlearnedCount = targetItems.filter((it) => {
-    const p = getProgress(data, book.id, String(it.no), dir);
+    const p = getProgress(data, book.id, itemKey(it), dir);
     return !p || p.asked === 0;
   }).length;
   const newDailyQuota =
@@ -367,7 +371,7 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
                   <div className="range-wrap math-topic-list">
                     <div className="range-grid" role="group" aria-label="数学の種類">
                       {mathTpls.map((t) => (
-                        <button key={t.no} className="range-chip" aria-pressed={mathSel.has(t.no)} onClick={() => toggleMathOne(t.no)}>
+                        <button key={t.key} className="range-chip" aria-pressed={mathSel.has(t.key)} onClick={() => toggleMathOne(t.key)}>
                           <span>{shortMathName(t.name)}</span>
                           <span className="c">{t.groups.map((gid) => MATH_GROUP_LABELS[gid] ?? gid).join("・")}</span>
                         </button>
@@ -383,6 +387,7 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
                 <button aria-pressed={mode === "all" && !selected && !numericRangeActive} onClick={() => { setMode("all"); setSelected(null); setRangeFrom(""); setRangeTo(""); }}>全体</button>
                 <button aria-pressed={mode === "weak"} onClick={() => { setMode("weak"); setSelected(null); setRangeFrom(""); setRangeTo(""); }}>苦手 {weakCount}</button>
               </div>
+              {hasNumericNos && (<>
               <div className="number-range" role="group" aria-label="番号で範囲を指定">
                 <span className="tiny muted">番号で指定</span>
                 <input
@@ -421,6 +426,7 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
               ) : (
                 <p className="tiny muted field-note">番号は {minNo}〜{maxNo} です。</p>
               )}
+              </>)}
               {/* ボタンは一覧より上に置く。下に置くと、開いた瞬間の2度目のタップが
                   同じ位置のチップに当たって範囲が変わる（監査10回目・参考） */}
               <div className="range-head">
@@ -555,7 +561,7 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
                   timerEnabled ? 1000 : size,
                   dir,
                   typed,
-                  targetItems.map((i) => String(i.no)),
+                  targetItems.map((i) => itemKey(i)),
                   timerEnabled
                     ? {
                         workMin: subjectTimer.workMin,

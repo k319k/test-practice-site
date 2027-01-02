@@ -1285,23 +1285,26 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     // 空の送信は何も書かずに成功を返す（D1 の batch に空配列を渡すとエラーになる）
     if (events.length === 0) return json({ accepted: 0, duplicated: 0 });
     // 自分の項目か（教材に存在するか）を1件ずつ確認せず、冊ごとにまとめて引く
-    const nos = new Map<string, Set<number>>();
+    // 項目番号があるものは番号、番号なし（uid 取込）は item id の bookId より後ろ（＝uid）で照合する
+    const validItems = new Map<string, Set<string>>();
     for (const part of chunk([...new Set(events.map((e) => e.bookId))], 10)) {
       // 自作テスト（books.kind='my'）の解答は端末内だけ。ランキング・集計・研究用データに入れない（6.5）
       const rows = await env.DB.prepare(
-        `SELECT i.book_id, i.no FROM items i JOIN books b ON b.id = i.book_id
+        `SELECT i.book_id, i.no, i.id FROM items i JOIN books b ON b.id = i.book_id
           WHERE i.book_id IN (${part.map(() => "?").join(",")}) AND b.kind <> 'my'`,
       )
         .bind(...part)
-        .all<{ book_id: string; no: number }>();
+        .all<{ book_id: string; no: number | null; id: string }>();
       for (const r of rows.results) {
-        const set = nos.get(r.book_id) ?? new Set<number>();
-        set.add(Number(r.no));
-        nos.set(r.book_id, set);
+        const bookId = String(r.book_id);
+        const key = r.no === null || r.no === undefined ? String(r.id).slice(bookId.length + 1) : String(r.no);
+        const set = validItems.get(bookId) ?? new Set<string>();
+        set.add(key);
+        validItems.set(bookId, set);
       }
     }
     for (const ev of events) {
-      if (!nos.get(ev.bookId)?.has(Number(ev.itemId))) return fail("unknown_item", `教材にない項目です: ${ev.bookId}/${ev.itemId}`, 400);
+      if (!validItems.get(ev.bookId)?.has(String(ev.itemId))) return fail("unknown_item", `教材にない項目です: ${ev.bookId}/${ev.itemId}`, 400);
     }
     const result = await applyEvents(env, session.user.id, events);
     return json(result);

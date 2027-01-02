@@ -2228,3 +2228,20 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - `tests/api.mjs` に「教材APIが数学テンプレート(gen)を返す」を追加して ALL PASS（ログ `/var/tmp/opencode/api.log`）。
 - `npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
 - 未検証: オフライン中にログイン済みでバックアップを読み込んだ場合（通信失敗のトーストになり端末を上書きしない実装だが実機未確認）、数学教材2冊での単元選択リセットの実画面確認。
+
+## 第86回（2027-01-02）番号なし（uid）で取り込んだ教材の進捗が1つに潰れ、同期が全部拒否される不具合を修正
+
+### 1. 再現した不具合と修正
+
+- 教員API `POST /api/teacher/books/import` で `no` を付けず `uid` だけで取り込んだ教材（英語は `no` か `uid` が必須、数学・漢字も `no` なしで取り込める）を生徒が開いて解答すると、端末の進捗が `book|null|fwd` の1キーに混ざり、`POST /api/sync` が 400 `unknown_item`（`教材にない項目です: <book>/null`）で拒否され、未送信イベントは破棄されていた（サーバには1件も残らない）。修正前の実測: `STATE {"progressKeys":["uidbook-1798852032357|null|fwd"],"queue":[]}` / `SYNCS [{"status":400,"body":"{\"ok\":false,\"code\":\"unknown_item\",\"message\":\"教材にない項目です: uidbook-1798852032357/null\"}"}]`。
+  - 原因1（端末）: 項目IDをすべて `String(it.no)` で作っており、`no: null` の項目が全部 `"null"` になっていた。出題候補・進捗・星・問題リスト・記録・セット再開が同一IDに衝突。
+  - 原因2（サーバ）: `POST /api/sync` の項目存在チェックが `no`（数値）の集合しか見ておらず、番号なし項目の `itemId`（uid）を `Number()` して NaN にしていた。
+  - 修正: `itemKey(it)`（番号があれば番号、なければ uid）を `src/lib/types.ts` に追加し、`src/App.tsx`・`SetupView.tsx`・`HomeView.tsx`・`ProgressView.tsx` の項目IDを統一。`BookItem.no` を `number | null` にし、`QuestionAdmin` は番号なし教材を従来どおり取込管理へ誘導。`SetupView` は番号なし教材で「番号で指定」入力欄を出さず、数学の単元選択キーも `itemKey` に統一。`ResultView` の間違えた一覧は番号が無い項目で `NaN` ではなく項目ID（uid）を出す。
+  - 修正: サーバの sync 存在チェックを `no` の数値ではなく「番号 or item id の後半（uid）」の文字列集合で照合するように変更（`worker/index.ts`）。`uid` に `:` や空文字を許すと `item_id` の区切りと衝突するため、取込検証で拒否するようにした（`worker/import.ts`）。
+
+### 2. 検証
+
+- `tests/round9-browser.mjs` を追加（11チェック: 番号なし教材を取り込める → API が `no=null` と `uid` を返す → 設定画面に番号範囲入力が出ない → 候補2項目 → 端末の進捗キーが `uid-round9|u1|fwd` / `|u2|fwd` に分かれる → キューが空 → sync がすべて 200 → 間違えた一覧に NaN なし → サーバ進捗も uid ごと → 再読み込み後も残る → 画面エラーなし）。fresh seed + ローカル dev で ALL PASS。
+- `tests/import.test.ts` に3件追加（uid のみ取込、uid の `:`・空文字拒否、`itemKey`）。`npm test` 22ファイル230件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+- `tests/api.mjs` は fresh seed で 102 チェック ALL PASSED（ログ `/var/tmp/opencode/api.log`）。
+- 未検証: 本番 D1 の閲覧権限がこの環境の認証情報に無く、本番に番号なし項目の教材が存在するかは未確認（API 仕様として取り込める状態のため修正）。番号も uid も無い項目（`id = book:prompt` になる経路）は今回の対象外。

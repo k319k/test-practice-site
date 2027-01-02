@@ -141,7 +141,7 @@ export function ResultView({ result, onHome, onAgain, onWeak }: Props) {
             <ul className="wrong-list" aria-label="間違えた問題の一覧">
               {pageWrongs.map((r, i) => (
                 <li key={`${r.itemId}-${i}`} className="wrong-item">
-                  <span className="wrong-no num">{r.no}</span>
+                  <span className="wrong-no num">{Number.isFinite(r.no) ? r.no : r.itemId}</span>
                   <div className="wrong-body">
                     <div className="wrong-q">{r.prompt}</div>
                     <div className="wrong-a"><span className="wrong-a-label">正解</span>{r.answer}</div>

@@ -228,3 +228,29 @@ describe("文字列の距離（類似度）", () => {
   it("同じ語は0", () => expect(levenshtein("achieve", "achieve")).toBe(0));
   it("1文字違いは1", () => expect(levenshtein("achieve", "acheive")).toBe(2));
 });
+
+describe("番号なし（uid）項目の取込と項目キー", () => {
+  it("英単語は no の代わりに uid があれば通る", () => {
+    const r = validateImportBook({
+      book: { id: "eng-uid", subject: "english", kind: "wordbook", title: "uid", items: [{ uid: "u1", prompt: "apple", answer: "りんご" }] },
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.book.items[0].uid).toBe("u1");
+  });
+
+  it("uid に : や空文字は使えない（item_id の区切りと衝突するため）", () => {
+    for (const uid of ["a:b", "", "   "]) {
+      const r = validateImportBook({
+        book: { id: "eng-uid", subject: "english", kind: "wordbook", title: "uid", items: [{ uid, prompt: "apple", answer: "りんご" }] },
+      });
+      expect(r.ok).toBe(false);
+    }
+  });
+
+  it("itemKey は番号があれば番号、番号なしは uid を使う", async () => {
+    const { itemKey } = await import("../src/lib/types");
+    expect(itemKey({ no: 3, uid: "u9" })).toBe("3");
+    expect(itemKey({ no: null, uid: "u1" })).toBe("u1");
+    expect(itemKey({ uid: "u2" })).toBe("u2");
+  });
+});

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccountInfo, AppData, AnswerEvent, Book, DailyLog, Direction, Notice, ProgressEntry, StudySettings, Subject, UserInfo } from "./lib/types";
+import { AccountInfo, AppData, AnswerEvent, Book, DailyLog, Direction, itemKey, Notice, ProgressEntry, StudySettings, Subject, UserInfo } from "./lib/types";
 import {
   adoptUser,
   bumpDaily,
@@ -459,11 +459,11 @@ export function App() {
       const resolvedChoiceCount = resolveChoiceCount(choiceCount, bookChoiceCount(book));
       // 範囲・苦手で絞られていれば、その項目だけを候補にする（監査6回目・高1）
       const allowed = itemIds && itemIds.length > 0 ? new Set(itemIds) : null;
-      const pool = allowed ? book.items.filter((it) => allowed.has(String(it.no))) : book.items;
+      const pool = allowed ? book.items.filter((it) => allowed.has(itemKey(it))) : book.items;
       if (pool.length === 0) return;
       const candidates = pool.map((it) => ({
         item: {
-          id: String(it.no),
+          id: itemKey(it),
           prompt: it.prompt,
           answer: it.answer,
           distractors: it.distractors,
@@ -474,7 +474,7 @@ export function App() {
           reading: it.reading ?? it.prompt,
           gen: it.gen,
         },
-        state: toEngineState(getProgress(data, book.id, String(it.no), dir), String(it.no)),
+        state: toEngineState(getProgress(data, book.id, itemKey(it), dir), itemKey(it)),
       }));
       const session = new SetSession({ size, candidates, nowMs: now, typedEnabled, subject: book.subject, dir, hand: book.hand, endless });
       mutate((d) => {
@@ -534,10 +534,10 @@ export function App() {
     }
     const resolvedChoiceCount = resolveChoiceCount(s.choiceCount, bookChoiceCount(book));
     const allowedResume = s.itemIds && s.itemIds.length > 0 ? new Set(s.itemIds) : null;
-    const poolResume = allowedResume ? book.items.filter((it) => allowedResume.has(String(it.no))) : book.items;
+    const poolResume = allowedResume ? book.items.filter((it) => allowedResume.has(itemKey(it))) : book.items;
     const candidates = poolResume.map((it) => ({
-      item: { id: String(it.no), prompt: it.prompt, answer: it.answer, distractors: it.distractors, choices: it.choices, explanation: it.explanation, sentence: it.sentence, reading: it.reading ?? it.prompt, gen: it.gen },
-      state: toEngineState(getProgress(data, book.id, String(it.no), s.dir), String(it.no)),
+      item: { id: itemKey(it), prompt: it.prompt, answer: it.answer, distractors: it.distractors, choices: it.choices, explanation: it.explanation, sentence: it.sentence, reading: it.reading ?? it.prompt, gen: it.gen },
+      state: toEngineState(getProgress(data, book.id, itemKey(it), s.dir), itemKey(it)),
     }));
     const session = new SetSession({ size: s.size, candidates, nowMs: Date.now(), typedEnabled: s.typedEnabled, subject: book.subject, dir: s.dir, hand: book.hand, endless: s.endless });
     session.restore({
@@ -1116,7 +1116,7 @@ export function App() {
   const listRows = useMemo(() => {
     if (!listBook) return [];
     return listBook.items.map((it) => {
-      const id = String(it.no);
+      const id = itemKey(it);
       const p = getProgress(data, listBook.id, id, listDir);
       return {
         id,

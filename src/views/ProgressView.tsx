@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { AppData, Book } from "../lib/types";
+import { AppData, Book, itemKey } from "../lib/types";
 import { getProgress, periodCount, todayKey } from "../lib/store";
 
 interface Props {
@@ -30,19 +30,19 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
 
   // 苦手（err > 0）の上位。同じ項目の fwd/rev は1行にまとめ、誤答数を合算する
   const weakAll = useMemo(() => {
-    const rows: Array<{ book: Book; no: number; prompt: string; answer: string; err: number; level: number }> = [];
+    const rows: Array<{ book: Book; key: string; prompt: string; answer: string; err: number; level: number }> = [];
     for (const book of books) {
       for (const it of book.items) {
         let err = 0;
         let level = 0;
         for (const dir of ["fwd", "rev"] as const) {
-          const p = getProgress(data, book.id, String(it.no), dir);
+          const p = getProgress(data, book.id, itemKey(it), dir);
           if (p && p.err > 0) {
             err += p.err;
             level = Math.max(level, p.level);
           }
         }
-        if (err > 0) rows.push({ book, no: it.no, prompt: it.prompt, answer: it.answer, err, level });
+        if (err > 0) rows.push({ book, key: itemKey(it), prompt: it.prompt, answer: it.answer, err, level });
       }
     }
     return rows.sort((a, b) => b.err - a.err);
@@ -58,7 +58,7 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
         let asked = false;
         let stableItem = false;
         for (const dir of ["fwd", "rev"] as const) {
-          const p = getProgress(data, book.id, String(it.no), dir);
+          const p = getProgress(data, book.id, itemKey(it), dir);
           if (p && p.asked > 0) asked = true;
           if (p && p.level >= 3) stableItem = true;
         }
@@ -158,7 +158,7 @@ export function ProgressView({ books, data, onOpenBook }: Props) {
               </thead>
               <tbody>
                 {weak.slice(0, 12).map((w) => (
-                  <tr key={`${w.book.id}-${w.no}`}>
+                  <tr key={`${w.book.id}-${w.key}`}>
                     <td className="q">{w.prompt}</td>
                     <td>{w.answer}</td>
                     <td className="num" style={{ color: "var(--shu-ink)" }}>{w.err}</td>

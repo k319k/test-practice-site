@@ -147,7 +147,7 @@ export function QuestionAdmin({ books }: { books: Book[] }) {
     api.book(bookId).then((response) => {
       if (cancelled) return;
       setBook(response.book);
-      if (response.book.items.some((item) => !Number.isInteger(item.no) || item.no < 1)) {
+      if (response.book.items.some((item) => item.no === null || !Number.isInteger(item.no) || item.no < 1)) {
         setItems([]);
         setError("番号のない問題を含む教材は、個別編集ではなく教材取込から管理してください。");
         return;
@@ -175,7 +175,7 @@ export function QuestionAdmin({ books }: { books: Book[] }) {
     setEditingNo(null);
     setChangedNo(null);
     setRowNotice(null);
-    setForm(emptyItemForm(String(Math.max(0, ...items.map((item) => item.no)) + 1)));
+    setForm(emptyItemForm(String(Math.max(0, ...items.map((item) => item.no ?? 0)) + 1)));
     setError(null);
     setMessage(null);
   }
@@ -258,7 +258,7 @@ export function QuestionAdmin({ books }: { books: Book[] }) {
     const next = editingNo === null
       ? [...items, item]
       : items.map((current) => current.no === editingNo ? item : current);
-    setChangedItems(next.sort((a, b) => a.no - b.no));
+    setChangedItems(next.sort((a, b) => (a.no ?? 0) - (b.no ?? 0)));
     setEditingNo(null);
     setForm(emptyItemForm());
     setError(null);
@@ -388,7 +388,7 @@ export function QuestionAdmin({ books }: { books: Book[] }) {
           )}
           {error && <div className="notice teacher-notice">{error}</div>}
           {message && <div className="notice teacher-notice">{message}</div>}
-          {loading ? <p className="small muted">教材を読み込み中…</p> : book && !book.items.every((item) => Number.isInteger(item.no) && item.no > 0) ? (
+          {loading ? <p className="small muted">教材を読み込み中…</p> : book && !book.items.every((item) => item.no !== null && Number.isInteger(item.no) && item.no > 0) ? (
             <p className="small muted">番号のない問題を含む教材は、個別編集ではなく教材取込から管理してください。</p>
           ) : book && (
             <>

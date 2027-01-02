@@ -224,7 +224,12 @@ export function validateImportBook(body: unknown): { ok: true; book: ImportBook 
     }
     const item: ImportItem = { prompt, answer };
     if (no !== undefined) item.no = no;
-    if (typeof it.uid === "string" && it.uid.length <= 64) item.uid = it.uid;
+    if (it.uid !== undefined) {
+      if (typeof it.uid !== "string" || it.uid.trim() === "" || it.uid.length > 64 || it.uid.includes(":")) {
+        return { ok: false, message: "uid は1〜64文字で、: は使えません" };
+      }
+      item.uid = it.uid;
+    }
     if (typeof it.group_no === "number" && Number.isInteger(it.group_no)) item.group_no = it.group_no;
     if (typeof it.pos === "string") item.pos = it.pos.slice(0, 20);
     if (typeof it.example === "string") item.example = it.example.slice(0, IMPORT_MAX_TEXT);

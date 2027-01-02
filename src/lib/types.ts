@@ -3,7 +3,8 @@ export type Direction = "fwd" | "rev";
 export type Mode = "choice" | "typed" | "writing";
 
 export interface BookItem {
-  no: number;
+  /** 番号なしで取り込んだ項目（uid で識別）は null */
+  no: number | null;
   uid?: string;
   prompt: string;
   answer: string;
@@ -230,4 +231,14 @@ export interface AppData {
     quota: number;
     shownNew: number;
   }>;
+}
+
+/**
+ * 項目を識別するキー。番号があれば番号（従来どおり）、
+ * API取込で番号なし（no=null）の項目は uid を使う。
+ * 進捗・星・出題候補・同期の itemId はすべてこのキーで揃える。
+ */
+export function itemKey(it: { no?: number | null; uid?: string; prompt?: string }): string {
+  if (it.no !== null && it.no !== undefined) return String(it.no);
+  return it.uid || it.prompt || "";
 }
