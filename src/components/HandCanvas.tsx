@@ -127,6 +127,8 @@ export const HandCanvas = forwardRef<HandCanvasHandle, Props>(function HandCanva
       className={className}
       aria-label={ariaLabel}
       role="img"
+      draggable={false}
+      onContextMenu={(e) => e.preventDefault()}
       style={{
         width: "100%",
         aspectRatio: variant === "kanji" ? "4 / 3" : "16 / 10",

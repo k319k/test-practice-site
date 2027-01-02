@@ -72,6 +72,15 @@ describe("個人端末の仮登録名簿照合（10.3）", () => {
     expect(matchesRosterIdentity({ ...input, schoolNo: "109" }, r)).toBe(true);
     expect(matchesRosterIdentity({ ...input, schoolNo: "8" }, r)).toBe(false);
   });
+  it("学籍番号（5桁）は下2桁が同じだけの入力では一致しない", () => {
+    const r = { ...roster, schoolNo: "24041" };
+    expect(matchesRosterIdentity({ ...input, schoolNo: "41" }, r)).toBe(false);
+    expect(matchesRosterIdentity({ ...input, schoolNo: "24041" }, r)).toBe(true);
+  });
+  it("5桁の学籍番号は下2桁が同じ別の学籍番号とも一致しない", () => {
+    const r = { ...roster, schoolNo: "24041" };
+    expect(matchesRosterIdentity({ ...input, schoolNo: "24141" }, r)).toBe(false);
+  });
   it("逆に名簿が組内番号でも学年通し番号で一致する", () => {
     expect(matchesRosterIdentity({ ...input, schoolNo: "109" }, { ...roster, schoolNo: "9" })).toBe(true);
   });

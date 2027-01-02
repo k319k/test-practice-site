@@ -1444,7 +1444,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const schoolNo = (body?.schoolNo ?? "").trim();
     const familyName = (body?.familyName ?? "").trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("invalid_email", "メールアドレスの形が正しくありません", 400);
-    if (!grade || !klass || !schoolNo || schoolNo.length > 32) return fail("invalid_student", "学年・組・番号を入力してください", 400);
+    if (!grade || !klass || !schoolNo || schoolNo.length > 32) return fail("invalid_student", "学年・組・学籍番号を入力してください", 400);
     if (!familyName || familyName.length > 40) return fail("invalid_name", "姓を入力してください", 400);
     const ip = req.headers.get("cf-connecting-ip") ?? "local";
     if (!(await rateLimit(env, `claim:ip:${ip}`, 10, 3600))) return fail("rate_limited", "試行が多すぎます。時間をおいてください", 429);
@@ -1456,10 +1456,11 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const exists = await env.DB.prepare("SELECT 1 FROM email_auth WHERE email_hash=?").bind(hash).first();
     if (exists) return fail("already_registered", "このメールは登録済みです。「登録済みの方」からログインしてください", 409);
 
-    // 名簿は 組="3-1"、番号="109"（学年通し）のような表記があり得る。
-    // 入力（学年=3・組=1 や 組=3-1、番号=9 や 109）をそろえて照合する。
+    // 名簿は 組="3-1"、学籍番号="24041"（5桁）や "109"（学年通し）のような表記があり得る。
+    // 入力（学年=3・組=1 や 組=3-1、学籍番号=24041 や 9 や 109）をそろえて照合する。
+    // 生徒に加えて教員・管理者ロールの実在アカウントも名簿に含める（生徒に管理者権限を付けた行があるため）。
     const rosterRows = await env.DB.prepare(
-      "SELECT id, school_no, grade, klass, name FROM users WHERE status='active' AND role='student' LIMIT 5000",
+      "SELECT id, school_no, grade, klass, name FROM users WHERE status='active' AND role IN ('student','teacher','admin') LIMIT 5000",
     ).all<{ id: string; school_no: string | null; grade: string | null; klass: string | null; name: string | null }>();
     const input = { grade, klass, schoolNo, familyName };
     const matched = rosterRows.results.filter((r) =>
@@ -1469,7 +1470,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     const exact = matched.filter((r) => normNo(r.school_no) === normNo(schoolNo));
     const roster = matched.length === 1 ? matched[0] : exact.length === 1 ? exact[0] : undefined;
     if (!roster) {
-      return fail("roster_mismatch", "学年・組・番号・姓を名簿と照合できませんでした。入力内容を確認してください", 403);
+      return fail("roster_mismatch", "学年・組・学籍番号・姓を名簿と照合できませんでした。入力内容を確認してください", 403);
     }
     // 照合できても「仮」のまま作る。Chromebook で本人が選ぶまで記録を統合しない（10.3）。
     const userId = uuid();

@@ -26,7 +26,7 @@ export function LoginView({ onSuccess, onGuest }: Props) {
       return;
     }
     if (tab === "new" && (!claim.grade.trim() || !claim.klass || !claim.schoolNo.trim() || !claim.familyName.trim())) {
-      setErr("学年・組・番号・姓を入力してください。");
+      setErr("学年・組・学籍番号・姓を入力してください。");
       return;
     }
     if (tab === "new" && email !== email2) {
@@ -101,7 +101,7 @@ export function LoginView({ onSuccess, onGuest }: Props) {
         </section>
         <section>
           <h3>仮アカウントを登録</h3>
-          <p className="small muted">学年・組・番号・姓を名簿と照合します。</p>
+          <p className="small muted">学年・組・学籍番号・姓を名簿と照合します。</p>
           <button className="btn ghost block" aria-pressed={tab === "new"} onClick={() => { setTab("new"); setStage("email"); setErr(null); setMsg(null); setCode(""); }}>
             仮登録へ進む
           </button>
@@ -137,14 +137,19 @@ export function LoginView({ onSuccess, onGuest }: Props) {
                 </select>
               </label>
               <label className="grow">
-                <span className="label">番号</span>
-                <input className="input" value={claim.schoolNo} onChange={(e) => setClaim({ ...claim, schoolNo: e.target.value })} placeholder="例: 9" />
+                <span className="label">学籍番号</span>
+                <input className="input" value={claim.schoolNo} onChange={(e) => setClaim({ ...claim, schoolNo: e.target.value })} placeholder="例: 24041" inputMode="numeric" />
               </label>
               <label className="grow">
                 <span className="label">姓</span>
                 <input className="input" value={claim.familyName} onChange={(e) => setClaim({ ...claim, familyName: e.target.value })} placeholder="例: 古泉" />
               </label>
             </div>
+          )}
+          {tab === "new" && (
+            <p className="tiny muted" style={{ marginBottom: 12 }}>
+              学籍番号は出席番号ではなく、名簿に載っている番号（例: 24041）です。わからない場合は先生に確認してください。
+            </p>
           )}
           <label className="field" style={{ display: "block" }}>
             <span className="label">個人メール</span>

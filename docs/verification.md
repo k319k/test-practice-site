@@ -2315,3 +2315,22 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 
 - 新規 `tests/round14-browser.mjs`（4チェック: 通常はオンライン表示／`navigator.onLine` は true のまま `/api/bootstrap` だけ abort するとオフライン表示／通信復帰後の再読み込みでオンライン表示に戻る／画面エラーなし）。fresh seed + ローカル dev で ALL PASS。
 - `npm test` 22ファイル230件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+
+## 第92回（2027-01-02）仮登録の名簿照合（学籍番号）とスマホ・タブレットの手書きキャンバスを修正
+
+### 1. 再現・原因と修正
+
+- 仮登録で「3年1組・28番・長谷川」が名簿と照合できなかった:
+  - 本番のクラス集計（`GET /api/analytics/class`、管理者で実測）は 3年1組47人・3年2組47人・3年3組39人・3年4組40人で、D1 バックアップ `/var/tmp/opencode/d1-backup/users.json`（2026-12-26）の在籍数と一致した。その名簿では `school_no` は出席番号ではなく5桁の学籍番号（例: 24007〜24155）で、長谷川雅尚は `24109`（`role=admin`）だった。3年1組に出席番号28の長谷川は居らず、画面が「番号（例: 9）」と案内していたため出席番号を入れると必ず不一致になっていた。
+  - `sameSchoolNo` は5桁の学籍番号でも下2桁だけで照合しており、`24041` と `24141` のような下2桁が同じ別の生徒と衝突していた（`41` 入力で2人に一致して失敗）。
+  - 修正: `worker/claims.ts` の下2桁同一視を3桁の学年通し番号（100〜999）だけに限定。`worker/index.ts` の仮登録名簿照合は在籍中の生徒に加えて教員・管理者ロールの実在アカウントも対象にした（生徒に管理者権限を付けた行があるため）。`src/views/LoginView.tsx` の入力欄を「学籍番号（例: 24041）」に変え、「出席番号ではなく名簿の学籍番号」と案内。エラー文も「学年・組・学籍番号・姓を…」に統一。
+- スマホ・タブレットで手書きキャンバスが選択状態になり書けない:
+  - `HandCanvas` は `touch-action: none` だけをインラインで付けており、テキスト選択・長押しのコンテキストメニューを抑止していなかった。iOS Safari では `-webkit-user-select` / `-webkit-touch-callout` が無いと長押しで選択・コールアウトが始まる。
+  - 修正: `.write-canvas, .scratch-canvas` に `user-select: none`・`-webkit-user-select: none`・`-webkit-touch-callout: none`・`-webkit-tap-highlight-color: transparent`・`touch-action: none` を追加（`src/styles.css`）。キャンバスに `draggable={false}` と `onContextMenu` の抑止を追加（`src/components/HandCanvas.tsx`）。
+
+### 2. 検証
+
+- 新規 `tests/round15-api.mjs`（5チェック: 下2桁だけの入力は一致しない／下2桁が同じ別の学籍番号・別姓は一致しない／5桁の学籍番号で一致する／管理者ロールの実在アカウントも名簿として一致する／名簿に無い番号・姓は一致しない）fresh seed + ローカル dev で ALL PASS。
+- 新規 `tests/round15-browser.mjs`（8チェック: 仮登録フォームが学籍番号を尋ねる／出席番号ではないと案内／入力例が5桁／キャンバスの touch-action が none／user-select が none／タッチ操作で線が描ける／contextmenu 抑止／画面エラーなし）ALL PASS。
+- `tests/claims.test.ts` に学籍番号5桁の照合テスト2件を追加。`npm test` 22ファイル232件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+- 未検証: iOS Safari・Android Chrome の実機でのタッチ描画と長押し選択の挙動（Playwright のタッチエミュレーションと CSS 計算値で確認）。本番 D1 への直接クエリは権限が無く、名簿は 2026-12-26 のバックアップと本番クラス集計の人数一致で確認した。

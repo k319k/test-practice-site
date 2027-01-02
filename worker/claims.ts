@@ -84,8 +84,9 @@ export function sameSchoolNo(a: string | null | undefined, b: string | null | un
   const ny = Number(y);
   if (nx === ny) return true;
   const [short, long] = nx < ny ? [nx, ny] : [ny, nx];
-  // 学年通し番号（3桁以上）の下2桁と、組内番号（2桁以下）を同一視する
-  return short < 100 && long >= 100 && long % 100 === short;
+  // 学年通し番号（3桁）の下2桁と、組内番号（2桁以下）を同一視する。
+  // 学籍番号（5桁、例: 24041）は下2桁が同じ別の生徒がいるため、下2桁では照合しない
+  return short < 100 && long >= 100 && long < 1000 && long % 100 === short;
 }
 
 /** 一覧に出す・統合してよい相手か */
