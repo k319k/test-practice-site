@@ -2209,3 +2209,22 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - `tests/round7-browser.mjs` を追加（4チェック: 設定オンの Space は判定画面のまま、答えの読み上げが実行される、Enter で次へ進む、設定オフの Space は次へ進む）。ローカル dev で ALL PASS（ログ `/var/tmp/opencode/round7-browser.log`）。
 - `npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
 - 未検証: 実機の音声合成環境での聞こえ方（テストは speechSynthesis を差し替えて呼び出しを確認）。
+
+## 第85回（2027-01-02）ログイン中のバックアップ読込で古い進捗が戻る不具合と、教材APIが数学テンプレート(gen)を落とす不具合を修正
+
+### 1. 再現した不具合と修正
+
+- ログイン中に「バックアップを読み込む」で空のバックアップを読み込むと、端末の進捗は消えるがサーバの `item_state` が残るため、再読み込みで古い進捗が戻った。修正前の実測: `BEFORE: {"progress":3,"queue":0}` → `AFTER_IMPORT: {"progress":0,"stars":0}` → `AFTER_RELOAD: {"progress":3}`（読み込み直後は0でも再読み込みで3件に戻った）。修正後の実測: `BEFORE: {"progress":7,"queue":0} SERVER_BEFORE: {"status":200,"n":7}` → `AFTER_IMPORT: {"progress":0,"stars":0} SERVER_AFTER: {"status":200,"n":0}` → `AFTER_RELOAD: {"progress":0}`。
+  - 原因: `importData` が端末の localStorage だけを置き換え、サーバの進捗削除・未送信キュー・途中セットのクリアをしていなかった。
+  - 修正: ログイン中は先に `DELETE /api/progress` を呼び、成功後にバックアップの設定・星・進捗で置き換え、`activeSession` と未送信キューも消す。サーバ削除に失敗したときはトーストで知らせ、端末を上書きしない（`src/App.tsx`）。
+- サーバから教材を取り直す `GET /api/books/:id` の応答に、項目の `gen`（数学テンプレート定義）が含まれていなかった。数学教材の版が上がった・教員が取り込んだ数学教材を開くと、単元の選択肢が 0 件になり、問題文も毎回生成されず固定の「（毎回変わります）」になっていた。修正前の実測: `{"status":200,"first":{"no":1,"prompt":"一次方程式（ax＋b＝c）","answer":"（毎回変わります）"}}` / `SETUP_MATH_TEMPLATES: 0`。修正後は `gen` が返り `SETUP_MATH_TEMPLATES: 4`。
+  - 原因: SQL では `gen` を SELECT していたが、応答の項目マッピングに `gen` を入れ忘れていた（`worker/index.ts`）。
+  - 修正: 項目の応答に `gen: r.gen ?? undefined` を追加。
+- 教材を切り替えても数学の単元選択（`mathSel`）が前の教材の番号のまま残っていたため、教材変更時に単元選択と個別一覧の開閉をリセットするようにした（`src/views/SetupView.tsx`）。ローカルは数学教材が1冊のため、2冊目での実画面再現は未実施。
+
+### 2. 検証
+
+- `tests/round8-browser.mjs` を追加（5チェック: ログイン中の進捗が端末とサーバにある → バックアップ読込で端末の進捗・キュー・途中セットが消える → サーバの進捗も消える → 再読み込みで戻らない → ページエラーなし）。fresh seed + ローカル dev で ALL PASS（ログ `/var/tmp/opencode/round8-browser.log`）。
+- `tests/api.mjs` に「教材APIが数学テンプレート(gen)を返す」を追加して ALL PASS（ログ `/var/tmp/opencode/api.log`）。
+- `npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+- 未検証: オフライン中にログイン済みでバックアップを読み込んだ場合（通信失敗のトーストになり端末を上書きしない実装だが実機未確認）、数学教材2冊での単元選択リセットの実画面確認。

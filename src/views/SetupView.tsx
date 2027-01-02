@@ -110,6 +110,9 @@ export function SetupView({ book, data, onOpenQuestionList, onStart, onBack }: P
     setMode("all");
     setRangeFrom("");
     setRangeTo("");
+    // 教材を切り替えたら、前の教材の単元番号・一覧の開閉を持ち越さない
+    setMathSel(new Set());
+    setMathListOpen(false);
   }, [book?.id]);
   // 一覧に入りきらないときだけ「下に続きがある」合図を出す（監査7回目・中1）
   const rangeRef = useRef<HTMLDivElement | null>(null);

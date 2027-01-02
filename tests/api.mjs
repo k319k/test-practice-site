@@ -41,6 +41,13 @@ await t.login("demo.teacher@example.com");
 const s = client();
 const sl = await s.login("demo.student@example.com");
 check("生徒ログイン", sl.user.role === "student" && sl.user.id === "demo-3-1-1");
+// ── 数学教材の gen（テンプレート定義）を API が落とさない ──
+const mathBookRes = await s.call("GET", "/api/books/math");
+check(
+  "教材APIが数学テンプレート(gen)を返す",
+  mathBookRes.status === 200 && typeof mathBookRes.data.book.items[0].gen === "string" && mathBookRes.data.book.items[0].gen.includes('"groups"'),
+  JSON.stringify(mathBookRes.data?.book?.items?.[0] ?? mathBookRes).slice(0, 200),
+);
 
 // ── ニックネーム ──
 let r = await s.call("POST", "/api/me", { nickname: "デモ生徒1" });

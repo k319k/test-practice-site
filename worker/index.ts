@@ -1087,6 +1087,7 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
           example: r.example ?? undefined,
           reading: r.reading ?? undefined,
           sentence: r.sentence ?? undefined,
+          gen: r.gen ?? undefined,
         })),
       },
     });

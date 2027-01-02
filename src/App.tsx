@@ -1050,26 +1050,38 @@ export function App() {
   const importData = (file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const raw = JSON.parse(String(reader.result)) as unknown;
-        if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("invalid backup");
-        const parsed = raw as {
-          settings?: unknown;
-          stars?: unknown;
-          progress?: unknown;
-        };
+      void (async () => {
+        let parsed: { settings?: unknown; stars?: unknown; progress?: unknown };
+        try {
+          const raw = JSON.parse(String(reader.result)) as unknown;
+          if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("invalid backup");
+          parsed = raw;
+        } catch {
+          showToast("JSON として読めませんでした", true);
+          return;
+        }
         if (!window.confirm("バックアップを読み込みますか？（いまの設定と学習データに上書きされます）")) return;
+        if (userId) {
+          // ログイン中はサーバの進捗も消す。端末だけ上書きすると再読み込みで古い進捗が戻る
+          try {
+            await api.resetProgress();
+          } catch (e) {
+            showToast(e instanceof ApiError ? e.message : "バックアップを読み込めませんでした。", true);
+            return;
+          }
+        }
         mutate((d) => {
           // 確認文どおり、バックアップ時点の内容で置き換える（現在の余分な記録を残さない）。
           // 壊れた値が混ざっていても画面が落ちないよう、項目ごとに検証して整える
           if (parsed.settings !== undefined) d.settings = sanitizeSettings(parsed.settings);
           d.stars = sanitizeStars(parsed.stars);
           d.progress = sanitizeProgress(parsed.progress);
+          // 上書き前に解いていた途中のセット・未送信の解答は残さない
+          d.activeSession = null;
+          d.queue = [];
         }, true);
         showToast("バックアップを読み込みました");
-      } catch {
-        showToast("JSON として読めませんでした", true);
-      }
+      })();
     };
     reader.readAsText(file);
   };
