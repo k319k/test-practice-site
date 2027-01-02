@@ -190,6 +190,10 @@ export const api = {
     return call("/api/progress");
   },
 
+  async resetProgress(): Promise<{ reset: boolean; deleted: number }> {
+    return call("/api/progress", { method: "DELETE" });
+  },
+
   async emailStart(email: string): Promise<{ sent: boolean; message: string }> {
     return call("/api/auth/email/start", { method: "POST", body: { email } });
   },

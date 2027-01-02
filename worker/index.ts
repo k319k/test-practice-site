@@ -1343,6 +1343,18 @@ async function route(req: Request, env: Env, path: string): Promise<Response> {
     });
   }
 
+  // ── DELETE /api/progress ──
+  // 自分の学習履歴（進捗と苦手）をリセットする。端末側だけ消しても bootstrap で
+  // サーバの進捗が戻ってしまうため、サーバの item_state も消す。
+  if (path === "/api/progress" && method === "DELETE") {
+    if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);
+    if (!csrfOk(req, session)) return fail("csrf", "CSRFトークンが一致しません", 403);
+    if (!session) return fail("auth_required", "ログインが必要です", 401);
+    if (!(await rateLimit(env, `progress:${bucketOf(req, session)}`, 20, 60))) return fail("rate_limited", "回数が多すぎます", 429);
+    const res = await env.DB.prepare("DELETE FROM item_state WHERE user_id = ?").bind(session.user.id).run();
+    return json({ reset: true, deleted: Number(res.meta?.changes ?? 0) });
+  }
+
   // ── POST /api/auth/email/start ──
   if (path === "/api/auth/email/start" && method === "POST") {
     if (!originOk(req)) return fail("bad_origin", "許可されていないオリジンです", 403);

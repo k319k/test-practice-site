@@ -128,6 +128,10 @@ const afterReset = await page.evaluate(() => {
 });
 check("学習履歴をリセットすると星と進捗が消える", afterReset.stars === 0 && afterReset.progress === 0, JSON.stringify(afterReset));
 
+// ログイン中のリセットはサーバの進捗も消す（消さないと再読み込みで戻ってしまう）
+const serverProgress = await page.evaluate(async () => (await (await fetch("/api/progress")).json()).data?.entries?.length);
+check("リセットするとサーバの進捗も消える", serverProgress === 0, JSON.stringify({ serverProgress }));
+
 // ── ログアウト ──
 await page.getByRole("button", { name: "ログアウト" }).first().click();
 await page.waitForTimeout(1200);

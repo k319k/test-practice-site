@@ -43,6 +43,9 @@ req（いずれも任意）`{ nickname, rankOptIn, researchConsent, termsVersion
 ## DELETE /api/me
 req `{ confirm:"削除" }`。生徒のみ。利用者の全データ（自作テストとその問題を含む）とセッションを即時削除し Cookie を消す。教員・管理者は 403。
 
+## DELETE /api/progress
+ログイン必須。自分の学習状態（`item_state`：進捗・苦手・再出題の種）を消す。端末側の進捗・星・未送信キューも学習履歴リセット時に消す。日次記録（`daily_log`）・研究用データ・同期の重複排除記録は消さない。
+
 ## POST /api/sync（変更）
 `books.kind = 'my'` の自作テストに属する問題への解答イベントは `unknown_item`（400）で拒否する（端末内だけで記録し、ランキング・クラス集計・研究用データに入れない。6.5）。
 イベントに任意の `seed`（整数 0〜2^32-1）と `setId`（64字以内）を追加。数学の誤答時に `item_state.err_seed` へ保存し、再出題で同じ数値を再現する。正解で消去。

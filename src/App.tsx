@@ -1054,12 +1054,22 @@ export function App() {
     reader.readAsText(file);
   };
 
-  const resetLearning = () => {
-    if (!window.confirm("この端末の学習履歴（進捗・要復習の星）を削除して最初からやり直しますか？")) return;
+  const resetLearning = async () => {
+    if (!window.confirm("学習履歴（進捗・要復習の星）を削除して最初からやり直しますか？")) return;
+    if (userId) {
+      // ログイン中はサーバの進捗も消す。端末だけ消すと再読み込みで元に戻る
+      try {
+        await api.resetProgress();
+      } catch (e) {
+        showToast(e instanceof ApiError ? e.message : "学習履歴をリセットできませんでした。", true);
+        return;
+      }
+    }
     mutate((d) => {
       d.progress = {};
       d.stars = {};
       d.activeSession = null;
+      d.queue = [];
     }, true);
     showToast("学習データをリセットしました");
   };

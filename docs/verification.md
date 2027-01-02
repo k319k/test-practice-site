@@ -2165,3 +2165,19 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - `tests/round4-browser.mjs`（17チェック）ALL PASS、`tests/study-modes.mjs` ALL PASS。
 - `npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
 - 未検証: Chromebook 実機の音声認識・読み上げ、iOS/Android 実機表示。
+
+## 第82回（2027-01-02）学習履歴リセット後に再読み込みするとサーバの進捗が戻る不具合を修正
+
+### 1. 再現した不具合と修正
+
+- ログイン中に「端末とデータ」から学習履歴をリセットすると、端末内の進捗・星はその場で消えるが、ページを再読み込みするとサーバ（`item_state`）の進捗が bootstrap で戻ってきた。再現手順: demo.student でログイン → 漢字教材を5問完了（同期）→「学習履歴をリセット」→ 再読み込み。修正前の実測: `AFTER_RESET_LOCAL: {"stars":0,"progress":0,"queue":0}` / `AFTER_RELOAD_LOCAL: {"stars":0,"progress":5}` / `SERVER_PROGRESS_COUNT: 5`（D1 の `item_state` にも5件残っていた）。
+  - 原因: リセットが端末の localStorage しか消しておらず、サーバの学習状態を消す API が無かった。未送信キューも消していなかったため、オフラインで解いた解答が再送されると同じく進捗が戻る余地があった。
+  - 修正: `DELETE /api/progress` を追加（本人の `item_state` のみ削除。日次記録・研究用データ・重複排除記録は残す）。`api.resetProgress()` を追加し、ログイン中のリセットはサーバの削除成功後に端末の進捗・星・中断セット・未送信キューを消す。失敗時はトーストで知らせ、端末だけ中途半端に消さない。確認文も「この端末の〜」から「学習履歴（進捗・要復習の星）を削除して最初からやり直しますか？」に改めた（`src/App.tsx`、`src/lib/api.ts`、`worker/index.ts`、`docs/api.md`）。
+- 修正後の実測: `AFTER_RELOAD_LOCAL: {"stars":0,"progress":0}` / `SERVER_PROGRESS_COUNT: 0`。
+
+### 2. 検証
+
+- `tests/user-pages.mjs` に「リセットするとサーバの進捗も消える」を追加して ALL PASS（ログ `/var/tmp/opencode/user-pages.log`）。
+- `tests/api-guard.mjs` に `DELETE /api/progress` の未ログイン拒否・不正 Origin 拒否を追加して ALL PASS。
+- `npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+- 未検証: オフライン中にログイン済みでリセットを押した場合（通信失敗としてエラー表示になり、端末も消さない）、他端末で同時に解答中の競合。

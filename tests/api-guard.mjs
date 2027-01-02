@@ -30,6 +30,7 @@ check("HEAD /api/health は 200 で本文なし", hh.status === 200 && (await hh
 for (const [method, path] of [
   ["POST", "/api/sync"],
   ["GET", "/api/progress"],
+  ["DELETE", "/api/progress"],
   ["GET", "/api/exams"],
   ["GET", "/api/my-tests"],
   ["GET", "/api/teacher/daily-activity?date=2027-01-01&grade=3&klass=3-1"],
@@ -54,6 +55,7 @@ for (const [method, path] of [
   ["POST", "/api/auth/claim/start"],
   ["POST", "/api/auth/logout"],
   ["POST", "/api/sync"],
+  ["DELETE", "/api/progress"],
   ["POST", "/api/me"],
   ["POST", "/api/export/research"],
   ["DELETE", "/api/me"],
