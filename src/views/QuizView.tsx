@@ -388,7 +388,11 @@ export function QuizView({ quiz, data, settings, starred, onToggleStar, onOpenSe
           return;
         }
         e.preventDefault();
-        if (settings.keyboardSpeak) speakAnswer();
+        // 設定「キーボードで読み上げ」: Space は読み上げだけ。次へ進むのは Enter 等
+        if (e.key === " " && settings.keyboardSpeak) {
+          speakAnswer();
+          return;
+        }
         if (timerExpiredPending && quiz.timer) {
           const nextCount = completedWork + 1;
           setCompletedWork(nextCount);

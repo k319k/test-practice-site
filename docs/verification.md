@@ -2195,3 +2195,17 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - `tests/round6-browser.mjs` を追加（6チェック: ログイン中 200 → オフラインでログアウト → フラグ予約 → オンライン復帰＋再読み込みで未ログインのまま → `/api/progress` 401 → フラグ消去）。fresh seed + ローカル dev で ALL PASS（ログ `/var/tmp/opencode/round6-browser.log`）。
 - `tests/user-pages.mjs` ALL PASS、`npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
 - 未検証: 回線が不安定でログアウト要求がタイムアウトした場合の待ち時間（最大12秒）、複数タブで同時にログイン／ログアウトした場合。
+
+## 第84回（2027-01-02）設定「キーボードで読み上げ」で Space が次の問題へ進んでしまう不具合を修正
+
+### 1. 再現した不具合と修正
+
+- 設定「キーボードで読み上げ」（説明: Space で読み上げ、Enter で次へ）をオンにして出題し、判定後に Space を押すと、読み上げがキャンセルされて次の問題へ進んでしまった。修正前の実測: `BEFORE: 1/5 "scarce" AFTER: 1/5 "observe" VERDICT_GONE: true SPEAK: ["cancel","cancel"]`（判定表示が消え、問題が入れ替わり、speak が呼ばれていない）。
+  - 原因: 判定後のキーハンドラで `if (settings.keyboardSpeak) speakAnswer();` の後に return せず、そのまま `onNext()` を呼んでいた。
+  - 修正: Space かつ設定オンのときは `speakAnswer()` だけ実行して return する。Enter など他のキーはこれまでどおり次へ進む（`src/views/QuizView.tsx`）。
+
+### 2. 検証
+
+- `tests/round7-browser.mjs` を追加（4チェック: 設定オンの Space は判定画面のまま、答えの読み上げが実行される、Enter で次へ進む、設定オフの Space は次へ進む）。ローカル dev で ALL PASS（ログ `/var/tmp/opencode/round7-browser.log`）。
+- `npm test` 22ファイル227件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+- 未検証: 実機の音声合成環境での聞こえ方（テストは speechSynthesis を差し替えて呼び出しを確認）。
