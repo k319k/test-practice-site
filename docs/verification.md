@@ -2262,3 +2262,17 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 - `tests/round7-browser.mjs`（キーボードで読み上げ）ALL PASS、`tests/round9-browser.mjs` ALL PASS（capture 化後の再確認）。
 - `npm test` 22ファイル230件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
 - 未検証: 実機キーボード（Chromebook 等）での IME 変換中の挙動は従来どおり `isComposing` / keyCode 229 で除外しているが実機未確認。
+
+## 第88回（2027-01-02）音声入力のエラーを原因別の案内に分ける修正
+
+### 1. 再現した不具合と修正
+
+- 聞き取り練習モードのマイク入力で、`SpeechRecognition` の `onerror` がどんな原因でも「聞き取れませんでした。もう一度どうぞ」と表示していた。修正前の `src/views/QuizView.tsx` は `rec.onerror = () => { setListening(false); setMicNote("聞き取れませんでした。もう一度どうぞ"); }` で、`error` の種別を見ていなかった。
+  - 原因: マイク権限拒否（`not-allowed` / `service-not-allowed`）やマイク未接続（`audio-capture`）、通信エラー（`network`）でも「聞き取れなかった」と案内され、生徒が何度も言い直すことになる。
+  - 修正: `onerror` で `e.error` を見て、権限拒否は「マイクが許可されていません。ブラウザーの設定でこのサイトのマイクを許可してください」、マイク未接続は「マイクが見つかりません。マイクの接続を確認してください」、通信エラーは「音声入力を使えませんでした。通信状態を確認してもう一度どうぞ」、無音・中断は従来どおり「聞き取れませんでした。もう一度どうぞ」、その他は「音声入力を開始できませんでした。もう一度どうぞ」に分けた。`listening` はエラー時に false に戻るので再試行できる。
+
+### 2. 検証
+
+- 新規 `tests/round11-browser.mjs`（7チェック: 聞き取り練習モードでマイクボタンが出る／拒否は許可の案内／無音はやり直し案内／未接続は接続確認／通信は通信状態の確認／エラー後に再試行できる（4回開始）／画面エラーなし）。`SpeechRecognition` を差し替えて各エラーを発生させ、fresh seed + ローカル dev で ALL PASS。
+- `npm test` 22ファイル230件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+- 未検証: 実際のブラウザーの権限ダイアログや実機マイクでの `error` 種別の出方は未確認（Chrome の仕様上の値で分岐）。

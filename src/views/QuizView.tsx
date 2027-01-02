@@ -46,7 +46,7 @@ type RecognitionLike = {
   start: () => void;
   stop: () => void;
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>>; resultIndex: number }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((e: { error?: string }) => void) | null;
   onend: (() => void) | null;
 };
 
@@ -162,9 +162,26 @@ export function QuizView({ quiz, data, settings, settingsOpen = false, starred, 
       for (let i = e.resultIndex; i < e.results.length; i++) text += e.results[i][0].transcript;
       setTypedValue(text.trim());
     };
-    rec.onerror = () => {
+    rec.onerror = (e) => {
       setListening(false);
-      setMicNote("聞き取れませんでした。もう一度どうぞ");
+      switch (e?.error) {
+        case "not-allowed":
+        case "service-not-allowed":
+          setMicNote("マイクが許可されていません。ブラウザーの設定でこのサイトのマイクを許可してください");
+          break;
+        case "audio-capture":
+          setMicNote("マイクが見つかりません。マイクの接続を確認してください");
+          break;
+        case "network":
+          setMicNote("音声入力を使えませんでした。通信状態を確認してもう一度どうぞ");
+          break;
+        case "no-speech":
+        case "aborted":
+          setMicNote("聞き取れませんでした。もう一度どうぞ");
+          break;
+        default:
+          setMicNote("音声入力を開始できませんでした。もう一度どうぞ");
+      }
     };
     rec.onend = () => setListening(false);
     recognitionRef.current = rec;
