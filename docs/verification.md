@@ -2289,3 +2289,17 @@ design2.mjs 56項目 FAIL なし、単体129件、E2E 19項目 ALL PASS。§9-14
 
 - 新規 `tests/round12-browser.mjs`（7チェック: 書き取りで「わからない」→正解の行が出る／正解ラベルと答えが出る／「正解を見る」で答えが出る／自己採点の判定では正解の行を重ねない／自己採点の見出しが出る／問題文は変わらない／画面エラーなし）。修正前の再現は同操作で `SKIP_WRITING` のとおり答えが空。修正後は fresh seed + ローカル dev で ALL PASS。
 - `npm test` 22ファイル230件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+
+## 第90回（2027-01-02）オフライン・タイムアウト時に英語の通信エラーが画面に出る不具合を修正
+
+### 1. 再現した不具合と修正
+
+- オフラインでログイン画面の「ログインコードを送る」を押すと、エラー欄にブラウザーの英語メッセージ `Failed to fetch` がそのまま表示された。再現（修正前）: `OFFLINE_LOGIN "...\nFailed to fetch\n個人メール\nログインコードを送る..."`（`LoginView` は `(e as ApiError).message` を表示）。端末の解除（`DevicesView`）など `e.message` を直接出す画面も同様だった。
+  - 原因: `src/lib/api.ts` の `call()` が、タイムアウト用の `AbortController` は用意していたが、`fetch` が投げる `TypeError: Failed to fetch` や `DOMException: AbortError` を変換せずそのまま呼び出し元へ投げていた。GAS 経由の分岐だけは日本語の `ApiError` に変換していた。
+  - 修正: `fetch` と本文読み取りを `try/catch` で囲み、`AbortError` は `ApiError("timeout", "通信がタイムアウトしました。接続を確認して、もう一度お試しください")`、それ以外の通信失敗は `ApiError("network", "通信できませんでした。接続を確認して、もう一度お試しください")` に変換する。
+
+### 2. 検証
+
+- 新規 `tests/round13-browser.mjs`（3チェック: オフラインのログインは日本語の通信エラーを出し `Failed to fetch` を含まない／オフラインの端末解除も日本語の通信エラー／画面エラーなし。端末解除は解除できる端末がある場合のみ実操作、無い場合はログインのみで確認）。fresh seed + ローカル dev で ALL PASS。
+- `npm test` 22ファイル230件 PASS、`npm run typecheck` 0エラー、`npm run build` 成功。
+- 未検証: 12秒のタイムアウト到達時の表示は実時間で待つテストはしていない（同じ catch で `AbortError` → 日本語メッセージに変換される）。

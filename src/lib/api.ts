@@ -113,16 +113,25 @@ async function call<T>(path: string, init?: Omit<RequestInit, "body"> & { body?:
       status = response.status;
       text = response.body;
     } else {
-      const res = await fetch(path, {
-        ...init,
-        headers: requestHeaders,
-        credentials: "same-origin",
-        signal: controller.signal,
-        keepalive: (init as { keepalive?: boolean } | undefined)?.keepalive === true,
-        body: requestBody ?? undefined,
-      });
-      status = res.status;
-      text = await res.text();
+      try {
+        const res = await fetch(path, {
+          ...init,
+          headers: requestHeaders,
+          credentials: "same-origin",
+          signal: controller.signal,
+          keepalive: (init as { keepalive?: boolean } | undefined)?.keepalive === true,
+          body: requestBody ?? undefined,
+        });
+        status = res.status;
+        text = await res.text();
+      } catch (error) {
+        // オフラインやタイムアウトで fetch が投げる英語のメッセージ
+        // （Failed to fetch / The operation was aborted 等）を画面に出さない
+        if (error instanceof DOMException && error.name === "AbortError") {
+          throw new ApiError("timeout", "通信がタイムアウトしました。接続を確認して、もう一度お試しください");
+        }
+        throw new ApiError("network", "通信できませんでした。接続を確認して、もう一度お試しください");
+      }
     }
     let json: { ok?: boolean; data?: T; code?: string; message?: string } = {};
     try {
